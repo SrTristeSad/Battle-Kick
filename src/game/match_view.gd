@@ -117,7 +117,7 @@ func _ready() -> void:
 	cam.snap_to(sim.ball.pos)
 	hud = MatchHud.new()
 	add_child(hud)
-	hud.build(sim, cfg.get("title", "Exhibition"), [kits[0][0], kits[1][0]], devices.has("touch"))
+	hud.build(sim, cfg.get("title", "Partida"), [kits[0][0], kits[1][0]], devices.has("touch"))
 	if cfg.has("quit_text"):
 		hud.set_quit_text(cfg["quit_text"])
 	hud.resume_requested.connect(_toggle_pause)
@@ -187,16 +187,16 @@ func _pick_kits() -> void:
 
 func _hint_text(dev: String) -> String:
 	if dev == "kb1":
-		return "WASD move · J pass · K/Space shoot (hold = power) · L lob · I volley/bicycle · Q switch · Esc pause · C camera"
+		return "WASD mover · J passe · K/Espaço chute · L passe alto · I voleio · Q trocar · Esc pausa · C câmera"
 	if dev == "kb2":
-		return "Arrows move · , pass · . shoot · / lob · ; volley/bicycle · ' switch"
+		return "Setas mover · , passe · . chute · / passe alto · ; voleio · ' trocar"
 	if dev == "touch":
-		return "Left thumb moves · hold SHOOT for power · tap a button before the ball arrives for a first-time shot"
+		return "Direcional para mover · segure CHUTE para carregar"
 	if dev == "mouse":
-		return "Point to run · left click pass · right click shoot (hold = power) · wheel click lob · Shift volley · Tab switch · Esc pause"
+		return "Aponte para mover · esquerdo passe · direito chute · roda passe alto · Shift voleio · Tab trocar · Esc pausa"
 	if dev.begins_with("remote"):
-		return "Phone controller: stick moves · PASS · SHOOT (hold) · LOB · VOLLEY · SWITCH"
-	return "A pass · B shoot · Y lob · X volley/bicycle · LB/RB switch · Start pause · Back camera"
+		return "Controle remoto: mover · passe · chute · alto · voleio · trocar"
+	return "A passe · B chute · Y passe alto · X voleio · LB/RB trocar · Start pausa · Back câmera"
 
 
 func _physics_process(_delta: float) -> void:
@@ -261,12 +261,12 @@ func _handle_events() -> void:
 			"netsfx":
 				pass
 			"street_restart":
-				var restart_name := "SIDELINE"
+				var restart_name := "LATERAL"
 				match int(e["kind"]):
 					C.RESTART_CLEARANCE:
-						restart_name = "GOAL CLEARANCE"
+						restart_name = "TIRO DE META"
 					C.RESTART_CORNER:
-						restart_name = "CORNER"
+						restart_name = "ESCANTEIO"
 				var team_name: String = (sim.teams[int(e["team"])] as TeamData).name
 				hud.flash(restart_name, team_name, 1.6)
 				sfx.play("whistle", -8.0)
@@ -289,17 +289,17 @@ func _handle_events() -> void:
 				var blocked: bool = e["blocked"]
 				if blocked:
 					(views[victim.index] as PlayerView).begin_guard_recoil()
-				_combat_popup(victim.pos, "BLOCK" if blocked else "-%d" % roundi(e["damage"]), Color("67e8f9") if blocked else Color("fbbf24"))
+				_combat_popup(victim.pos, "DEFESA" if blocked else "-%d" % roundi(e["damage"]), Color("67e8f9") if blocked else Color("fbbf24"))
 				sfx.play("tackle", -8.0 if blocked else -3.0, randf_range(0.92, 1.12))
 			"combat_stagger":
 				var victim := sim.players[e["victim"]] as SimPlayer
 				if bool(e["interrupted"]):
-					_combat_popup(victim.pos + Vector2(0, 0.45), "INTERRUPTED!", Color("ffb36c"))
+					_combat_popup(victim.pos + Vector2(0, 0.45), "INTERROMPIDO!", Color("ffb36c"))
 				if victim.human >= 0:
 					cam.shake = maxf(cam.shake, 0.10)
 			"combat_down":
 				var victim := sim.players[e["victim"]] as SimPlayer
-				_combat_popup(victim.pos + Vector2(0, 0.45), "KNOCKDOWN", Color("fb7185"))
+				_combat_popup(victim.pos + Vector2(0, 0.45), "DERRUBADO", Color("fb7185"))
 				if victim.human >= 0:
 					cam.shake = maxf(cam.shake, 0.25)
 			"tackle", "trip":
@@ -318,11 +318,11 @@ func _handle_events() -> void:
 				var sub := ""
 				match e["card"]:
 					"yellow":
-						sub = "Yellow card — " + off.data.name
+						sub = "Cartão amarelo — " + off.data.name
 					"second_yellow":
-						sub = "Second yellow, sent off — " + off.data.name
+						sub = "Segundo amarelo, expulso — " + off.data.name
 					"red":
-						sub = "Red card — " + off.data.name
+						sub = "Cartão vermelho — " + off.data.name
 				hud.flash("PÊNALTI!" if e["penalty"] else "FALTA", sub, 2.2)
 				if e["penalty"]:
 					arena.cheer(0.6)
@@ -341,7 +341,7 @@ func _handle_events() -> void:
 				if sc >= 0:
 					who = (sim.players[sc] as SimPlayer).data.name
 					if e["own"]:
-						who += " (own goal)"
+						who += " (gol contra)"
 				hud.flash("GOL!", "%s — %s" % [who, (sim.teams[team] as TeamData).name], 2.6)
 				sfx.play("cheer", 0.0)
 				sfx.play("goal_jingle", -3.0)
@@ -659,7 +659,7 @@ func _toggle_pause() -> void:
 
 func _cycle_camera() -> void:
 	cam.mode = (cam.mode + 1) % CameraRig.NAMES.size()
-	hud.flash("", "Camera: " + CameraRig.NAMES[cam.mode], 1.0)
+	hud.flash("", "Câmera: " + CameraRig.NAMES[cam.mode], 1.0)
 	if paused:
 		hud.show_pause(true, CameraRig.NAMES[cam.mode])
 	if Game:

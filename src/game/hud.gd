@@ -113,7 +113,7 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	sub_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub_banner.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	root.add_child(sub_banner)
-	replay_lbl = UiTheme.label("● REPLAY", 18, Color("f87171"))
+	replay_lbl = UiTheme.label("● REPRISE", 18, Color("f87171"))
 	replay_lbl.visible = false
 	root.add_child(replay_lbl)
 	power = ProgressBar.new()
@@ -374,7 +374,7 @@ func _build_pause() -> void:
 	pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(pt)
 	vb.add_child(UiTheme.button("Continuar", func(): resume_requested.emit()))
-	vb.add_child(UiTheme.button("Replay", func(): replay_requested.emit()))
+	vb.add_child(UiTheme.button("Reprise", func(): replay_requested.emit()))
 	cam_btn = UiTheme.button("Câmera", func(): camera_requested.emit())
 	vb.add_child(cam_btn)
 	vb.add_child(UiTheme.button(quit_text, func(): quit_requested.emit()))
@@ -455,13 +455,13 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 	vb.add_child(grid)
 	var total_poss: float = maxf(1.0, sim.stats[0]["poss"] + sim.stats[1]["poss"])
 	var rows := [
-		["Shots", sim.stats[0]["shots"], sim.stats[1]["shots"]],
-		["On target", sim.stats[0]["on_target"], sim.stats[1]["on_target"]],
-		["Possession", "%d%%" % roundi(sim.stats[0]["poss"] * 100.0 / total_poss), "%d%%" % roundi(sim.stats[1]["poss"] * 100.0 / total_poss)],
-		["Tackles", sim.stats[0]["tackles"], sim.stats[1]["tackles"]],
-		["Saves", sim.stats[0]["saves"], sim.stats[1]["saves"]],
-		["Fouls", sim.stats[0]["fouls"], sim.stats[1]["fouls"]],
-		["Cards (Y/R)", "%d / %d" % [sim.stats[0]["yellow"], sim.stats[0]["red"]], "%d / %d" % [sim.stats[1]["yellow"], sim.stats[1]["red"]]],
+		["Chutes", sim.stats[0]["shots"], sim.stats[1]["shots"]],
+		["No alvo", sim.stats[0]["on_target"], sim.stats[1]["on_target"]],
+		["Posse de bola", "%d%%" % roundi(sim.stats[0]["poss"] * 100.0 / total_poss), "%d%%" % roundi(sim.stats[1]["poss"] * 100.0 / total_poss)],
+		["Desarmes", sim.stats[0]["tackles"], sim.stats[1]["tackles"]],
+		["Defesas", sim.stats[0]["saves"], sim.stats[1]["saves"]],
+		["Faltas", sim.stats[0]["fouls"], sim.stats[1]["fouls"]],
+		["Cartões (A/V)", "%d / %d" % [sim.stats[0]["yellow"], sim.stats[0]["red"]], "%d / %d" % [sim.stats[1]["yellow"], sim.stats[1]["red"]]],
 	]
 	for r in rows:
 		var a := UiTheme.label(str(r[1]), 24)
@@ -479,7 +479,7 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 		var nm := "?"
 		if sc >= 0:
 			nm = (sim.players[sc] as SimPlayer).data.name
-		var line := "%s  %s%s" % [(sim.teams[g["team"]] as TeamData).short, nm, " (og)" if g["own"] else ""]
+		var line := "%s  %s%s" % [(sim.teams[g["team"]] as TeamData).short, nm, " (contra)" if g["own"] else ""]
 		if g["assist"] >= 0:
 			line += "  — assist " + (sim.players[g["assist"]] as SimPlayer).data.name
 		scorers += line + "\n"

@@ -205,7 +205,7 @@ func _draw() -> void:
 		draw_arc(c, r * 1.2, 0, TAU, 48, Color(1, 1, 1, a * 0.35), 3.0, true)
 		var mv: Vector2 = VirtualPads.get_pad(device)["move"]
 		draw_circle(c + mv * r * 1.2, r * 0.35, Color(1, 1, 1, a * 0.6))
-		_text(c + Vector2(0, r * 1.75), "TILT", r * 0.3, Color(1, 1, 1, a))
+		_text(c + Vector2(0, r * 1.75), "INCLINAR", r * 0.3, Color(1, 1, 1, a))
 	elif stick_finger >= 0:
 		var sr := _stick_radius()
 		draw_circle(stick_origin, sr, Color(1, 1, 1, a * 0.18))

@@ -152,7 +152,7 @@ const COMBAT_STAGGER_PUSH := 1.4
 
 # Supernatural abilities (per-player, independent of resistance).
 enum { POWER_STRENGTH, POWER_SPEED, POWER_FIRE }
-const POWER_NAMES := ["SUPER STRENGTH", "SUPER SPEED", "FIRE SHOT"]
+const POWER_NAMES := ["SUPERFORÇA", "SUPERVELOCIDADE", "CHUTE DE FOGO"]
 const POWER_MAX := 100.0
 const POWER_START := 50.0
 const POWER_COST := 40.0
@@ -217,7 +217,18 @@ enum { ACT_NONE, ACT_PASS, ACT_SHOOT, ACT_LOB, ACT_AERIAL }
 enum { PH_KICKOFF, PH_PLAY, PH_GOAL, PH_FULLTIME, PH_SETPIECE, PH_TRAFFIC }
 
 const STAT_KEYS := ["spd", "sht", "pas", "tkl", "kep"]
-const STAT_NAMES := {"spd": "Speed", "sht": "Shooting", "pas": "Passing", "tkl": "Tackling", "kep": "Keeping"}
+const STAT_NAMES := {"spd": "Velocidade", "sht": "Chute", "pas": "Passe", "tkl": "Desarme", "kep": "Defesa"}
+const STAT_SHORT := {"spd": "VEL", "sht": "CHU", "pas": "PAS", "tkl": "DES", "kep": "GOL"}
+const RESULT_NAMES := {"goals": "GOLS", "assists": "ASSISTÊNCIAS", "tackles": "DESARMES", "saves": "DEFESAS"}
+
+
+static func role_name(role: String) -> String:
+	match role:
+		"GK": return "GOL"
+		"DEF": return "ZAG"
+		"MID": return "MEI"
+		"FWD": return "ATA"
+	return role
 const STAT_MAX := 20
 const STAT_MIN := 1
 

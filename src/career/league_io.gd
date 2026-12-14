@@ -62,7 +62,7 @@ static func _read(path: String) -> Array:
 ## Returns {"teams": Array[TeamData] (index == id), "divisions": [[ids]...]} or {"error": text}.
 static func import_league(dir: String = DIR) -> Dictionary:
 	if not has_league(dir):
-		return {"error": "teams.csv / players.csv not found in " + ProjectSettings.globalize_path(dir)}
+		return {"error": "teams.csv / players.csv não encontrados em " + ProjectSettings.globalize_path(dir)}
 	var trows := _read(dir + "/teams.csv")
 	var prows := _read(dir + "/players.csv")
 	var by_id := {}
@@ -100,7 +100,7 @@ static func import_league(dir: String = DIR) -> Dictionary:
 	var ids: Array = by_id.keys()
 	ids.sort()
 	if ids.size() != 64:
-		return {"error": "a league needs exactly 64 teams, found %d" % ids.size()}
+		return {"error": "A liga precisa de 64 clubes; encontrados: %d" % ids.size()}
 	var teams: Array = []
 	var remap := {}
 	for i in ids.size():
@@ -113,5 +113,5 @@ static func import_league(dir: String = DIR) -> Dictionary:
 		divisions[div_of[old]].append(remap[old])
 	for d in 4:
 		if divisions[d].size() != 16:
-			return {"error": "every division needs 16 teams (division %d has %d)" % [d + 1, divisions[d].size()]}
+			return {"error": "Cada divisão precisa de 16 clubes (divisão %d: %d)" % [d + 1, divisions[d].size()]}
 	return {"teams": teams, "divisions": divisions}

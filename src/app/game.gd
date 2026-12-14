@@ -160,13 +160,13 @@ func _loading_card() -> Control:
 	c.color = UiTheme.BG
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
 	c.z_index = 100
-	var l := UiTheme.label("Getting the pitch ready…", 28, UiTheme.TEXT)
+	var l := UiTheme.label("Preparando a partida…", 28, UiTheme.TEXT)
 	l.set_anchors_preset(Control.PRESET_FULL_RECT)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	c.add_child(l)
 	if OS.has_feature("mobile"):
-		var s2 := UiTheme.label("The first match on a new phone takes longer: graphics are being prepared once.", 18, UiTheme.MUTED)
+		var s2 := UiTheme.label("Carregando os gráficos…", 18, UiTheme.MUTED)
 		s2.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 		s2.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		s2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

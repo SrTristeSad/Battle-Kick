@@ -84,10 +84,10 @@ func _ready() -> void:
 
 func _refresh() -> void:
 	var h: TeamData = teams[home_i]
-	home_info.text = "%s  %s  %s" % [UiTheme.stars_text(h.stars()), "3 x 3" if field_i == C.FIELD_STREET else h.formation, "rating %.1f" % h.rating()]
+	home_info.text = "%s  %s  %s" % [UiTheme.stars_text(h.stars()), "3 x 3" if field_i == C.FIELD_STREET else h.formation, "nível %.1f" % h.rating()]
 	if away_info:
 		var a: TeamData = teams[away_i]
-		away_info.text = "%s  %s  %s" % [UiTheme.stars_text(a.stars()), "3 x 3" if field_i == C.FIELD_STREET else a.formation, "rating %.1f" % a.rating()]
+		away_info.text = "%s  %s  %s" % [UiTheme.stars_text(a.stars()), "3 x 3" if field_i == C.FIELD_STREET else a.formation, "nível %.1f" % a.rating()]
 
 
 func _start() -> void:

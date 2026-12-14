@@ -279,7 +279,7 @@ func _box_at(size: Vector3, at: Vector3, yaw: float, m: Material) -> MeshInstanc
 
 
 func _boards() -> void:
-	var ads := ["BATTLE KICK", "OWN THE COURT", "NO LIMITS", "STREET FOOTBALL"] if street else ["OPENPITCHBOX", "NO THROW-INS", "SIX A SIDE", "FREE AS IN FOOTBALL"]
+	var ads := ["BATTLE KICK", "DOMINE A QUADRA", "SEM LIMITES", "FUTEBOL DE RUA"] if street else ["OPENPITCHBOX", "SEM LATERAIS", "6 CONTRA 6", "FUTEBOL LIVRE"]
 	var ad_cols := [Color("e5e7eb"), Color("fbbf24"), Color("7dd3fc"), Color("86efac")]
 	var cx := hx - C.CORNER_R
 	var cz := hz - C.CORNER_R

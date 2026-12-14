@@ -73,3 +73,7 @@ Fut Fight e Gozinho aparecem nesta ordem, sem descrições ou subtítulos. A col
 ## HUD e comandos de toque
 
 O placar e o cartão do jogador ficam nos cantos, com energia e resistência juntas. O radar fica na área inferior central; avisos de carro têm faixa compacta e contador visual. Dicas longas foram removidas. Os controles de toque respeitam os recortes do aparelho e são redimensionados para a área útil, com detecção pelo botão mais próximo. Pausa, replay, fim da partida e trânsito ocultam o controle e liberam comandos retidos. Os comandos do teclado e as regras dos dois modos não mudaram. A confirmação em aparelho Android real continua pendente.
+
+## Português brasileiro
+
+Menus, controles, partida, carreira, editor de equipe, atributos, opções, mensagens e estatísticas em português brasileiro. Nomes de clubes e jogadores, marcas e identificadores de dados permanecem intactos. Textos de temporadas anteriores em inglês são convertidos na apresentação, sem reescrever os arquivos de carreira.

@@ -7,8 +7,8 @@ const DIVS := 4
 const PER_DIV := 16
 const ROUNDS := 15
 const DIV_MEANS := [13.5, 10.5, 8.0, 5.5]     # Division 1 .. Division 4
-const STAGE_NAMES := ["Quarter-final", "Semi-final", "Final"]
-const CUP_NAME := "Pitchbox Cup"
+const STAGE_NAMES := ["Quartas de final", "Semifinal", "Final"]
+const CUP_NAME := "Copa Pitchbox"
 
 var seed: int = 1
 var rng := RandomNumberGenerator.new()
@@ -137,7 +137,7 @@ func user_div() -> int:
 
 
 static func div_name(d: int) -> String:
-	return "Division %d" % (d + 1)
+	return "Divisão %d" % (d + 1)
 
 
 func standings(d: int) -> Array:
@@ -193,10 +193,10 @@ func next_user_fixture() -> Array:
 
 func stage_label() -> String:
 	if phase == "league":
-		return "Round %d / %d" % [matchday + 1, ROUNDS]
+		return "Rodada %d / %d" % [matchday + 1, ROUNDS]
 	if phase == "playoffs":
 		return STAGE_NAMES[stage]
-	return "Season over"
+	return "Temporada encerrada"
 
 
 # ------------------------------------------------------------------ results
@@ -423,27 +423,27 @@ func _end_season() -> void:
 		"user_div": ud, "user_pos": user_pos, "user_playoff": _user_playoff_text(ud),
 	}
 	history.append(entry)
-	news.append("%s won the %s!" % [teams[champion].name, CUP_NAME])
+	news.append("%s venceu a %s!" % [teams[champion].name, CUP_NAME])
 	if champion == user_team:
-		news.append("YOU ARE THE CHAMPIONS!")
+		news.append("VOCÊS SÃO OS CAMPEÕES!")
 	for d in DIVS:
 		for tid in up[d]:
 			divisions[d].erase(tid)
 			divisions[d - 1].append(tid)
 			if tid == user_team:
-				news.append("Promoted to %s!" % div_name(d - 1))
+				news.append("Promovido à %s!" % div_name(d - 1))
 		for tid in down[d]:
 			divisions[d].erase(tid)
 			divisions[d + 1].append(tid)
 			if tid == user_team:
-				news.append("Relegated to %s." % div_name(d + 1))
+				news.append("Rebaixado à %s." % div_name(d + 1))
 	_ai_offseason()
 
 
 func _user_playoff_text(d: int) -> String:
 	var po: Dictionary = playoffs[d]
 	if not po["seeds"].has(user_team):
-		return "missed the playoffs"
+		return "não classificado para a fase final"
 	var reached := 0
 	for i in po["stages"].size():
 		for m in po["stages"][i]:
@@ -451,8 +451,8 @@ func _user_playoff_text(d: int) -> String:
 				reached = i
 				var won: bool = (m[2] > m[3]) == (m[0] == user_team)
 				if i == 2 and won:
-					return "won the playoffs" if d > 0 else "won the " + CUP_NAME
-	return "lost in the " + STAGE_NAMES[reached].to_lower()
+					return "campeão da fase final" if d > 0 else "campeão da " + CUP_NAME
+	return "eliminado na fase: " + STAGE_NAMES[reached].to_lower()
 
 
 func _ai_offseason() -> void:
@@ -637,11 +637,41 @@ static func slot_summary(slot: int) -> String:
 		return ""
 	var d = JSON.parse_string(FileAccess.get_file_as_string(slot_path(slot)))
 	if not d is Dictionary:
-		return "corrupt save"
+		return "Arquivo de carreira corrompido"
 	var ut: int = int(d["user_team"])
 	var name := str(d["teams"][ut]["name"])
 	var div := 0
 	for i in d["divisions"].size():
 		if d["divisions"][i].has(float(ut)) or d["divisions"][i].has(ut):
 			div = i
-	return "%s — season %d, %s" % [name, int(d["season"]), div_name(div)]
+	return "%s — temporada %d, %s" % [name, int(d["season"]), div_name(div)]
+
+
+static func localized_playoff(value: String) -> String:
+	# Old saves store the original English display strings.
+	match value:
+		"missed the playoffs":
+			return "não classificado para a fase final"
+		"won the playoffs":
+			return "campeão da fase final"
+		"won the Pitchbox Cup":
+			return "campeão da Copa Pitchbox"
+		"lost in the quarter-final":
+			return "eliminado nas quartas de final"
+		"lost in the semi-final":
+			return "eliminado na semifinal"
+		"lost in the final":
+			return "eliminado na final"
+	return value
+
+
+static func localized_news(value: String) -> String:
+	if value == "YOU ARE THE CHAMPIONS!":
+		return "VOCÊS SÃO OS CAMPEÕES!"
+	if value.ends_with(" won the Pitchbox Cup!"):
+		return value.trim_suffix(" won the Pitchbox Cup!") + " venceu a Copa Pitchbox!"
+	if value.begins_with("Promoted to Division "):
+		return value.replace("Promoted to Division ", "Promovido à Divisão ")
+	if value.begins_with("Relegated to Division "):
+		return value.replace("Relegated to Division ", "Rebaixado à Divisão ")
+	return value

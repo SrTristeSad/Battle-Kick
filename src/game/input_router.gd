@@ -5,8 +5,8 @@ extends RefCounted
 ## Stick values are screen-space (x right, y down); the match converts them with the camera.
 
 const DEVICES := ["kb1", "kb2", "joy0", "joy1", "joy2", "joy3", "touch", "mouse", "remote0", "remote1", "remote2", "remote3"]
-const DEVICE_NAMES := {"kb1": "Keyboard (WASD)", "kb2": "Keyboard (arrows)", "joy0": "Gamepad 1", "joy1": "Gamepad 2", "joy2": "Gamepad 3", "joy3": "Gamepad 4",
-	"touch": "Touch screen", "mouse": "Mouse", "remote0": "Phone 1", "remote1": "Phone 2", "remote2": "Phone 3", "remote3": "Phone 4"}
+const DEVICE_NAMES := {"kb1": "Teclado (WASD)", "kb2": "Teclado (setas)", "joy0": "Controle 1", "joy1": "Controle 2", "joy2": "Controle 3", "joy3": "Controle 4",
+	"touch": "Tela de toque", "mouse": "Mouse", "remote0": "Celular 1", "remote1": "Celular 2", "remote2": "Celular 3", "remote3": "Celular 4"}
 
 const KB := {
 	"kb1": {"up": KEY_W, "down": KEY_S, "left": KEY_A, "right": KEY_D,
@@ -50,7 +50,7 @@ static func device_label(dev: String) -> String:
 	if dev.begins_with("joy"):
 		var id := int(dev.substr(3))
 		var n := Input.get_joy_name(id)
-		return "Gamepad %d%s" % [id + 1, (" (" + n + ")") if n != "" else ""]
+		return "Controle %d%s" % [id + 1, (" (" + n + ")") if n != "" else ""]
 	return DEVICE_NAMES.get(dev, dev)
 
 

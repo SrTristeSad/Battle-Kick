@@ -41,3 +41,7 @@ Os poderes ativos são representados por indicadores compactos dourados (força)
 ## Reações de combate
 
 Golpes não bloqueados causam uma reação curta de 0,20 s (0,28 s com superforça) em jogadores correndo ou preparando um chute. Durante a reação não é possível executar ações, e existe uma proteção de 0,38 s para impedir atordoamentos contínuos. A defesa frontal reduz dano e impede a reação, exceto se a resistência acabar e o atleta cair. Um chute preparado ou carregado pode ser interrompido; a bola permanece com o atleta enquanto ele estiver de pé, e o custo da habilidade já ativada não é devolvido. A IA que pressiona o portador da bola direciona o golpe para ele. Valores iniciais de equilíbrio, sujeitos a teste de jogo.
+
+## Reposições do golzinho
+
+A bola saiu pela lateral: reposição com os pés para o outro time, próxima ao local de saída. Pela linha de fundo: saída de bola do time defensor se o atacante tocou por último; escanteio se o defensor tocou por último. Não há goleiros nem cobranças com as mãos. A bola fica parada durante a pausa de 0,85 s e os adversários são afastados pelo menos 2 m. O cobrador permanece dentro da rua. No treino individual a posse sempre retorna ao jogador. São convenções provisórias do jogo, não regras oficiais universais de futebol de rua. A quadra esportiva mantém seus rebotes e reposições anteriores.

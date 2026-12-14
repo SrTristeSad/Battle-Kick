@@ -37,6 +37,8 @@ var cards := {}                # player index -> yellow cards
 var sp_team := -1              # set piece: team taking it
 var sp_penalty := false
 var sp_taker := -1
+var sp_street_kind := C.RESTART_NONE
+var sp_street_spot := Vector2.ZERO
 var penalty_lock := false      # during a penalty only taker and keeper move until the kick
 var humans: Array = []         # [{id, team, player, input, switch_cd}]
 var events: Array = []         # cleared every tick: [{type: String, ...}]
@@ -215,6 +217,7 @@ func formation_spot(p: SimPlayer, kickoff: bool) -> Vector2:
 
 
 func start_kickoff(team: int) -> void:
+	sp_street_kind = C.RESTART_NONE
 	kickoff_team = team
 	phase = C.PH_KICKOFF
 	phase_t = C.KICKOFF_DELAY
@@ -351,9 +354,17 @@ func tick(inputs: Dictionary = {}) -> void:
 			phase_t -= dt
 			for p in players:
 				(p as SimPlayer).vel = Vector2.ZERO
-			_keep_ball_with_owner()
+			if sp_street_kind != C.RESTART_NONE:
+				# The ball stays on the restart mark until the whistle.
+				ball.pos = C.v3(sp_street_spot, C.BALL_R)
+				ball.vel = Vector3.ZERO
+				for h in humans:
+					(h["input"] as InputFrame).clear_edges()
+			else:
+				_keep_ball_with_owner()
 			if phase_t <= 0.0:
 				phase = C.PH_PLAY
+				sp_street_kind = C.RESTART_NONE
 				penalty_lock = sp_penalty
 				events.append({"type": "whistle"})
 	if phase != C.PH_FULLTIME:
@@ -487,12 +498,7 @@ func _play_tick(dt: float) -> void:
 		_goal_scored(0 if ball.in_goal > 0 else 1)
 		return
 	if ball.out_of_play:
-		var restart_team := 0
-		if not practice and ball.last_touch >= 0:
-			restart_team = 1 - (players[ball.last_touch] as SimPlayer).team
-		var spot := ball_flat()
-		start_setpiece(restart_team, spot, false)
-		phase_t = C.FIELD_RESTART_DELAY
+		_start_street_restart()
 		return
 	_aerials()
 	_slides()
@@ -1364,7 +1370,107 @@ func _send_off(p: SimPlayer) -> void:
 				_give_control(h, q)
 
 
+func _start_street_restart() -> void:
+	# Classify the first crossed boundary before reset() clears the ball metadata.
+	var crossing := ball_flat()
+	var axis := ball.exit_axis
+	var last_team := -1
+	if ball.last_touch >= 0 and ball.last_touch < players.size():
+		last_team = (players[ball.last_touch] as SimPlayer).team
+	var side := signf(crossing.y) if absf(crossing.y) > 0.001 else 1.0
+	var end_side := signf(crossing.x) if absf(crossing.x) > 0.001 else 1.0
+	var kind := C.RESTART_SIDE
+	var team := 0 if last_team < 0 else 1 - last_team
+	var spot := Vector2(clampf(crossing.x, -half_length() + 1.2, half_length() - 1.2), side * (half_width() - C.STREET_RESTART_INSET))
+	var facing := Vector2(attack_dir(team) * 0.35, -side).normalized()
+	if axis == C.EXIT_END:
+		var defender := 1 if end_side > 0.0 else 0
+		if last_team == defender and not practice:
+			kind = C.RESTART_CORNER
+			team = 1 - defender
+			spot = Vector2(end_side * (half_length() - C.STREET_RESTART_INSET), side * (half_width() - C.STREET_RESTART_INSET))
+			facing = Vector2(-end_side, -side).normalized()
+		else:
+			kind = C.RESTART_CLEARANCE
+			team = defender
+			spot = Vector2(end_side * (half_length() - 2.4), clampf(crossing.y, -1.0, 1.0))
+			facing = Vector2(attack_dir(team), 0.0)
+	if practice:
+		team = 0
+		if kind == C.RESTART_CLEARANCE:
+			# Solo practice always returns possession safely to the practicing team.
+			spot = Vector2(own_goal(0).x + 2.4, 0.0)
+			facing = Vector2.RIGHT
+		elif kind == C.RESTART_SIDE:
+			facing = Vector2(0.35, -side).normalized()
+	_start_street_setpiece(team, spot, facing, kind, crossing)
+
+
+func _start_street_setpiece(team: int, spot: Vector2, facing: Vector2, kind: int, crossing: Vector2) -> void:
+	phase = C.PH_SETPIECE
+	phase_t = C.FIELD_RESTART_DELAY
+	sp_team = team
+	sp_penalty = false
+	penalty_lock = false
+	sp_street_kind = kind
+	sp_street_spot = spot
+	pass_target = -1
+	pass_from = -1
+	shot_live = false
+	ball.reset(spot)
+	var taker := _nearest_free_outfield_any(team, spot)
+	sp_taker = taker.index if taker != null else -1
+	for obj in players:
+		var p := obj as SimPlayer
+		if not p.active:
+			continue
+		p.vel = Vector2.ZERO
+		p.buf_action = C.ACT_NONE
+		p.charge_t = -1.0
+		p.blocking = false
+		if p.state != C.ST_DOWN or p == taker:
+			p.set_state(C.ST_RUN, 0.0)
+		if p == taker:
+			p.pos = spot - facing * C.DRIBBLE_OFFSET
+			_clamp_player(p)
+			p.facing = facing
+			p.steal_guard = 1.2
+			p.combat_guard_t = maxf(p.combat_guard_t, C.COMBAT_HIT_GRACE)
+			p.think_t = 0.5
+		elif p.team != team:
+			p.pos = _street_restart_space(p.pos, spot)
+	if taker != null:
+		ball.owner = taker.index
+		ball.last_touch = taker.index
+		for h in humans:
+			if h["team"] == team and h["player"] != taker.index:
+				_give_control(h, taker)
+				break
+	events.append({"type": "street_restart", "team": team, "kind": kind, "spot": spot, "crossing": crossing})
+
+
+func _street_restart_space(at: Vector2, spot: Vector2) -> Vector2:
+	if at.distance_to(spot) >= C.STREET_RESTART_CLEARANCE:
+		return at
+	# Find the nearest legal location outside the restart radius, including at corners.
+	var best := at
+	var best_cost := INF
+	for i in 24:
+		var direction := Vector2.from_angle(TAU * float(i) / 24.0)
+		var candidate := spot + direction * (C.STREET_RESTART_CLEARANCE + 0.05)
+		candidate.x = clampf(candidate.x, -half_length() + C.PLAYER_R, half_length() - C.PLAYER_R)
+		candidate.y = clampf(candidate.y, -half_width() + C.PLAYER_R, half_width() - C.PLAYER_R)
+		if candidate.distance_to(spot) < C.STREET_RESTART_CLEARANCE - 0.001:
+			continue
+		var cost := at.distance_squared_to(candidate)
+		if cost < best_cost:
+			best_cost = cost
+			best = candidate
+	return best
+
+
 func start_setpiece(team: int, spot: Vector2, penalty: bool) -> void:
+	sp_street_kind = C.RESTART_NONE
 	phase = C.PH_SETPIECE
 	phase_t = C.SETPIECE_DELAY + (0.6 if penalty else 0.0)
 	sp_team = team

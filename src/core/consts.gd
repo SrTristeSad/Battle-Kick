@@ -58,6 +58,10 @@ static func marker_layout(seed_value: int, orientation: int = -1) -> Array[int]:
 const IMPROVISED_GOAL_HW := 0.75
 const IMPROVISED_GOAL_H := 0.8
 const FIELD_RESTART_DELAY := 0.85
+enum { EXIT_NONE, EXIT_SIDE, EXIT_END }
+enum { RESTART_NONE, RESTART_SIDE, RESTART_CLEARANCE, RESTART_CORNER }
+const STREET_RESTART_INSET := 0.85
+const STREET_RESTART_CLEARANCE := 2.0
 
 # Cars can interrupt live matches only on improvised open fields.
 const TRAFFIC_MIN_INTERVAL := 28.0

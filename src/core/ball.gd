@@ -11,6 +11,7 @@ var spin: float = 0.0        # visual only
 var field_type := C.FIELD_COURT
 var surface_type := C.SURFACE_ASPHALT
 var out_of_play := false
+var exit_axis := C.EXIT_NONE
 var in_box := false          # entered a goal through the mouth (only then can it be a goal)
 
 
@@ -20,6 +21,7 @@ func reset(at: Vector2) -> void:
 	owner = -1
 	in_goal = 0
 	out_of_play = false
+	exit_axis = C.EXIT_NONE
 	in_box = false
 
 
@@ -121,6 +123,7 @@ func _open_boundary(before: Vector3, ev: Array) -> void:
 		in_goal = int(signf(end_x))
 	else:
 		out_of_play = true
+		exit_axis = C.EXIT_END if tx <= tz else C.EXIT_SIDE
 		ev.append("ball_out")
 
 

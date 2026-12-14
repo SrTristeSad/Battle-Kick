@@ -58,3 +58,83 @@ func test_restart_after_exit_preserves_mode_and_combat() -> void:
 	sim.tick()
 	runner.check(sim.phase == C.PH_SETPIECE and sim.sp_team == 1, "other team restarts")
 	runner.check(sim.ball.field_type == C.FIELD_STREET and sim.ball.surface_type == C.SURFACE_DIRT and not sim.ball.out_of_play and sim.street_combat, "field and combat preserved")
+
+
+func _street_sim(last: int, practice: bool = false) -> MatchSim:
+	var pair := TeamFactory.quick_pair(89)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"field_type": C.FIELD_STREET, "street_combat": true, "traffic": false, "practice": practice})
+	sim.phase = C.PH_PLAY
+	sim.ball.owner = -1
+	sim.ball.last_touch = last
+	return sim
+
+
+func test_street_lateral_restart_and_protected_space() -> void:
+	var sim := _street_sim(1)
+	sim.ball.pos = Vector3(5.0, C.BALL_R, C.STREET_HZ + C.BALL_R)
+	sim.ball.exit_axis = C.EXIT_SIDE
+	sim.ball.out_of_play = true
+	var opponent := sim.players[1] as SimPlayer
+	opponent.pos = Vector2(5.0, 3.1)
+	sim._start_street_restart()
+	runner.check(sim.sp_street_kind == C.RESTART_SIDE and sim.sp_team == 1 and sim.ball.owner >= 0, "side kick goes to other team")
+	runner.check(is_equal_approx(sim.sp_street_spot.x, 5.0) and sim.sp_street_spot.y > 2.5, "restart near original exit")
+	runner.check(opponent.pos.distance_to(sim.sp_street_spot) >= C.STREET_RESTART_CLEARANCE - 0.001, "opponent moves out of restart radius")
+	var spot := sim.ball.pos
+	var clock := sim.clock
+	sim.tick()
+	runner.check(sim.ball.pos == spot and sim.clock == clock, "ball and clock stay still while restarting")
+
+
+func test_street_end_line_awards_clearance_or_corner() -> void:
+	for direction in [-1.0, 1.0]:
+		var defender := 1 if direction > 0.0 else 0
+		for last_team in 2:
+			var sim := _street_sim(last_team * 6 + 1)
+			sim.ball.pos = Vector3(direction * (C.STREET_HX + C.BALL_R), C.BALL_R, 2.5)
+			sim.ball.exit_axis = C.EXIT_END
+			sim.ball.out_of_play = true
+			sim._start_street_restart()
+			var is_corner := last_team == defender
+			runner.check(sim.sp_street_kind == (C.RESTART_CORNER if is_corner else C.RESTART_CLEARANCE), "end line correctly classified")
+			runner.check(sim.sp_team == (1 - defender if is_corner else defender), "correct restart team")
+			var taker := sim.players[sim.sp_taker] as SimPlayer
+			runner.check(taker.active and not taker.is_gk(), "only outfield player restarts")
+			runner.check(absf(taker.pos.x) <= C.STREET_HX - C.PLAYER_R + 0.001 and absf(taker.pos.y) <= C.STREET_HZ - C.PLAYER_R + 0.001, "taker remains in bounds")
+			if is_corner:
+				runner.check(absf(sim.sp_street_spot.x) > 12.0 and sim.sp_street_spot.y > 2.5, "corner near both edges")
+			else:
+				runner.check(absf(sim.sp_street_spot.y) <= 1.0, "clearance near goal centre")
+			runner.check(sim.ball.in_goal == 0 and not sim.ball.out_of_play, "restart is not a goal")
+			sim.phase_t = 0.001
+			sim.tick()
+			runner.check(sim.phase == C.PH_PLAY and sim.sp_street_kind == C.RESTART_NONE, "restart returns to play")
+
+
+func test_street_training_always_has_a_restart_taker() -> void:
+	var sim := _street_sim(1, true)
+	sim.ball.pos = Vector3(C.STREET_HX + C.BALL_R, C.BALL_R, 3.0)
+	sim.ball.exit_axis = C.EXIT_END
+	sim._start_street_restart()
+	runner.check(sim.sp_team == 0 and sim.sp_taker >= 0 and sim.ball.owner == sim.sp_taker, "solo practice returns the ball")
+
+
+func test_ball_exit_metadata_first_boundary_and_reset() -> void:
+	var b := SimBall.new()
+	b.field_type = C.FIELD_STREET
+	b.reset(Vector2(C.STREET_HX - 0.05, C.STREET_HZ - 0.4))
+	b.vel = Vector3(18, 0, 3)
+	for i in 20:
+		b.step(C.TICK)
+		if b.out_of_play:
+			break
+	runner.check(b.exit_axis == C.EXIT_END and b.out_of_play, "first boundary is goal line")
+	b.reset(Vector2(0, -C.STREET_HZ + 0.05))
+	runner.check(b.exit_axis == C.EXIT_NONE, "reset clears boundary metadata")
+	b.vel = Vector3(0, 0, -20)
+	for i in 20:
+		b.step(C.TICK)
+		if b.out_of_play:
+			break
+	runner.check(b.exit_axis == C.EXIT_SIDE and b.out_of_play, "negative sideline recorded")

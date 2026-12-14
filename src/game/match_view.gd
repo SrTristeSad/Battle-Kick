@@ -268,6 +268,16 @@ func _handle_events() -> void:
 				arena.cheer(0.5)
 			"netsfx":
 				pass
+			"street_restart":
+				var restart_name := "SIDELINE"
+				match int(e["kind"]):
+					C.RESTART_CLEARANCE:
+						restart_name = "GOAL CLEARANCE"
+					C.RESTART_CORNER:
+						restart_name = "CORNER"
+				var team_name: String = (sim.teams[int(e["team"])] as TeamData).name
+				hud.flash(restart_name, team_name, 1.6)
+				sfx.play("whistle", -8.0)
 			"traffic_begin":
 				hud.flash("CAR PASSING!", "Give way - match paused", C.TRAFFIC_TOTAL_TIME + 0.5)
 				sfx.play("car_horn", -12.0)

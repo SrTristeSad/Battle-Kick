@@ -15,19 +15,19 @@ func _ready() -> void:
 	bg.color = UiTheme.BG
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	status = UiTheme.label("Looking for OpenPitchbox on this Wi-Fi…", 22, UiTheme.MUTED)
+	status = UiTheme.label("Procurando Battle Kick na rede Wi-Fi…", 22, UiTheme.MUTED)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(status)
 	status.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	status.offset_top = 92
 	status.offset_bottom = 132
-	var hint := UiTheme.label("Start a match on the computer and pick “Phone 1” as the controller.", 17, UiTheme.MUTED)
+	var hint := UiTheme.label("No computador, selecione Celular 1 como controle.", 17, UiTheme.MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(hint)
 	hint.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	hint.offset_top = 132
 	hint.offset_bottom = 162
-	var exit := UiTheme.button("Exit", func(): Game.show_menu(), 140)
+	var exit := UiTheme.button("Sair", func(): Game.show_menu(), 140)
 	exit.position = Vector2(24, 20)
 	add_child(exit)
 	if Game.remote:
@@ -46,7 +46,7 @@ func _ready() -> void:
 
 func _process(_dt: float) -> void:
 	if link.host_ip != "":
-		status.text = "Connected to %s (%s)" % [link.host_name, link.host_ip]
+		status.text = "Conectado a %s (%s)" % [link.host_name, link.host_ip]
 		status.add_theme_color_override("font_color", UiTheme.ACCENT)
 
 

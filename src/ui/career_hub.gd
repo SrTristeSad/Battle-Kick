@@ -10,7 +10,7 @@ func _ready() -> void:
 	c = Game.career
 	if view_div < 0:
 		view_div = c.user_div()
-	base(c.user().name, "Season %d · %s · %s" % [c.season, Career.div_name(c.user_div()), c.stage_label()], 1120.0)
+	base(c.user().name, "Temporada %d · %s · %s" % [c.season, Career.div_name(c.user_div()), c.stage_label()], 1120.0)
 	var row := Screen.hbox(28)
 	content.add_child(row)
 	var left := VBoxContainer.new()
@@ -28,13 +28,13 @@ func _ready() -> void:
 	nav.add_theme_constant_override("v_separation", 10)
 	left.add_child(nav)
 	var links := [
-		["Squad", func(): Game.show_menu(SquadScreen.new())],
-		["Edit team", func():
+		["Elenco", func(): Game.show_menu(SquadScreen.new())],
+		["Editar equipe", func():
 			var ed := TeamEditor.new()
 			ed.team = c.user()
 			Game.show_menu(ed)],
-		["Leaders", func(): Game.show_menu(LeadersScreen.new())],
-		["History", func(): Game.show_menu(HistoryScreen.new())],
+		["Destaques", func(): Game.show_menu(LeadersScreen.new())],
+		["Histórico", func(): Game.show_menu(HistoryScreen.new())],
 	]
 	for l: Array in links:
 		var nb := UiTheme.button(l[0], l[1], 195)
@@ -46,11 +46,11 @@ func _ready() -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size = Vector2(400, 0)
 	left.add_child(status)
-	footer.add_child(UiTheme.button("Save & exit", back, 220))
-	footer.add_child(UiTheme.button("Export league CSV", func():
+	footer.add_child(UiTheme.button("Salvar e sair", back, 220))
+	footer.add_child(UiTheme.button("Exportar CSV da liga", func():
 		var path := LeagueIO.export_league(c.teams, c.divisions)
-		status.text = "Written to " + path, 260))
-	right.add_child(Screen.cycler("Table", [Career.div_name(0), Career.div_name(1), Career.div_name(2), Career.div_name(3)], view_div, func(i):
+		status.text = "Salvo em " + path, 260))
+	right.add_child(Screen.cycler("Classificação", [Career.div_name(0), Career.div_name(1), Career.div_name(2), Career.div_name(3)], view_div, func(i):
 		var h := CareerHub.new()
 		h.view_div = i
 		Game.show_menu(h), 360))
@@ -74,29 +74,29 @@ func _fixture_panel(parent: Control) -> void:
 	vb.add_theme_constant_override("separation", 8)
 	p.add_child(vb)
 	if c.phase == "offseason":
-		vb.add_child(UiTheme.label("Season %d is over" % c.season, 26, UiTheme.ACCENT2))
+		vb.add_child(UiTheme.label("Fim da temporada %d" % c.season, 26, UiTheme.ACCENT2))
 		for line in c.news:
-			var l := UiTheme.label(line, 20)
+			var l := UiTheme.label(Career.localized_news(str(line)), 20)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			l.custom_minimum_size = Vector2(370, 0)
 			vb.add_child(l)
-		vb.add_child(UiTheme.button("Start season %d" % (c.season + 1), func():
+		vb.add_child(UiTheme.button("Iniciar temporada %d" % (c.season + 1), func():
 			c.next_season()
 			Game.save_career()
 			Game.show_menu(CareerHub.new()), 370))
 		return
 	var fx := c.next_user_fixture()
 	if fx.is_empty():
-		var msg := "You are out of the playoffs." if c.phase == "playoffs" else "No match this round."
+		var msg := "Eliminado da fase final." if c.phase == "playoffs" else "Sem partida nesta rodada."
 		vb.add_child(UiTheme.label(msg, 22))
-		vb.add_child(UiTheme.button("Continue (simulate %s)" % c.stage_label().to_lower(), func():
+		vb.add_child(UiTheme.button("Simular %s" % c.stage_label().to_lower(), func():
 			c.skip_without_user()
 			Game.save_career()
 			Game.show_menu(CareerHub.new()), 370))
 		return
 	var h := c.team(fx[0])
 	var a := c.team(fx[1])
-	var cap := UiTheme.label("NEXT · " + c.stage_label().to_upper(), 16, UiTheme.MUTED)
+	var cap := UiTheme.label("PRÓXIMA · " + c.stage_label().to_upper(), 16, UiTheme.MUTED)
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(cap)
 	var vs := Screen.hbox(10)
@@ -123,10 +123,10 @@ func _fixture_panel(parent: Control) -> void:
 			v.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			vs.add_child(v)
 	if fx[2]:
-		var ko := UiTheme.label("Knockout: golden goal if level", 16, UiTheme.ACCENT2)
+		var ko := UiTheme.label("Empate: gol de ouro", 16, UiTheme.ACCENT2)
 		ko.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(ko)
-	vb.add_child(UiTheme.primary(UiTheme.button("Play match", func(): _play(fx), 370)))
+	vb.add_child(UiTheme.primary(UiTheme.button("Jogar", func(): _play(fx), 370)))
 
 
 func _play(fx: Array) -> void:
@@ -146,7 +146,7 @@ func _play(fx: Array) -> void:
 		"teams": [c.team(fx[0]), c.team(fx[1])], "humans": humans, "length": float(c.opts.get("length", 180.0)),
 		"difficulty": d, "needs_winner": fx[2], "roleplay": c.opts.get("roleplay", false),
 		"camera": Game.settings.get("camera", 0), "seed": randi(), "replays": Game.settings.get("replays", true),
-		"title": "%s · %s" % [Career.div_name(c.user_div()), c.stage_label()], "quit_text": "Forfeit (lose 0-3)",
+		"title": "%s · %s" % [Career.div_name(c.user_div()), c.stage_label()], "quit_text": "Desistir (0–3)",
 	}
 	Game.play_match(cfg, func(result):
 		c.record_user_match(result)
@@ -161,8 +161,8 @@ func _table(parent: Control, d: int) -> void:
 	vb.add_theme_constant_override("separation", 0)
 	p.add_child(vb)
 	var head := Screen.hbox(6)
-	for col in [["#", 36], ["Club", 250], ["P", 40], ["W", 40], ["D", 40], ["L", 40], ["GF", 46], ["GA", 46], ["Pts", 52]]:
-		head.add_child(Screen.cell(col[0], col[1], UiTheme.MUTED, 15, HORIZONTAL_ALIGNMENT_CENTER if col[0] != "Club" else HORIZONTAL_ALIGNMENT_LEFT))
+	for col in [["#", 36], ["Clube", 250], ["J", 40], ["V", 40], ["E", 40], ["D", 40], ["GP", 46], ["GC", 46], ["Pts", 52]]:
+		head.add_child(Screen.cell(col[0], col[1], UiTheme.MUTED, 15, HORIZONTAL_ALIGNMENT_CENTER if col[0] != "Clube" else HORIZONTAL_ALIGNMENT_LEFT))
 	vb.add_child(head)
 	var st := c.standings(d)
 	for i in st.size():
@@ -178,7 +178,7 @@ func _table(parent: Control, d: int) -> void:
 		for k in ["p", "w", "d", "l", "gf", "ga", "pts"]:
 			line.add_child(Screen.cell(str(r[k]), 52 if k == "pts" else (46 if k in ["gf", "ga"] else 40), col, 16, HORIZONTAL_ALIGNMENT_CENTER))
 		vb.add_child(line)
-	var legend := UiTheme.label("green: playoff places (top 8)   red: relegation", 15, UiTheme.MUTED)
+	var legend := UiTheme.label("Verde: classificados (8)   Vermelho: rebaixamento", 15, UiTheme.MUTED)
 	vb.add_child(legend)
 
 
@@ -188,7 +188,7 @@ func _bracket(parent: Control, d: int) -> void:
 	parent.add_child(p)
 	var vb := VBoxContainer.new()
 	p.add_child(vb)
-	vb.add_child(UiTheme.label(("%s playoffs" % Career.div_name(d)) if d > 0 else Career.CUP_NAME, 22, UiTheme.ACCENT2))
+	vb.add_child(UiTheme.label(("Fase final — %s" % Career.div_name(d)) if d > 0 else Career.CUP_NAME, 22, UiTheme.ACCENT2))
 	var stages: Array = po["stages"]
 	for i in stages.size():
 		var txt: String = Career.STAGE_NAMES[i] + ":  "
@@ -203,7 +203,7 @@ func _bracket(parent: Control, d: int) -> void:
 		var pairs := c._stage_pairs(d)
 		var parts2: Array = []
 		for g in pairs:
-			parts2.append("%s v %s" % [c.team(g[0]).short, c.team(g[1]).short])
-		var l2 := UiTheme.label("Next " + Career.STAGE_NAMES[stages.size()].to_lower() + ":  " + "   ".join(parts2), 17, UiTheme.MUTED)
+			parts2.append("%s x %s" % [c.team(g[0]).short, c.team(g[1]).short])
+		var l2 := UiTheme.label("Próxima " + Career.STAGE_NAMES[stages.size()].to_lower() + ":  " + "   ".join(parts2), 17, UiTheme.MUTED)
 		l2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vb.add_child(l2)

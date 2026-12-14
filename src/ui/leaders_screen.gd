@@ -7,8 +7,8 @@ var scope := 0   # 0 = my division, 1 = all divisions
 
 func _ready() -> void:
 	var c: Career = Game.career
-	base("League leaders", "season %d" % c.season, 1160.0)
-	content.add_child(Screen.cycler("Scope", [Career.div_name(c.user_div()), "All divisions"], scope, func(i):
+	base("Destaques da liga", "temporada %d" % c.season, 1160.0)
+	content.add_child(Screen.cycler("Divisão", [Career.div_name(c.user_div()), "Todas as divisões"], scope, func(i):
 		var s := LeadersScreen.new()
 		s.scope = i
 		Game.show_menu(s), 380))
@@ -24,7 +24,7 @@ func _ready() -> void:
 		grid.add_child(p)
 		var vb := VBoxContainer.new()
 		p.add_child(vb)
-		var cap := UiTheme.label(key.to_upper(), 18, UiTheme.ACCENT2)
+		var cap := UiTheme.label(C.RESULT_NAMES[key], 18, UiTheme.ACCENT2)
 		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(cap)
 		var rows := c.leaders(key, c.user_div() if scope == 0 else -1, 5)
@@ -38,7 +38,7 @@ func _ready() -> void:
 			line.add_child(Screen.cell((r[1] as TeamData).name, 240, UiTheme.MUTED, 18))
 			line.add_child(Screen.cell(str(r[2]), 50, col, 18, HORIZONTAL_ALIGNMENT_RIGHT))
 			vb.add_child(line)
-	footer.add_child(UiTheme.button("Back", back, 200))
+	footer.add_child(UiTheme.button("Voltar", back, 200))
 	focus_first()
 
 

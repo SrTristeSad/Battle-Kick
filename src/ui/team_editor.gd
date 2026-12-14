@@ -8,11 +8,11 @@ var sel := 0
 var preview_root: Node3D
 var player_box: VBoxContainer
 
-const COLOR_NAMES := ["Red", "Blue", "Green", "Yellow", "Orange", "Purple", "Navy", "White", "Teal", "Magenta", "Lime", "Brown", "Grey", "Crimson", "Ocean", "Gold"]
+const COLOR_NAMES := ["Vermelho", "Azul", "Verde", "Amarelo", "Laranja", "Roxo", "Azul-marinho", "Branco", "Verde-azulado", "Magenta", "Verde-limão", "Marrom", "Cinza", "Carmesim", "Azul-oceano", "Dourado"]
 
 
 func _ready() -> void:
-	base("Edit team", "you start with a random Division 4 club — make it yours" if first_time else "", 1120.0)
+	base("Editar equipe", "" if first_time else "", 1120.0)
 	var row := Screen.hbox(28)
 	content.add_child(row)
 	var left := VBoxContainer.new()
@@ -25,7 +25,7 @@ func _ready() -> void:
 	name_edit.custom_minimum_size = Vector2(540, 44)
 	name_edit.text_changed.connect(func(t):
 		team.name = t if t.strip_edges() != "" else team.name)
-	left.add_child(_labeled("Club name", name_edit))
+	left.add_child(_labeled("Nome do clube", name_edit))
 	var short_edit := LineEdit.new()
 	short_edit.text = team.short
 	short_edit.max_length = 3
@@ -33,14 +33,14 @@ func _ready() -> void:
 	short_edit.text_changed.connect(func(t):
 		if t.strip_edges() != "":
 			team.short = t.to_upper())
-	left.add_child(_labeled("Short name", short_edit))
-	left.add_child(Screen.cycler("Shirt", COLOR_NAMES, _color_index(team.color1), func(i):
+	left.add_child(_labeled("Sigla", short_edit))
+	left.add_child(Screen.cycler("Camisa", COLOR_NAMES, _color_index(team.color1), func(i):
 		team.color1 = TeamFactory.KIT_COLORS[i]
 		_rebuild_preview(), 0))
-	left.add_child(Screen.cycler("Shorts / trim", COLOR_NAMES, _color_index(team.color2), func(i):
+	left.add_child(Screen.cycler("Calção / detalhes", COLOR_NAMES, _color_index(team.color2), func(i):
 		team.color2 = TeamFactory.KIT_COLORS[i]
 		_rebuild_preview(), 0))
-	left.add_child(Screen.cycler("Formation", TeamData.FORMATION_ORDER, maxi(0, TeamData.FORMATION_ORDER.find(team.formation)), func(i):
+	left.add_child(Screen.cycler("Formação", TeamData.FORMATION_ORDER, maxi(0, TeamData.FORMATION_ORDER.find(team.formation)), func(i):
 		team.formation = TeamData.FORMATION_ORDER[i]
 		_rebuild_player_box(), 0))
 	player_box = VBoxContainer.new()
@@ -83,9 +83,9 @@ func _ready() -> void:
 	floor_mi.mesh = pm
 	floor_mi.material_override = Looks.mat(Color("1f5a2c"), 0.95)
 	sv.add_child(floor_mi)
-	right.add_child(UiTheme.label("Slot order = positions: the first player is the keeper.", 16, UiTheme.MUTED))
+	right.add_child(UiTheme.label("O primeiro jogador é o goleiro.", 16, UiTheme.MUTED))
 	_rebuild_player_box()
-	footer.add_child(UiTheme.primary(UiTheme.button("Done", back, 240)))
+	footer.add_child(UiTheme.primary(UiTheme.button("Concluir", back, 240)))
 	focus_first()
 
 
@@ -141,8 +141,8 @@ func _rebuild_player_box() -> void:
 		ch.queue_free()
 	var names: Array = []
 	for i in 6:
-		names.append("%s  %s" % [team.role_of(i), (team.players[i] as PlayerData).name])
-	player_box.add_child(Screen.cycler("Player", names, sel, func(i):
+		names.append("%s  %s" % [C.role_name(team.role_of(i)), (team.players[i] as PlayerData).name])
+	player_box.add_child(Screen.cycler("Jogador", names, sel, func(i):
 		sel = i
 		_rebuild_player_box(), 0))
 	var pd: PlayerData = team.players[sel]
@@ -153,29 +153,29 @@ func _rebuild_player_box() -> void:
 	ne.text_changed.connect(func(t):
 		if t.strip_edges() != "":
 			pd.name = t)
-	player_box.add_child(_labeled("Name", ne))
+	player_box.add_child(_labeled("Nome", ne))
 	var nums: Array = []
 	for n in range(1, 100):
 		nums.append(n)
-	player_box.add_child(Screen.cycler("Number", nums, pd.number - 1, func(i):
+	player_box.add_child(Screen.cycler("Número", nums, pd.number - 1, func(i):
 		pd.number = i + 1
 		_rebuild_preview(), 0))
-	player_box.add_child(Screen.cycler("Skin", ["1", "2", "3", "4", "5", "6"], pd.skin, func(i):
+	player_box.add_child(Screen.cycler("Pele", ["1", "2", "3", "4", "5", "6"], pd.skin, func(i):
 		pd.skin = i
 		_rebuild_preview(), 0))
-	player_box.add_child(Screen.cycler("Hair", Looks.HAIR_NAMES, pd.hair % Looks.HAIR_NAMES.size(), func(i):
+	player_box.add_child(Screen.cycler("Cabelo", Looks.HAIR_NAMES, pd.hair % Looks.HAIR_NAMES.size(), func(i):
 		pd.hair = i
 		_rebuild_preview(), 0))
-	player_box.add_child(Screen.cycler("Hair colour", ["Black", "Dark brown", "Brown", "Blond", "Red", "Grey"], pd.hair_color, func(i):
+	player_box.add_child(Screen.cycler("Cor do cabelo", ["Preto", "Castanho-escuro", "Castanho", "Loiro", "Ruivo", "Grisalho"], pd.hair_color, func(i):
 		pd.hair_color = i
 		_rebuild_preview(), 0))
-	player_box.add_child(Screen.cycler("Beard", Looks.BEARD_NAMES, mini(pd.beard, 1), func(i):
+	player_box.add_child(Screen.cycler("Barba", Looks.BEARD_NAMES, mini(pd.beard, 1), func(i):
 		pd.beard = i
 		_rebuild_preview(), 0))
-	var stats := "  ".join(C.STAT_KEYS.map(func(k): return "%s %d" % [k.to_upper(), pd.stat(k)]))
+	var stats := "  ".join(C.STAT_KEYS.map(func(k): return "%s %d" % [C.STAT_SHORT[k], pd.stat(k)]))
 	player_box.add_child(UiTheme.label(stats, 18, UiTheme.MUTED))
 	if sel > 0:
-		player_box.add_child(UiTheme.button("Swap with the slot above (%s)" % team.role_of(sel - 1), func():
+		player_box.add_child(UiTheme.button("Trocar com %s" % C.role_name(team.role_of(sel - 1)), func():
 			var tmp = team.players[sel - 1]
 			team.players[sel - 1] = team.players[sel]
 			team.players[sel] = tmp

@@ -116,7 +116,7 @@ func _ready() -> void:
 	cam.snap_to(sim.ball.pos)
 	hud = MatchHud.new()
 	add_child(hud)
-	hud.build(sim, cfg.get("title", "Exhibition"), [kits[0][0], kits[1][0]])
+	hud.build(sim, cfg.get("title", "Exhibition"), [kits[0][0], kits[1][0]], devices.has("touch"))
 	if cfg.has("quit_text"):
 		hud.set_quit_text(cfg["quit_text"])
 	hud.resume_requested.connect(_toggle_pause)
@@ -471,6 +471,7 @@ func _process_body(dt: float) -> void:
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
 	hud.update_ability(sim, not in_replay and not paused and not done and not traffic_now)
+	hud.update_radar(sim, not in_replay and not paused and not done and not traffic_now, dt)
 	ball_view.set_fire(not paused and not done and not in_replay and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id, dt)
 
 

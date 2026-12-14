@@ -35,9 +35,10 @@ var ability_label: Label
 var ability_energy: ProgressBar
 var ability_status: Label
 var ability_fills: Array[StyleBoxFlat] = []
+var radar: MatchRadar
 
 
-func build(sim: MatchSim, title: String, shirt: Array) -> void:
+func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = false) -> void:
 	layer = 5
 	root = Control.new()
 	root.theme = UiTheme.get_theme()
@@ -116,7 +117,25 @@ func build(sim: MatchSim, title: String, shirt: Array) -> void:
 	if sim.street_combat:
 		_build_combat_bars(sim.players.size())
 		_build_ability_panel()
+	if sim.field_type == C.FIELD_STREET:
+		_build_street_radar(sim, shirt, touch_layout)
 	_build_pause()
+
+
+func _build_street_radar(sim: MatchSim, shirt: Array, touch_layout: bool) -> void:
+	radar = MatchRadar.new()
+	radar.configure(sim.field_type, shirt, sim.goal_marker_types)
+	root.add_child(radar)
+	radar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	radar.offset_left = -MatchRadar.PANEL_SIZE.x * 0.5
+	radar.offset_right = MatchRadar.PANEL_SIZE.x * 0.5
+	radar.offset_bottom = -14.0 if touch_layout else -48.0
+	radar.offset_top = radar.offset_bottom - MatchRadar.PANEL_SIZE.y
+
+
+func update_radar(sim: MatchSim, enabled: bool, dt: float) -> void:
+	if radar != null:
+		radar.present(sim, enabled, dt)
 
 
 func _bar_style(c: Color) -> StyleBoxFlat:

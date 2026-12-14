@@ -53,3 +53,7 @@ O modo de rua alterna o toque entre os pés durante a corrida, aproxima a bola a
 ## Triângulos e cobertura no golzinho
 
 A cada 0,24 s (ou imediatamente após mudança do portador/recebedor ou dos jogadores disponíveis), a IA combina dois pontos de apoio: uma opção à frente e uma opção de segurança atrás. Avalia corredores livres, distância dos adversários, espaço entre companheiros e continuidade da movimentação. Os jogadores humanos não são deslocados pela IA. Quando a equipe perde a posse, um atleta pressiona, outro protege o caminho para o gol e o terceiro procura bloquear um passe perigoso; não há goleiro fixo. Atletas caídos ou atordoados não recebem atribuições de pressão e cobertura. A quadra de seis jogadores mantém a tática anterior. Parâmetros iniciais sujeitos a testes de partida.
+
+## Radar do golzinho
+
+O radar 2D acompanha as posições reais da bola e dos atletas ativos, sem exibir os pontos-alvo internos da IA. Círculos e losangos diferenciam as equipes mesmo quando as cores dos uniformes são semelhantes; um contorno branco identifica atletas controlados. Jogadores indisponíveis aparecem escurecidos. Os gols de sandálias e pedras são marcados nas extremidades. O radar é atualizado a 20 Hz, não usa uma segunda câmera 3D e fica oculto em pausas, replays e durante o trânsito. No celular, fica no centro inferior, separado dos botões de ação. A quadra normal não recebe esse radar nesta etapa.

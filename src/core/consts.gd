@@ -53,6 +53,18 @@ const AERIAL_MAX_Y := 2.7
 const HEADER_MIN_Y := 1.45
 const AERIAL_TIME := 0.6
 
+# Street combat (only active in street mode)
+const COMBAT_MAX := 100.0
+const COMBAT_HIT := 34.0
+const COMBAT_BLOCK_MUL := 0.25
+const COMBAT_COST := 12.0
+const COMBAT_REGEN := 15.0
+const COMBAT_REGEN_DELAY := 1.1
+const COMBAT_REACH := 1.65
+const COMBAT_COOLDOWN := 0.65
+const COMBAT_GRACE := 0.85
+const COMBAT_KNOCKBACK := 3.0
+
 # Kicks
 const SHOT_MIN := 19.0
 const SHOT_MAX := 30.0

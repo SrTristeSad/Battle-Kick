@@ -14,10 +14,13 @@ var lob_pressed := false
 var aerial_pressed := false
 var switch_pressed := false
 var shoot_released := false
+var attack_pressed := false
+var block_held := false
 var any_pressed := false
 
 
 func clear_edges() -> void:
+	attack_pressed = false
 	pass_pressed = false
 	shoot_pressed = false
 	lob_pressed = false

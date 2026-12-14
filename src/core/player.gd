@@ -20,6 +20,29 @@ var slide_done: bool = false    # slide already hit something
 var steal_guard: float = 0.0    # fresh owner cannot be robbed while > 0
 var active: bool = true        # false = not on the pitch (practice mode)
 
+# Street combat: resistance doubles as the attack resource.
+var resistance := C.COMBAT_MAX
+var combat_cd := 0.0
+var combat_regen_t := 0.0
+var combat_guard_t := 0.0
+var blocking := false
+
+
+func combat_tick(dt: float) -> void:
+	combat_cd = maxf(0.0, combat_cd - dt)
+	combat_regen_t = maxf(0.0, combat_regen_t - dt)
+	if state != C.ST_DOWN:
+		combat_guard_t = maxf(0.0, combat_guard_t - dt)
+	if combat_regen_t <= 0.0 and state == C.ST_RUN and not blocking:
+		resistance = minf(C.COMBAT_MAX, resistance + C.COMBAT_REGEN * dt)
+	if state != C.ST_RUN:
+		blocking = false
+
+
+func combat_protected() -> bool:
+	return not active or state == C.ST_DOWN or combat_guard_t > 0.0 or (is_gk() and state == C.ST_HOLD)
+
+
 # Buffered action (press before the ball arrives = first-time action)
 var buf_action: int = C.ACT_NONE
 var buf_t: float = 0.0
@@ -75,6 +98,7 @@ func set_state(s: int, t: float, sub: int = 0) -> void:
 
 
 func knock_down() -> void:
+	blocking = false
 	set_state(C.ST_DOWN, C.DOWN_TIME)
 	vel *= 0.3
 	buf_action = C.ACT_NONE

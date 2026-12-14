@@ -25,6 +25,7 @@ var practice := false
 var roleplay := false
 var auto_switch := true
 var fouls_on := true
+var street_combat := false
 var cards := {}                # player index -> yellow cards
 var sp_team := -1              # set piece: team taking it
 var sp_penalty := false
@@ -77,7 +78,8 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	practice = bool(opts.get("practice", false))
 	roleplay = bool(opts.get("roleplay", false))
 	auto_switch = bool(opts.get("auto_switch", true))
-	fouls_on = bool(opts.get("fouls", true)) and not practice
+	street_combat = bool(opts.get("street_combat", false))
+	fouls_on = bool(opts.get("fouls", true)) and not practice and not street_combat
 	cards.clear()
 	penalty_lock = false
 	players.clear()
@@ -193,6 +195,8 @@ func start_kickoff(team: int) -> void:
 		sp.buf_action = C.ACT_NONE
 		sp.charge_t = -1.0
 		sp.touch_cd = 0.0
+		sp.blocking = false
+		sp.combat_guard_t = 0.0
 		sp.pos = formation_spot(sp, true)
 		sp.facing = Vector2(attack_dir(sp.team), 0)
 		if sp.team == team and not sp.is_gk():
@@ -320,6 +324,8 @@ func _play_tick(dt: float) -> void:
 		var sp := p as SimPlayer
 		if not sp.active:
 			continue
+		if street_combat:
+			sp.combat_tick(dt)
 		sp.touch_cd = maxf(0.0, sp.touch_cd - dt)
 		sp.steal_guard = maxf(0.0, sp.steal_guard - dt)
 		if sp.buf_action != C.ACT_NONE:
@@ -482,9 +488,15 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	if not p.can_act() or p.state == C.ST_HOLD:
 		p.charge_t = -1.0
 		return
+	if street_combat:
+		p.blocking = inp.block_held and p.state == C.ST_RUN
+		if inp.attack_pressed and not p.blocking and try_combat_attack(p):
+			return
 	var has_ball := ball.owner == p.index
 	var mv := inp.move.limit_length(1.0)
 	var mul := C.CARRY_SPEED_MUL if has_ball else 1.0
+	if street_combat and p.blocking:
+		mul *= 0.55
 	p.steer(mv * p.max_speed() * mul, dt)
 	var dir := mv.normalized() if mv.length() > 0.2 else p.facing
 	if has_ball:
@@ -1004,6 +1016,54 @@ func _steals(dt: float) -> void:
 			return
 
 
+# ------------------------------------------------------------------ street combat
+
+func try_combat_attack(attacker: SimPlayer) -> bool:
+	if not street_combat or phase != C.PH_PLAY or penalty_lock:
+		return false
+	if not attacker.active or attacker.state != C.ST_RUN or attacker.blocking:
+		return false
+	if attacker.combat_cd > 0.0 or attacker.resistance < C.COMBAT_COST:
+		return false
+	attacker.combat_cd = C.COMBAT_COOLDOWN
+	attacker.resistance -= C.COMBAT_COST
+	attacker.combat_regen_t = C.COMBAT_REGEN_DELAY
+	var target: SimPlayer = null
+	var best := C.COMBAT_REACH
+	for obj in players:
+		var victim := obj as SimPlayer
+		if victim.team == attacker.team or victim.combat_protected():
+			continue
+		var delta := victim.pos - attacker.pos
+		var dist := delta.length()
+		if dist > best or (dist > 0.001 and attacker.facing.dot(delta / dist) < 0.25):
+			continue
+		target = victim
+		best = dist
+	events.append({"type": "combat_attack", "by": attacker.index})
+	if target == null:
+		return true
+	var guarded := target.blocking and target.facing.dot((attacker.pos - target.pos).normalized()) > 0.0
+	var damage := C.COMBAT_HIT * (C.COMBAT_BLOCK_MUL if guarded else 1.0)
+	target.resistance = maxf(0.0, target.resistance - damage)
+	target.combat_regen_t = C.COMBAT_REGEN_DELAY
+	events.append({"type": "combat_hit", "by": attacker.index, "victim": target.index, "blocked": guarded, "damage": damage})
+	if target.resistance <= 0.0:
+		target.knock_down()
+		target.combat_guard_t = C.COMBAT_GRACE
+		target.resistance = C.COMBAT_MAX * 0.35
+		target.vel = (target.pos - attacker.pos).normalized() * C.COMBAT_KNOCKBACK
+		if ball.owner == target.index:
+			ball.owner = -1
+			ball.vel = C.v3(attacker.facing * 4.0, 0.8)
+			target.touch_cd = C.TOUCH_COOLDOWN
+			pass_target = -1
+			pass_from = -1
+			shot_live = false
+		events.append({"type": "combat_down", "by": attacker.index, "victim": target.index})
+	return true
+
+
 func _slides() -> void:
 	for sp in players:
 		var p := sp as SimPlayer
@@ -1017,6 +1077,9 @@ func _slides() -> void:
 			var victim: SimPlayer = null
 			if ball.owner >= 0:
 				victim = players[ball.owner] as SimPlayer
+				if street_combat and victim.combat_protected():
+					p.slide_done = true
+					continue
 				var behind := (victim.pos - p.pos).dot(victim.facing) > 0.2 and p.facing.dot(victim.facing) > 0.4
 				if fouls_on and behind:
 					p.slide_done = true
@@ -1040,6 +1103,8 @@ func _slides() -> void:
 		for so in players:
 			var o := so as SimPlayer
 			if o.team == p.team or not o.active or o.state == C.ST_DOWN:
+				continue
+			if street_combat and o.combat_protected():
 				continue
 			if o.pos.distance_to(hp) < 0.75:
 				o.knock_down()

@@ -110,7 +110,7 @@ func _ready() -> void:
 	cam = CameraRig.new()
 	cam.field_type = sim.field_type
 	add_child(cam)
-	cam.mode = int(cfg.get("camera", 0))
+	cam.mode = clampi(int(cfg.get("camera", 0)), 0, CameraRig.NAMES.size() - 1)
 	cam.end_dir = -1.0 if (humans.size() > 0 and humans[0]["team"] == 1) else 1.0
 	cam.current = true
 	cam.snap_to(sim.ball.pos)
@@ -449,8 +449,9 @@ func _process_body(dt: float) -> void:
 		var tp := Time.get_ticks_usec()
 		_pose_from_sim(f, dt)
 		_mark("pose", tp)
-	arena.near_stand.visible = cam.mode != CameraRig.CAM_LOW
-	_update_mouse_anchor()
+	# Camera-facing decorative barriers must not obscure the field.
+	if arena.near_stand != null:
+		arena.near_stand.hide()
 	if touch:
 		touch.visible = not paused and not done
 	var bp := ball_view.mesh.position
@@ -458,11 +459,9 @@ func _process_body(dt: float) -> void:
 	if traffic_car != null:
 		traffic_car.present(traffic_now, sim.traffic_car_x(), sim.traffic_direction)
 	if arena.neighborhood_near != null:
-		arena.neighborhood_near.visible = cam.mode == CameraRig.CAM_TOP
-	var camera_focus := Vector3(bp.x, 0, bp.z)
-	if traffic_now and sim.traffic_elapsed() >= C.TRAFFIC_CLEAR_TIME and sim.traffic_elapsed() < C.TRAFFIC_CLEAR_TIME + C.TRAFFIC_DRIVE_TIME:
-		camera_focus = Vector3(clampf(sim.traffic_car_x(), -sim.half_length(), sim.half_length()), 0, 0)
-	cam.follow(camera_focus, dt)
+		arena.neighborhood_near.hide()
+	cam.frame_action(_camera_points(bp, traffic_now), 0.0 if paused or done else dt)
+	_update_mouse_anchor()
 	var cp := OS.get_environment("OP_CAMPOS")
 	if cp != "":
 		var v := cp.split_floats(",")
@@ -573,6 +572,43 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 		i += 7
 
 
+func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
+	if traffic_now or cam.mode == CameraRig.CAM_TOP or (sim.field_type == C.FIELD_STREET and cam.mode == CameraRig.CAM_BROADCAST):
+		var full := CameraRig.field_points(sim.field_type, traffic_now)
+		full.append(bp)
+		return full
+	var points := PackedVector3Array([bp, Vector3(bp.x, 0, bp.z)])
+	var street := sim.field_type == C.FIELD_STREET
+	var x_radius := 5.0 if cam.mode == CameraRig.CAM_LOW else (7.0 if street else 10.0)
+	var z_radius := 3.0 if street else (5.0 if cam.mode == CameraRig.CAM_LOW else 6.0)
+	for dx: float in [-x_radius, x_radius]:
+		for dz: float in [-z_radius, z_radius]:
+			points.append(Vector3(clampf(bp.x + dx, -sim.half_length(), sim.half_length()), 0.0, clampf(bp.z + dz, -sim.half_width(), sim.half_width())))
+	var nearby: Array = []
+	for i in views.size():
+		var v := views[i] as PlayerView
+		if not v.visible:
+			continue
+		var pos := v.position
+		var p := sim.players[i] as SimPlayer
+		if not in_replay and p.human >= 0:
+			points.append(pos)
+			points.append(pos + Vector3.UP * 2.2)
+		nearby.append([Vector2(pos.x - bp.x, pos.z - bp.z).length_squared(), pos])
+	nearby.sort_custom(func(a, b): return a[0] < b[0])
+	for i in mini(nearby.size(), 4 if cam.mode == CameraRig.CAM_LOW else 6):
+		var pos: Vector3 = nearby[i][1]
+		points.append(pos)
+		points.append(pos + Vector3.UP * 2.15)
+	for side: float in [-1.0, 1.0]:
+		if absf(bp.x - side * sim.half_length()) < x_radius + 1.0:
+			var depth := 0.0 if street else C.GOAL_DEPTH
+			var width := C.goal_half_width(sim.field_type)
+			for z: float in [-width, width]:
+				points.append(Vector3(side * (sim.half_length() + depth), C.goal_height(sim.field_type), z))
+	return points
+
+
 func _update_power() -> void:
 	if sim.phase == C.PH_TRAFFIC:
 		hud.show_power(Vector2.ZERO, -1.0)
@@ -629,12 +665,14 @@ func _toggle_pause() -> void:
 
 
 func _cycle_camera() -> void:
-	cam.mode = (cam.mode + 1) % 4
+	cam.mode = (cam.mode + 1) % CameraRig.NAMES.size()
 	hud.flash("", "Camera: " + CameraRig.NAMES[cam.mode], 1.0)
 	if paused:
 		hud.show_pause(true, CameraRig.NAMES[cam.mode])
 	if Game:
-		Game.settings["camera"] = cam.mode
+		Game.settings["camera_street" if sim.field_type == C.FIELD_STREET else "camera_court"] = cam.mode
+		if sim.field_type == C.FIELD_COURT:
+			Game.settings["camera"] = cam.mode
 		Game.save_settings()
 
 

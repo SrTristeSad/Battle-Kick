@@ -1,74 +1,122 @@
 class_name CameraRig
 extends Camera3D
-## Four fixed camera styles, all following the ball with smoothing.
-
+## Orthographic arcade cameras; fit actual action points with a stable orientation.
 enum { CAM_BROADCAST, CAM_LOW, CAM_END, CAM_TOP }
-const NAMES := ["Broadcast", "Sideline", "End-to-end", "Overhead"]
-
+const NAMES := ["Tática", "Ação próxima", "Diagonal", "Campo inteiro"]
+const SAFE_WIDTH := 0.86
+const SAFE_HEIGHT := 0.72
 var mode: int = CAM_BROADCAST
 var field_type := C.FIELD_COURT
 var focus := Vector3.ZERO
 var shake := 0.0
-var end_dir := 1.0       # for CAM_END: +1 = look toward +x
+var end_dir := 1.0
+var _framed := false
+var _last_mode := -1
 
 
 func _ready() -> void:
-	fov = 42.0
+	projection = Camera3D.PROJECTION_ORTHOGONAL
+	keep_aspect = Camera3D.KEEP_HEIGHT
 	near = 0.3
 	far = 300.0
 
 
+static func field_points(field: int, traffic: bool = false) -> PackedVector3Array:
+	var hx := C.field_half_length(field)
+	var hz := C.field_half_width(field)
+	var extra_x := C.GOAL_DEPTH + 0.8 if field == C.FIELD_COURT else 0.85
+	var extra_z := 0.6
+	if traffic and field == C.FIELD_STREET:
+		extra_x = C.TRAFFIC_END_X - hx + 2.4
+		extra_z = 2.7
+	var points := PackedVector3Array()
+	for x: float in [-hx - extra_x, hx + extra_x]:
+		for z: float in [-hz - extra_z, hz + extra_z]:
+			points.append(Vector3(x, 0.0, z))
+			points.append(Vector3(x, 2.15, z))
+	return points
+
+
+static func camera_basis(which: int, direction: float = 1.0) -> Basis:
+	var back := Vector3(0, 0.86, 0.51)
+	match which:
+		CAM_LOW:
+			back = Vector3(0, 0.72, 0.69)
+		CAM_END:
+			back = Vector3(-direction * 0.37, 0.87, 0.42)
+		CAM_TOP:
+			back = Vector3(0, 0.985, 0.172)
+	return Basis.looking_at(-back.normalized(), Vector3.UP)
+
+
+static func required_size(points: PackedVector3Array, center: Vector3, axes: Basis, aspect: float, minimum: float) -> float:
+	var span_x := 0.0
+	var span_y := 0.0
+	for point in points:
+		var delta := point - center
+		span_x = maxf(span_x, absf(axes.x.dot(delta)))
+		span_y = maxf(span_y, absf(axes.y.dot(delta)))
+	return maxf(minimum, maxf(2.0 * span_x / (SAFE_WIDTH * maxf(aspect, 0.45)), 2.0 * span_y / SAFE_HEIGHT))
+
+
+static func fit_layout(points: PackedVector3Array, aspect: float, field: int, which: int, direction: float = 1.0) -> Dictionary:
+	var axes := camera_basis(which, direction)
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for point in points:
+		var projected := Vector2(axes.x.dot(point), axes.y.dot(point))
+		lo = lo.min(projected)
+		hi = hi.max(projected)
+	var mid := (lo + hi) * 0.5 if not points.is_empty() else Vector2.ZERO
+	var center := axes.x * mid.x + axes.y * mid.y
+	var minimum := 11.0 if field == C.FIELD_STREET else 15.0
+	return {"basis": axes, "center": center, "size": required_size(points, center, axes, aspect, minimum)}
+
+
 func snap_to(p: Vector3) -> void:
 	focus = p
-	_apply(0.0)
+	_framed = false
+	if is_inside_tree():
+		var points := field_points(field_type) if mode == CAM_TOP or (field_type == C.FIELD_STREET and mode == CAM_BROADCAST) else PackedVector3Array([p - Vector3(6, 0, 3), p + Vector3(6, 2, 3)])
+		frame_action(points, 0.0, true)
 
 
 func follow(target: Vector3, dt: float) -> void:
-	var k := 1.0 - exp(-dt * 3.5)
-	focus = focus.lerp(target, k)
+	frame_action(PackedVector3Array([target - Vector3(6, 0, 3), target + Vector3(6, 2, 3)]), dt)
+
+
+func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false) -> void:
+	if points.is_empty():
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var aspect := vp.x / maxf(vp.y, 1.0)
+	var layout := fit_layout(points, aspect, field_type, mode, end_dir)
+	var axes: Basis = layout["basis"]
+	var center: Vector3 = layout["center"]
+	var desired: float = layout["size"]
+	var reset := immediate or not _framed or _last_mode != mode
+	if reset:
+		focus = center
+		size = desired
+	else:
+		focus = focus.lerp(center, 1.0 - exp(-maxf(dt, 0.0) * 6.0))
+		var safe := required_size(points, focus, axes, aspect, desired)
+		size = maxf(safe, lerpf(size, desired, 1.0 - exp(-maxf(dt, 0.0) * 2.0)))
+	_framed = true
+	_last_mode = mode
 	shake = maxf(0.0, shake - dt * 2.5)
-	_apply(dt)
-
-
-func _apply(_dt: float) -> void:
-	var hx := C.field_half_length(field_type)
-	var hz := C.field_half_width(field_type)
-	var small := field_type == C.FIELD_STREET
-	var fx := clampf(focus.x, -hx + 5.0, hx - 5.0)
-	var fz := clampf(focus.z, -hz + 3.0, hz - 3.0)
-	var eye: Vector3
-	var at: Vector3
-	match mode:
-		CAM_LOW:
-			fov = 50.0 if small else 44.0
-			eye = Vector3(fx * 0.95, 5.5 if small else 7.0, fz * 0.4 + hz + 3.5)
-			at = Vector3(fx * 0.95, 0.8, fz * 0.6)
-		CAM_END:
-			fov = 50.0
-			var ex := clampf(focus.x, -hx + 2.0, hx - 2.0)
-			eye = Vector3(ex - end_dir * (8.0 if small else 12.0), 6.5 if small else 9.0, fz * 0.6)
-			at = Vector3(ex + end_dir * 5.0, 0.0, fz * 0.8)
-		CAM_TOP:
-			fov = 50.0 if small else 44.0
-			eye = Vector3(fx * 0.8, 18.0 if small else 30.0, fz * 0.3 + (2.5 if small else 5.0))
-			at = Vector3(fx * 0.75, 0.0, fz * 0.25)
-		_:
-			fov = 48.0 if small else 38.0
-			eye = Vector3(fx * 0.9, 10.5 if small else 13.5, fz * 0.35 + hz + 7.0)
-			at = Vector3(fx * 0.9, 0.0, fz * 0.6)
+	var offset := Vector3.ZERO
 	if shake > 0.0:
 		var t := Time.get_ticks_msec() / 1000.0
-		eye += Vector3(sin(t * 47.0), cos(t * 39.0), sin(t * 31.0)) * shake * 0.25
-	look_at_from_position(eye, at, Vector3.UP)
+		offset = (axes.x * sin(t * 47.0) + axes.y * cos(t * 39.0)) * minf(shake, 0.4) * 0.09
+	global_transform = Transform3D(axes, focus + axes.z * 58.0 + offset)
 
 
 func screen_to_world(stick: Vector2) -> Vector2:
-	## Converts a screen-space stick (x right, y down) into a ground-plane direction.
 	var right := global_basis.x
-	var fwd := -global_basis.z
+	var forward := -global_basis.z
 	var r2 := Vector2(right.x, right.z).normalized()
-	var f2 := Vector2(fwd.x, fwd.z)
+	var f2 := Vector2(forward.x, forward.z)
 	if f2.length() < 0.05:
 		f2 = Vector2(global_basis.y.x, global_basis.y.z)
-	f2 = f2.normalized()
-	return r2 * stick.x - f2 * stick.y
+	return r2 * stick.x - f2.normalized() * stick.y

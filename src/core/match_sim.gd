@@ -327,8 +327,6 @@ func _play_tick(dt: float) -> void:
 		if not sp.active:
 			continue
 		if street_combat:
-			if sp.human < 0:
-				sp.blocking = false
 			sp.combat_tick(dt)
 			sp.power_tick(dt)
 		sp.touch_cd = maxf(0.0, sp.touch_cd - dt)
@@ -343,6 +341,20 @@ func _play_tick(dt: float) -> void:
 	if ball.owner < 0:
 		ball_path = ball.predict(PATH_N, PATH_DT)
 	_compute_chase_order()
+	if street_combat:
+		# Resolve all guards before any human or AI attacks this tick.
+		for obj in players:
+			var p := obj as SimPlayer
+			if p.human < 0:
+				p.blocking = TeamAI.should_block(self, p)
+			else:
+				p.blocking = false
+		for h in humans:
+			var idx: int = h["player"]
+			if idx >= 0:
+				var p := players[idx] as SimPlayer
+				var inp: InputFrame = h["input"]
+				p.blocking = p.active and p.state == C.ST_RUN and inp.block_held
 	for h in humans:
 		h["switch_cd"] = maxf(0.0, h["switch_cd"] - dt)
 		if penalty_lock and h["player"] != sp_taker:
@@ -643,7 +655,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 	p.kick_t = 0.0
 	if p.state == C.ST_RUN or p.state == C.ST_HOLD:
 		p.set_state(C.ST_KICK, 0.22)
-	if kind != "shot":
+	if kind not in ["shot", "fire_shot"]:
 		shot_live = false
 	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index})
 	if kind == "fire_shot":

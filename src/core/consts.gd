@@ -81,6 +81,14 @@ const POWER_PASS_GAIN := 12.0
 const POWER_TACKLE_GAIN := 15.0
 const POWER_SAVE_GAIN := 20.0
 
+# Street AI: tactical distances and risk limits.
+const AI_COMBAT_MIN_RESISTANCE := 28.0
+const AI_COMBAT_GUARD_RESISTANCE := 65.0
+const AI_COMBAT_ATTACK_DIST := 1.5
+const AI_SPEED_CHASE_MIN := 4.0
+const AI_SPEED_CHASE_MAX := 13.0
+const AI_FIRE_SHOT_RANGE := 19.0
+
 # Kicks
 const SHOT_MIN := 19.0
 const SHOT_MAX := 30.0

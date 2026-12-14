@@ -24,6 +24,9 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 	var spread := true
 	var is_presser: bool = sim.presser[p.team] == p.index
 	var is_cover: bool = sim.cover[p.team] == p.index
+	if sim.street_combat and is_presser and not team_has:
+		if street_press(sim, p):
+			return
 	if team_has:
 		target = attack_spot(sim, p)
 	elif sim.pass_target == p.index and owner < 0:
@@ -64,7 +67,78 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 			var near_own := p.pos.distance_to(sim.own_goal(p.team)) < 12.0
 			if near_goal or near_own:
 				p.buffer(C.ACT_AERIAL, Vector2.ZERO)
-	_move_to(p, target, dt, mul)
+	_move_to(p, target, dt, mul * (0.55 if sim.street_combat and p.blocking else 1.0))
+
+
+# Street tactics are layered on top of the original formation AI.
+# Only the assigned presser attacks; the rest of the team keeps its shape.
+static func should_block(sim: MatchSim, p: SimPlayer) -> bool:
+	if not sim.street_combat or sim.penalty_lock or not p.active or p.state != C.ST_RUN or p.is_gk():
+		return false
+	if p.resistance > C.AI_COMBAT_GUARD_RESISTANCE:
+		return false
+	if sim.ball.owner != p.index and p.pos.distance_to(sim.ball_flat()) > 3.0:
+		return false
+	for obj in sim.players:
+		var rival := obj as SimPlayer
+		if rival.team == p.team or not rival.active or rival.state != C.ST_RUN:
+			continue
+		if rival.resistance < C.COMBAT_COST:
+			continue
+		var delta := rival.pos - p.pos
+		var dist := delta.length()
+		if dist <= 0.001 or dist > C.COMBAT_REACH:
+			continue
+		var dir := delta / dist
+		if p.facing.dot(dir) > 0.25 and rival.facing.dot(-dir) > 0.25 and rival.combat_cd <= 0.12:
+			return true
+	return false
+
+
+static func street_press(sim: MatchSim, p: SimPlayer) -> bool:
+	# Returns true only when the player actually attacks; buffs preserve movement.
+	if not sim.street_combat or sim.penalty_lock or p.human >= 0 or p.is_gk() or not p.can_act():
+		return false
+	if sim.presser[p.team] != p.index or sim.possession_team() == p.team or p.blocking:
+		return false
+	var distance := p.pos.distance_to(sim.ball_flat())
+	if p.power_kind == C.POWER_SPEED and distance > C.AI_SPEED_CHASE_MIN and distance < C.AI_SPEED_CHASE_MAX:
+		sim.try_power(p)
+	if sim.ball.owner < 0:
+		return false
+	var carrier := sim.players[sim.ball.owner] as SimPlayer
+	if carrier.team == p.team or carrier.combat_protected() or p.resistance < C.AI_COMBAT_MIN_RESISTANCE:
+		return false
+	var delta := carrier.pos - p.pos
+	var d := delta.length()
+	if d > C.AI_COMBAT_ATTACK_DIST or d < 0.001 or p.facing.dot(delta / d) < 0.6:
+		return false
+	# A blocked opponent is better tackled or contained than repeatedly punched.
+	if carrier.blocking and carrier.facing.dot(-delta / d) > 0.0:
+		return false
+	if p.combat_cd > 0.0:
+		return false
+	if p.power_kind == C.POWER_STRENGTH and carrier.resistance > C.COMBAT_HIT:
+		sim.try_power(p)
+	var potential := C.COMBAT_HIT
+	if p.power_kind == C.POWER_STRENGTH and p.power_t > 0.0:
+		potential *= C.POWER_DAMAGE_MUL
+	# Prefer a finishing hit, an empowered hit, or stopping a dangerous attack.
+	var danger := carrier.pos.distance_to(sim.own_goal(p.team)) < 12.0
+	if carrier.resistance <= potential or potential > C.COMBAT_HIT or danger:
+		return sim.try_combat_attack(p)
+	return false
+
+
+static func street_carrier_power(sim: MatchSim, p: SimPlayer, dist_goal: float, pressure: float) -> bool:
+	# A fire shot consumes the ball action. Speed just assists the normal dribble.
+	if not sim.street_combat or p.human >= 0 or p.is_gk() or sim.ball.owner != p.index or p.blocking:
+		return false
+	if p.power_kind == C.POWER_FIRE and dist_goal < C.AI_FIRE_SHOT_RANGE and (absf(p.pos.y) < 7.0 or dist_goal < 8.0):
+		return sim.try_power(p)
+	if p.power_kind == C.POWER_SPEED and dist_goal > 9.0 and pressure >= 2.5:
+		sim.try_power(p)
+	return false
 
 
 static func _move_to(p: SimPlayer, target: Vector2, dt: float, mul: float) -> void:
@@ -223,11 +297,13 @@ static func _carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) ->
 	if dir.length() < 0.1:
 		dir = Vector2(dirx, 0)
 	dir = dir.normalized()
-	p.steer(dir * p.max_speed() * C.CARRY_SPEED_MUL * float(lvl["pace"]), dt)
+	p.steer(dir * p.max_speed() * C.CARRY_SPEED_MUL * float(lvl["pace"]) * (0.55 if sim.street_combat and p.blocking else 1.0), dt)
 	if p.think_t > 0.0:
 		return
 	p.think_t = float(lvl["react"]) * sim.rng.randf_range(0.7, 1.3)
 	var rng := sim.rng
+	if sim.street_combat and street_carrier_power(sim, p, dist_goal, pressure):
+		return
 	# shoot
 	var shoot_range := 9.5 + p.data.stat("sht") * 0.3
 	var angle_ok := absf(p.pos.y) < 8.0 or dist_goal < 9.0

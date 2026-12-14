@@ -49,3 +49,7 @@ A bola saiu pela lateral: reposição com os pés para o outro time, próxima ao
 ## Controle de bola no 3×3
 
 O modo de rua alterna o toque entre os pés durante a corrida, aproxima a bola ao reduzir a velocidade e permite proteger a posse segurando o comando de defesa existente. O atleta mantém a bola do lado oposto ao adversário mais próximo, respeitando as bordas da rua. A chance de desarme automático diminui quando o corpo está entre o adversário e a bola; a proteção não é imunidade e não impede carrinhos ou golpes válidos. Passes rasteiros mais curtos e suaves priorizam companheiros disponíveis. A IA evita chutes de ângulos apertados e reduz lançamentos sob pressão. Os parâmetros são iniciais para teste, sem alterar os poderes, a quadra esportiva ou os controles.
+
+## Triângulos e cobertura no golzinho
+
+A cada 0,24 s (ou imediatamente após mudança do portador/recebedor ou dos jogadores disponíveis), a IA combina dois pontos de apoio: uma opção à frente e uma opção de segurança atrás. Avalia corredores livres, distância dos adversários, espaço entre companheiros e continuidade da movimentação. Os jogadores humanos não são deslocados pela IA. Quando a equipe perde a posse, um atleta pressiona, outro protege o caminho para o gol e o terceiro procura bloquear um passe perigoso; não há goleiro fixo. Atletas caídos ou atordoados não recebem atribuições de pressão e cobertura. A quadra de seis jogadores mantém a tática anterior. Parâmetros iniciais sujeitos a testes de partida.

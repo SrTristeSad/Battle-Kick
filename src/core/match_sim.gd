@@ -218,6 +218,9 @@ func formation_spot(p: SimPlayer, kickoff: bool) -> Vector2:
 
 func start_kickoff(team: int) -> void:
 	sp_street_kind = C.RESTART_NONE
+	street_support_targets.clear()
+	street_support_anchor = -1
+	street_support_refresh = 0.0
 	kickoff_team = team
 	phase = C.PH_KICKOFF
 	phase_t = C.KICKOFF_DELAY
@@ -453,6 +456,8 @@ func _play_tick(dt: float) -> void:
 	if ball.owner < 0:
 		ball_path = ball.predict(PATH_N, PATH_DT)
 	_compute_chase_order()
+	if field_type == C.FIELD_STREET:
+		_update_street_support(dt)
 	if street_combat:
 		# Resolve all guards before any human or AI attacks this tick.
 		for obj in players:
@@ -513,6 +518,34 @@ func _play_tick(dt: float) -> void:
 
 var presser := [-1, -1]          # per team: the one player who goes for the ball
 var cover := [-1, -1]            # per team: the one player who covers behind the presser
+var street_support_targets: Dictionary = {}
+var street_support_anchor := -1
+var street_support_mask := 0
+var street_support_refresh := 0.0
+
+
+func _update_street_support(dt: float) -> void:
+	var anchor := ball.owner if ball.owner >= 0 else pass_target
+	if anchor < 0 or anchor >= players.size() or not (players[anchor] as SimPlayer).active:
+		street_support_targets.clear()
+		street_support_anchor = -1
+		street_support_refresh = 0.0
+		return
+	var carrier := players[anchor] as SimPlayer
+	var mask := 0
+	for obj in team_players(carrier.team, true):
+		var p := obj as SimPlayer
+		if p.can_act() and p.human < 0:
+			mask |= 1 << p.index
+	street_support_refresh -= dt
+	if anchor == street_support_anchor and mask == street_support_mask and street_support_refresh > 0.0:
+		return
+	if anchor != street_support_anchor:
+		street_support_targets.clear()
+	street_support_anchor = anchor
+	street_support_mask = mask
+	street_support_refresh = 0.24
+	street_support_targets = TeamAI.street_support_plan(self, carrier)
 
 
 func _compute_chase_order() -> void:
@@ -542,9 +575,20 @@ func _pick_presser(t: int, order: Array, times: Dictionary) -> void:
 		presser[t] = -1
 		cover[t] = -1
 		return
+	if field_type == C.FIELD_STREET:
+		# Never assign pressing or covering to an athlete who cannot move.
+		var available: Array = []
+		for idx in order:
+			if (players[idx] as SimPlayer).can_act():
+				available.append(idx)
+		order = available
+		if order.is_empty():
+			presser[t] = -1
+			cover[t] = -1
+			return
 	var best: int = order[0]
 	for h in humans:
-		if h["team"] == t and h["player"] >= 0 and times.has(h["player"]):
+		if h["team"] == t and h["player"] >= 0 and order.has(h["player"]) and times.has(h["player"]):
 			if float(times[h["player"]]) <= float(times[best]) + 0.6:
 				best = h["player"]
 	var cur: int = presser[t]
@@ -558,7 +602,7 @@ func _pick_presser(t: int, order: Array, times: Dictionary) -> void:
 		if idx == best:
 			continue
 		var q := players[idx] as SimPlayer
-		if q.role != "FWD" and q.human < 0:
+		if (field_type == C.FIELD_STREET or q.role != "FWD") and q.human < 0:
 			cover[t] = idx
 			break
 
@@ -1489,6 +1533,9 @@ func _start_street_setpiece(team: int, spot: Vector2, facing: Vector2, kind: int
 	penalty_lock = false
 	sp_street_kind = kind
 	sp_street_spot = spot
+	street_support_targets.clear()
+	street_support_anchor = -1
+	street_support_refresh = 0.0
 	pass_target = -1
 	pass_from = -1
 	shot_live = false

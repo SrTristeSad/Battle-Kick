@@ -29,6 +29,8 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 			return
 	if team_has:
 		target = attack_spot(sim, p)
+		if sim.field_type == C.FIELD_STREET and sim.street_support_targets.has(p.index):
+			spread = false
 	elif sim.pass_target == p.index and owner < 0:
 		target = sim.intercept_point(p)
 		mul = 1.0
@@ -37,6 +39,8 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 	elif owner < 0 and sim.pass_target >= 0 and (sim.players[sim.pass_target] as SimPlayer).team == p.team:
 		# a team-mate is about to receive: keep the shape instead of running at the ball
 		target = attack_spot(sim, p)
+		if sim.field_type == C.FIELD_STREET and sim.street_support_targets.has(p.index):
+			spread = false
 	elif is_presser:
 		target = sim.intercept_point(p)
 		mul = float(lvl["pace"])
@@ -55,8 +59,14 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 		target = bf + (g - bf).normalized() * minf(5.0, bf.distance_to(g) * 0.45)
 		target.y = lerpf(target.y, 0.0, 0.25)
 		mul = 0.85
+		if sim.field_type == C.FIELD_STREET:
+			target = street_cover_spot(sim, p)
+			spread = false
 	else:
 		target = defend_spot(sim, p)
+		if sim.field_type == C.FIELD_STREET:
+			target = street_mark_spot(sim, p)
+			spread = false
 	if spread:
 		target = _spread(sim, p, target)
 	# aerial chance: high loose ball dropping near this player
@@ -124,7 +134,7 @@ static func street_press(sim: MatchSim, p: SimPlayer) -> bool:
 	if p.power_kind == C.POWER_STRENGTH and p.power_t > 0.0:
 		potential *= p.strength_multiplier()
 	# Prefer a finishing hit, an empowered hit, or stopping a dangerous attack.
-	var danger := carrier.pos.distance_to(sim.own_goal(p.team)) < 12.0
+	var danger := carrier.pos.distance_to(sim.own_goal(p.team)) < (7.5 if sim.field_type == C.FIELD_STREET else 12.0)
 	if carrier.resistance <= potential or potential > C.COMBAT_HIT or danger:
 		return sim.try_combat_attack(p, carrier.index)
 	return false
@@ -196,6 +206,8 @@ static func _depth_limits(role: String, attacking: bool) -> Vector2:
 
 
 static func attack_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
+	if sim.field_type == C.FIELD_STREET and sim.street_support_targets.has(p.index):
+		return sim.street_support_targets[p.index]
 	var s: Array = sim.formation_slot(p)
 	var role: String = s[0]
 	var dirx := sim.attack_dir(p.team)
@@ -226,12 +238,148 @@ static func attack_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 	return spot
 
 
+# ------------------------------------------------------------------ three-a-side positioning
+
+static func _street_position(sim: MatchSim, at: Vector2) -> Vector2:
+	return Vector2(clampf(at.x, -sim.half_length() + 0.9, sim.half_length() - 0.9),
+		clampf(at.y, -sim.half_width() + 0.85, sim.half_width() - 0.85))
+
+
+static func _street_options(sim: MatchSim, anchor: SimPlayer, p: SimPlayer, advance: bool) -> Array[Dictionary]:
+	var options: Array[Dictionary] = []
+	var dirx := sim.attack_dir(p.team)
+	var depths: Array[float] = [2.2, 3.6, 5.0] if advance else [-2.0, -3.2, -4.5]
+	for dx in depths:
+		for lane: float in [-2.4, 0.0, 2.4]:
+			var spot := _street_position(sim, anchor.pos + Vector2(dirx * dx, lane))
+			var offset := spot - anchor.pos
+			if offset.length() < 1.8:
+				continue
+			var clear := 3.5
+			for obj in sim.team_players(1 - p.team, true):
+				var rival := obj as SimPlayer
+				if rival.can_act():
+					clear = minf(clear, rival.pos.distance_to(spot))
+			var lane_open := sim.lane_open(anchor.pos, spot, p.team)
+			var score := lane_open * 1.35 + clear * 0.9 - p.pos.distance_to(spot) * 0.22
+			score -= absf(offset.length() - (4.0 if advance else 3.2)) * 0.32
+			score += clampf(offset.x * dirx * (1.0 if advance else -1.0), 0.0, 4.0) * 0.24
+			if p.role == "DEF" and not advance:
+				score += 0.35
+			if p.role == "FWD" and advance:
+				score += 0.35
+			if sim.street_support_targets.has(p.index):
+				var previous: Vector2 = sim.street_support_targets[p.index]
+				score -= previous.distance_to(spot) * 0.13
+			# A human or unavailable teammate is not moved by this plan.
+			for obj in sim.team_players(p.team, true):
+				var mate := obj as SimPlayer
+				if mate.index != p.index and mate.index != anchor.index and (mate.human >= 0 or not mate.can_act()):
+					score -= maxf(0.0, 2.7 - mate.pos.distance_to(spot)) * 2.0
+			options.append({"spot": spot, "score": score})
+	return options
+
+
+static func street_support_plan(sim: MatchSim, anchor: SimPlayer) -> Dictionary:
+	## One advanced outlet and one safe backwards outlet, evaluated together.
+	## Replanning is throttled by MatchSim, keeping the simulation deterministic.
+	var mates: Array[SimPlayer] = []
+	var manual: SimPlayer = null
+	for obj in sim.team_players(anchor.team, true):
+		var p := obj as SimPlayer
+		if p.index == anchor.index or not p.can_act():
+			continue
+		if p.human >= 0:
+			manual = p
+		else:
+			mates.append(p)
+	if mates.is_empty():
+		return {}
+	var result := {}
+	var best_score := -INF
+	if mates.size() == 1:
+		var p := mates[0]
+		for advance in [true, false]:
+			var bias := 0.0
+			if manual != null:
+				var manual_ahead := (manual.pos.x - anchor.pos.x) * sim.attack_dir(anchor.team) > 0.0
+				bias = 2.2 if advance != manual_ahead else 0.0
+			for option in _street_options(sim, anchor, p, advance):
+				var score := float(option["score"]) + bias
+				if score > best_score:
+					best_score = score
+					result[p.index] = option["spot"]
+		return result
+	for order in 2:
+		var forward := mates[order]
+		var outlet := mates[1 - order]
+		var ahead := _street_options(sim, anchor, forward, true)
+		var behind := _street_options(sim, anchor, outlet, false)
+		for a in ahead:
+			var ap: Vector2 = a["spot"]
+			for b in behind:
+				var bp: Vector2 = b["spot"]
+				var separation := ap.distance_to(bp)
+				if separation < 2.5:
+					continue
+				var angle := (ap - anchor.pos).normalized().dot((bp - anchor.pos).normalized())
+				# Distinct lanes form a triangle rather than lining both outlets up.
+				var score := float(a["score"]) + float(b["score"]) - angle * 0.9
+				score += minf(absf(ap.y - bp.y), 4.0) * 0.24
+				if score > best_score:
+					best_score = score
+					result = {forward.index: ap, outlet.index: bp}
+	return result
+
+
+static func street_cover_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
+	var ball := sim.ball_flat()
+	var goal := sim.own_goal(p.team)
+	var to_goal := goal - ball
+	var target := ball + to_goal.normalized() * minf(3.1, to_goal.length() * 0.58)
+	target.y = lerpf(target.y, 0.0, 0.36)
+	# Cover is a field player, never a stationary goalkeeper.
+	target.x = clampf(target.x, -sim.half_length() + 1.5, sim.half_length() - 1.5)
+	return _street_position(sim, target)
+
+
+static func street_mark_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
+	var ball := sim.ball_flat()
+	var goal := sim.own_goal(p.team)
+	var cover_spot := street_cover_spot(sim, p)
+	var best: SimPlayer = null
+	var best_score := -INF
+	for obj in sim.team_players(1 - p.team, true):
+		var rival := obj as SimPlayer
+		if rival.index == sim.ball.owner or not rival.can_act():
+			continue
+		var danger := -rival.pos.distance_to(goal) * 0.45
+		danger += sim.lane_open(ball, rival.pos, rival.team) * 0.8
+		danger -= rival.pos.distance_to(p.pos) * 0.2
+		if danger > best_score:
+			best_score = danger
+			best = rival
+	var target := defend_spot(sim, p)
+	if best != null:
+		target = best.pos + (goal - best.pos).normalized() * 1.25
+		target = target.lerp(cover_spot, 0.12)
+	var delta := target - cover_spot
+	if delta.length() < 2.5:
+		var side := signf(delta.y)
+		if side == 0.0:
+			side = -1.0 if p.slot % 2 == 0 else 1.0
+		var a := _street_position(sim, cover_spot + Vector2(0, side * 2.8))
+		var b := _street_position(sim, cover_spot - Vector2(0, side * 2.8))
+		target = a if a.distance_to(cover_spot) >= b.distance_to(cover_spot) else b
+	return _street_position(sim, target)
+
+
 static func _closest_mate(sim: MatchSim, c: SimPlayer) -> int:
 	var best := -1
 	var bd := INF
 	for so in sim.team_players(c.team, true):
 		var q := so as SimPlayer
-		if q.index == c.index or q.human >= 0:
+		if q.index == c.index or q.human >= 0 or (sim.field_type == C.FIELD_STREET and not q.can_act()):
 			continue
 		var d := q.pos.distance_squared_to(c.pos)
 		if d < bd:

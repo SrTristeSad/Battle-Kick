@@ -1,0 +1,121 @@
+[
+  {
+    "path": "assets/neighborhood/buildings/1Story_GableRoof_Mat.obj",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/1Story_GableRoof_Mat.obj",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "a71f3698c2beaf5b4670bdbfde0b9cf2d9ba93b2"
+  },
+  {
+    "path": "assets/neighborhood/buildings/1Story_GableRoof_Mat.mtl",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/1Story_GableRoof_Mat.mtl",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "49be6db568bb7aed6c6c13f3e2e24b1c3e9925c0"
+  },
+  {
+    "path": "assets/neighborhood/buildings/1Story_Mat.obj",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/1Story_Mat.obj",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "2970ec5459ca4279746273d21d3c5a633030f491"
+  },
+  {
+    "path": "assets/neighborhood/buildings/1Story_Mat.mtl",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/1Story_Mat.mtl",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "06da6111551cd60b559c67e91cc952765b588af6"
+  },
+  {
+    "path": "assets/neighborhood/buildings/1Story_Sign_Mat.obj",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/1Story_Sign_Mat.obj",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "c4f578ea46c6583384148d5165fa4100e0526533"
+  },
+  {
+    "path": "assets/neighborhood/buildings/1Story_Sign_Mat.mtl",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/1Story_Sign_Mat.mtl",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "57efd8fe1c32aad88e1c2f7bfdfa06c006532e76"
+  },
+  {
+    "path": "assets/neighborhood/buildings/2Story_GableRoof_Mat.obj",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/2Story_GableRoof_Mat.obj",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "eb86aa0e72f8f9f85a0aed0b2e6f52b9f11debb6"
+  },
+  {
+    "path": "assets/neighborhood/buildings/2Story_GableRoof_Mat.mtl",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/2Story_GableRoof_Mat.mtl",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "7a84a2374cfd2050b3e589e4ec87c3131429513f"
+  },
+  {
+    "path": "assets/neighborhood/buildings/2Story_Balcony_Mat.obj",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/2Story_Balcony_Mat.obj",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "8f2e69c7bcc59ff28d29610b2c4ce2a07888e382"
+  },
+  {
+    "path": "assets/neighborhood/buildings/2Story_Balcony_Mat.mtl",
+    "source": "ERKPRIME/last_land",
+    "source_path": "assets/city/Models with Materials/OBJ/2Story_Balcony_Mat.mtl",
+    "source_revision": "113de616a675a17fcad81bf61d9cbc62211408be",
+    "git_blob_sha": "8926fa65397fbe4153ef32c8fd2808b01b974cf5"
+  },
+  {
+    "path": "assets/neighborhood/cars/hatchback-sports.glb",
+    "source": "SrTristeSad/Dead-Harvest",
+    "source_path": "assets/car/hatchback-sports.glb",
+    "source_revision": "verified blob",
+    "git_blob_sha": "964c4db4004b62468ea19fdc75cb6ae19a4fc6ad"
+  },
+  {
+    "path": "assets/neighborhood/cars/sedan.glb",
+    "source": "SrTristeSad/Dead-Harvest",
+    "source_path": "assets/car/sedan.glb",
+    "source_revision": "verified blob",
+    "git_blob_sha": "6bc9f1e3f9f30e51307c3454ff00cbbbb0d79d49"
+  },
+  {
+    "path": "assets/neighborhood/cars/truck.glb",
+    "source": "SrTristeSad/Dead-Harvest",
+    "source_path": "assets/car/truck.glb",
+    "source_revision": "verified blob",
+    "git_blob_sha": "c0be5b33cfdc3d7b0c3192b745324394403f13a0"
+  },
+  {
+    "path": "assets/neighborhood/props/BrickWall_1.gltf",
+    "source": "SrTristeSad/Extraction-Zone",
+    "source_path": "assets/Environment/glTF/BrickWall_1.gltf",
+    "source_revision": "verified blob",
+    "git_blob_sha": "ad1cf82dd9388a1f8222987e95e4f6678656f71a"
+  },
+  {
+    "path": "assets/neighborhood/props/StreetLight.gltf",
+    "source": "SrTristeSad/Extraction-Zone",
+    "source_path": "assets/Environment/glTF/StreetLight.gltf",
+    "source_revision": "verified blob",
+    "git_blob_sha": "489b28f1d020d974d24e83f5717fa5bb21cce80e"
+  },
+  {
+    "path": "assets/neighborhood/props/TrashContainer.gltf",
+    "source": "SrTristeSad/Extraction-Zone",
+    "source_path": "assets/Environment/glTF/TrashContainer.gltf",
+    "source_revision": "verified blob",
+    "git_blob_sha": "d5b4054d90d8c24cbe3f03b746abbef6fc2d8b6c"
+  },
+  {
+    "path": "assets/neighborhood/props/MetalFence.gltf",
+    "source": "SrTristeSad/Extraction-Zone",
+    "source_path": "assets/Environment/glTF/MetalFence.gltf",
+    "source_revision": "verified blob",
+    "git_blob_sha": "bb0c7e1f7272c94bb74b11fed6279c720c9cf713"
+  }
+]

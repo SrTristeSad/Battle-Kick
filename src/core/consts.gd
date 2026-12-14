@@ -107,6 +107,17 @@ const CARRY_SPEED_MUL := 0.84     # running with the ball is clearly slower than
 const CONTROL_DIST := 0.72
 const CONTROL_MAX_Y := 0.9
 const DRIBBLE_OFFSET := 0.58
+# Street footwork is tuned independently of the six-a-side court.
+const STREET_DRIBBLE_CLOSE := 0.47
+const STREET_DRIBBLE_RUN := 0.69
+const STREET_DRIBBLE_LATERAL := 0.095
+const STREET_SHIELD_OFFSET := 0.48
+const STREET_SHIELD_THREAT := 2.2
+const STREET_SHIELD_STEAL_MUL := 0.35
+const STREET_BODY_STEAL_MUL := 0.62
+const STREET_PASS_MIN := 7.0
+const STREET_PASS_MAX := 18.0
+const STREET_PASS_DISTANCE := 1.05
 const TOUCH_COOLDOWN := 0.28
 const STEAL_RATE := 2.4           # per second at equal tackle/control
 const STEAL_DIST := 0.95

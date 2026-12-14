@@ -209,7 +209,7 @@ func update_ability(sim: MatchSim, show_panel: bool) -> void:
 		status = "NEED BALL"
 	ability_label.text = "%s · %d/100" % [C.POWER_NAMES[p.power_kind], roundi(p.power_energy)]
 	ability_label.add_theme_color_override("font_color", Looks.power_color(p.power_kind))
-	ability_status.text = status
+	ability_status.text = ("SHIELD · " if sim.is_shielding(p) else "") + status
 	ability_energy.add_theme_stylebox_override("fill", ability_fills[p.power_kind])
 	ability_energy.value = p.power_energy
 	ability_panel.show()

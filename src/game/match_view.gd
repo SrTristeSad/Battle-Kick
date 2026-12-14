@@ -153,7 +153,7 @@ func _ready() -> void:
 	if humans.size() > 0:
 		hud.hint.text = _hint_text(human_device[humans[0]["id"]])
 		if sim.street_combat and human_device[humans[0]["id"]] in ["kb1", "mouse"]:
-			hud.hint.text += " · F hit · G block · R power"
+			hud.hint.text += " · F hit · G block/shield · R power" if sim.field_type == C.FIELD_STREET else " · F hit · G block · R power"
 		if touch:
 			# keep the bottom edge free for thumbs: show the hint under the scoreboard
 			hud.hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)

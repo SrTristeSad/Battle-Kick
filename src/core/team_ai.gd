@@ -309,6 +309,10 @@ static func _carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) ->
 	# shoot
 	var shoot_range := 9.5 + p.data.stat("sht") * 0.3
 	var angle_ok := absf(p.pos.y) < 8.0 or dist_goal < 9.0
+	if sim.field_type == C.FIELD_STREET:
+		# Small goal: look for a pass instead of firing from a tight angle.
+		shoot_range = 7.5 + p.data.stat("sht") * 0.25
+		angle_ok = absf(p.pos.y) < 2.1 or (dist_goal < 5.0 and absf(p.pos.y) < 2.8)
 	if dist_goal < shoot_range and angle_ok:
 		var want := float(lvl["shoot"]) * (1.3 - dist_goal / shoot_range)
 		if pressure < 2.0:
@@ -327,7 +331,7 @@ static func _carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) ->
 			sim.lob_to(p, q.pos + q.vel * 0.7, t)
 			return
 		if pressure < 3.0 and rng.randf() < 0.8:
-			if open < 0.8 and not q.is_gk() and rng.randf() < 0.4:
+			if open < 0.8 and not q.is_gk() and sim.field_type == C.FIELD_COURT and rng.randf() < 0.4:
 				sim.lob_to(p, q.pos, t)
 			else:
 				sim.pass_to(p, q)

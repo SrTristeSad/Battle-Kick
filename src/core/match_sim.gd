@@ -833,7 +833,7 @@ func _register_shot(p: SimPlayer) -> void:
 
 func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
 	var from := ball_flat()
-	var lead_t := from.distance_to(q.pos) / 15.0
+	var lead_t := from.distance_to(q.pos) / (12.0 if field_type == C.FIELD_STREET else 15.0)
 	var aim := q.pos + q.vel * lead_t * 0.85
 	aim.x = clampf(aim.x, -half_length() + 0.6, half_length() - 0.6)
 	aim.y = clampf(aim.y, -half_width() + 0.6, half_width() - 0.6)
@@ -841,10 +841,15 @@ func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
 	var dist := d.length()
 	var speed := clampf(C.PASS_MIN + dist * 0.75, C.PASS_MIN, C.PASS_MAX)
 	var sigma := lerpf(7.0, 1.4, C.stat01(p.data.stat("pas")))
+	var lift := 0.4
+	if field_type == C.FIELD_STREET:
+		speed = clampf(C.STREET_PASS_MIN + dist * 0.75, C.STREET_PASS_MIN, C.STREET_PASS_MAX)
+		sigma *= 0.68
+		lift = 0.14
 	if first_time:
 		sigma *= 1.2
 	var dir := _noise_dir(d.normalized(), sigma)
-	kick(p, Vector3(dir.x * speed, 0.4, dir.y * speed), "pass")
+	kick(p, Vector3(dir.x * speed, lift, dir.y * speed), "pass")
 	pass_target = q.index
 	pass_from = p.index
 	pass_t = 3.0
@@ -901,16 +906,21 @@ func choose_pass_target(p: SimPlayer, dir: Vector2, prefer_forward: bool = false
 		var q := sq as SimPlayer
 		if q.index == p.index:
 			continue
+		if field_type == C.FIELD_STREET and not q.can_act():
+			continue
 		var to := q.pos - p.pos
 		var dist := to.length()
-		if dist < 2.0:
+		if dist < (C.STREET_PASS_DISTANCE if field_type == C.FIELD_STREET else 2.0):
 			continue
 		var align := to.normalized().dot(dir.normalized()) if dir.length() > 0.1 else 0.0
 		if dir.length() > 0.1 and align < 0.2:
 			continue
 		if q.is_gk() and align < 0.85:
 			continue
-		var s := align * 3.0 + _lane_open(p.pos, q.pos, p.team) * 0.45 - dist * 0.05
+		var open_lane := _lane_open(p.pos, q.pos, p.team)
+		var s := align * 3.0 + open_lane * 0.45 - dist * 0.05
+		if field_type == C.FIELD_STREET:
+			s += open_lane * 0.35 - dist * 0.035
 		s += to.x * dirx * (0.08 if prefer_forward else 0.03)
 		if s > best_s:
 			best_s = s
@@ -1026,6 +1036,62 @@ func _clamp_player(p: SimPlayer) -> void:
 			p.pos = c + d.normalized() * lim
 
 
+func is_shielding(p: SimPlayer) -> bool:
+	return field_type == C.FIELD_STREET and street_combat and p.active and p.state == C.ST_RUN and p.blocking and ball.owner == p.index
+
+
+func _street_dribble_target(p: SimPlayer) -> Vector2:
+	var speed_ratio := clampf(p.vel.length() / maxf(p.max_speed(), 0.01), 0.0, 1.0)
+	# A small alternating lateral foot touch, driven by simulation time, not frame rate.
+	var foot := p.facing.orthogonal()
+	var cadence := sin(time_played * TAU * (1.8 + speed_ratio * 0.8) + float(p.index) * 0.4)
+	var normal_target := p.pos + p.facing * lerpf(C.STREET_DRIBBLE_CLOSE, C.STREET_DRIBBLE_RUN, speed_ratio)
+	normal_target += foot * (C.STREET_DRIBBLE_LATERAL * cadence * speed_ratio)
+	if not is_shielding(p):
+		return normal_target
+	# Keep the ball on the side farthest from the nearest opponent. Choose a legal
+	# foot position instead of pushing it through the curb at a narrow corner.
+	var threat: SimPlayer = null
+	var nearest := C.STREET_SHIELD_THREAT
+	for obj in team_players(1 - p.team):
+		var rival := obj as SimPlayer
+		if not rival.can_act():
+			continue
+		var distance := rival.pos.distance_to(p.pos)
+		if distance < nearest:
+			nearest = distance
+			threat = rival
+	if threat == null:
+		return p.pos + p.facing * C.STREET_SHIELD_OFFSET
+	var away := (p.pos - threat.pos).normalized()
+	if away.length_squared() < 0.001:
+		away = p.facing
+	var best := p.pos + p.facing * C.STREET_SHIELD_OFFSET
+	var best_score := -INF
+	for angle in [0.0, PI / 4.0, -PI / 4.0, PI / 2.0, -PI / 2.0, PI]:
+		var direction := away.rotated(angle)
+		var candidate := p.pos + direction * C.STREET_SHIELD_OFFSET
+		if absf(candidate.x) > half_length() - C.BALL_R or absf(candidate.y) > half_width() - C.BALL_R:
+			continue
+		var score := candidate.distance_to(threat.pos) + 0.08 * direction.dot(p.facing)
+		if score > best_score:
+			best_score = score
+			best = candidate
+	return best
+
+
+func _street_steal_multiplier(carrier: SimPlayer, challenger: SimPlayer, at: Vector2) -> float:
+	# Protection depends on actual geometry: a defender reaching the exposed foot
+	# still has a normal chance. No immunity and no random bonus while unshielded.
+	var to_ball := at - carrier.pos
+	var to_rival := challenger.pos - carrier.pos
+	if to_ball.length_squared() < 0.01 or to_rival.length_squared() < 0.01:
+		return 1.0
+	if to_ball.normalized().dot(to_rival.normalized()) < -0.15:
+		return C.STREET_SHIELD_STEAL_MUL if is_shielding(carrier) else C.STREET_BODY_STEAL_MUL
+	return 1.0
+
+
 func _keep_ball_with_owner() -> void:
 	if ball.owner < 0:
 		return
@@ -1035,14 +1101,21 @@ func _keep_ball_with_owner() -> void:
 		ball.pos = Vector3(hp.x, 1.05, hp.y)
 		ball.vel = Vector3.ZERO
 		return
-	var target := p.pos + p.facing * C.DRIBBLE_OFFSET
+	var target := _street_dribble_target(p) if field_type == C.FIELD_STREET else p.pos + p.facing * C.DRIBBLE_OFFSET
+	# A guarded foot or interrupted kick must not score by merely touching the end.
+	var can_roll_goal := field_type == C.FIELD_COURT or (phase == C.PH_PLAY and p.state == C.ST_RUN and not is_shielding(p) and p.facing.x * signf(target.x) > 0.25)
 	# dribbling into the goal mouth releases the ball so it can roll in
-	if absf(target.x) > half_length() - 0.25 and absf(target.y) < C.goal_half_width(field_type) - 0.2:
+	if can_roll_goal and absf(target.x) > half_length() - 0.25 and absf(target.y) < C.goal_half_width(field_type) - 0.2:
 		ball.owner = -1
 		ball.vel = Vector3(p.vel.x * 1.2 + signf(target.x) * 2.0, 0.0, p.vel.y)
 		if field_type != C.FIELD_COURT:
 			ball.pos = Vector3(signf(target.x) * (half_length() - C.BALL_R), C.BALL_R, target.y)
 			ball.vel.x = signf(target.x) * maxf(absf(ball.vel.x), 3.0)
+			ball.last_touch = p.index
+			touch_id += 1
+			pass_from = -1
+			pass_target = -1
+			shot_live = false
 		p.touch_cd = 0.3
 		return
 	target.x = clampf(target.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
@@ -1166,6 +1239,8 @@ func _steals(dt: float) -> void:
 		var att := float(o.data.stat("tkl")) + 5.0
 		var dfn := float(c.data.stat("pas") + c.data.stat("spd")) * 0.5 + 5.0
 		var rate := C.STEAL_RATE * mult * att / dfn
+		if field_type == C.FIELD_STREET:
+			rate *= _street_steal_multiplier(c, o, bf)
 		if rng.randf() < 1.0 - exp(-rate * dt):
 			c.touch_cd = 0.4
 			_gain(o)

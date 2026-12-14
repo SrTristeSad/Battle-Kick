@@ -45,3 +45,7 @@ Golpes não bloqueados causam uma reação curta de 0,20 s (0,28 s com superfor�
 ## Reposições do golzinho
 
 A bola saiu pela lateral: reposição com os pés para o outro time, próxima ao local de saída. Pela linha de fundo: saída de bola do time defensor se o atacante tocou por último; escanteio se o defensor tocou por último. Não há goleiros nem cobranças com as mãos. A bola fica parada durante a pausa de 0,85 s e os adversários são afastados pelo menos 2 m. O cobrador permanece dentro da rua. No treino individual a posse sempre retorna ao jogador. São convenções provisórias do jogo, não regras oficiais universais de futebol de rua. A quadra esportiva mantém seus rebotes e reposições anteriores.
+
+## Controle de bola no 3×3
+
+O modo de rua alterna o toque entre os pés durante a corrida, aproxima a bola ao reduzir a velocidade e permite proteger a posse segurando o comando de defesa existente. O atleta mantém a bola do lado oposto ao adversário mais próximo, respeitando as bordas da rua. A chance de desarme automático diminui quando o corpo está entre o adversário e a bola; a proteção não é imunidade e não impede carrinhos ou golpes válidos. Passes rasteiros mais curtos e suaves priorizam companheiros disponíveis. A IA evita chutes de ângulos apertados e reduz lançamentos sob pressão. Os parâmetros são iniciais para teste, sem alterar os poderes, a quadra esportiva ou os controles.

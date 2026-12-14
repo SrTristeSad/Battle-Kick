@@ -90,6 +90,7 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 			p.index = players.size()
 			p.team = t
 			p.slot = s
+			p.power_kind = s % C.POWER_NAMES.size()
 			p.data = teams[t].players[s]
 			p.role = teams[t].role_of(s)
 			if practice and t == 1 and s != 0:
@@ -197,6 +198,7 @@ func start_kickoff(team: int) -> void:
 		sp.touch_cd = 0.0
 		sp.blocking = false
 		sp.combat_guard_t = 0.0
+		sp.power_t = 0.0
 		sp.pos = formation_spot(sp, true)
 		sp.facing = Vector2(attack_dir(sp.team), 0)
 		if sp.team == team and not sp.is_gk():
@@ -328,6 +330,7 @@ func _play_tick(dt: float) -> void:
 			if sp.human < 0:
 				sp.blocking = false
 			sp.combat_tick(dt)
+			sp.power_tick(dt)
 		sp.touch_cd = maxf(0.0, sp.touch_cd - dt)
 		sp.steal_guard = maxf(0.0, sp.steal_guard - dt)
 		if sp.buf_action != C.ACT_NONE:
@@ -492,6 +495,9 @@ func _human_control(h: Dictionary, dt: float) -> void:
 		return
 	if street_combat:
 		p.blocking = inp.block_held and p.state == C.ST_RUN
+		if inp.power_pressed and not p.blocking and try_power(p, inp.move):
+			if p.state != C.ST_RUN:
+				return
 		if inp.attack_pressed and not p.blocking and try_combat_attack(p):
 			return
 	var has_ball := ball.owner == p.index
@@ -616,7 +622,7 @@ func kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 		p.pending_v = v
 		p.pending_kind = kind
 		p.buf_action = C.ACT_NONE
-		if kind != "shot":
+		if kind not in ["shot", "fire_shot"]:
 			shot_live = false
 		events.append({"type": "windup", "kind": kind, "by": p.index})
 		return
@@ -640,13 +646,15 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 	if kind != "shot":
 		shot_live = false
 	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index})
+	if kind == "fire_shot":
+		events.append({"type": "fire_shot", "by": p.index})
 
 
 func _noise_dir(d: Vector2, sigma_deg: float) -> Vector2:
 	return d.rotated(deg_to_rad(rng.randfn(0.0, sigma_deg)))
 
 
-func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, first_time: bool = false) -> void:
+func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, first_time: bool = false, fire: bool = false) -> void:
 	var g := goal_pos(p.team)
 	var from := ball_flat()
 	if aim_z > 100.0:
@@ -669,12 +677,15 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 	if first_time:
 		sigma *= 1.15
 		speed *= 1.05
+	if fire:
+		speed = C.POWER_FIRE_SPEED
+		sigma *= 0.55
 	var dir := _noise_dir(d.normalized(), sigma)
 	var t := dist / speed
 	var h := rng.randf_range(0.25, 1.9)
 	var vy := (h - ball.pos.y + 0.5 * C.GRAVITY * t * t) / maxf(t, 0.05)
 	vy += rng.randfn(0.0, lerpf(1.2, 0.3, s01))
-	kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "shot")
+	kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "fire_shot" if fire else "shot")
 	_register_shot(p)
 
 
@@ -978,6 +989,11 @@ func _first_time(p: SimPlayer) -> bool:
 
 func _gain(p: SimPlayer) -> void:
 	var prev := possession_team()
+	if street_combat and pass_target == p.index and pass_from >= 0 and pass_from != p.index:
+		var passer := players[pass_from] as SimPlayer
+		if passer.team == p.team:
+			passer.gain_power(C.POWER_PASS_GAIN)
+			p.gain_power(C.POWER_PASS_GAIN * 0.5)
 	ball.owner = p.index
 	if ball.last_touch >= 0 and (players[ball.last_touch] as SimPlayer).team != p.team:
 		pass_from = -1
@@ -1014,11 +1030,34 @@ func _steals(dt: float) -> void:
 			o.steal_guard = 0.5
 			stats[o.team]["tackles"] += 1
 			pstats[o.index]["tackles"] += 1
+			if street_combat:
+				o.gain_power(C.POWER_TACKLE_GAIN)
 			events.append({"type": "tackle", "by": o.index})
 			return
 
 
 # ------------------------------------------------------------------ street combat
+
+func try_power(p: SimPlayer, aim: Vector2 = Vector2.ZERO) -> bool:
+	if not street_combat or phase != C.PH_PLAY or penalty_lock:
+		return false
+	if not p.active or p.state != C.ST_RUN or p.blocking or p.power_cd > 0.0 or p.power_energy < C.POWER_COST:
+		return false
+	if p.power_kind == C.POWER_FIRE and ball.owner != p.index:
+		return false
+	p.power_energy -= C.POWER_COST
+	p.power_cd = C.POWER_CD
+	match p.power_kind:
+		C.POWER_STRENGTH:
+			p.power_t = C.POWER_STRENGTH_TIME
+		C.POWER_SPEED:
+			p.power_t = C.POWER_SPEED_TIME
+		C.POWER_FIRE:
+			p.charge_t = -1.0
+			shoot(p, aim, 1.0, 999.0, false, true)
+	events.append({"type": "power_activate", "by": p.index, "power_kind": p.power_kind})
+	return true
+
 
 func try_combat_attack(attacker: SimPlayer) -> bool:
 	if not street_combat or phase != C.PH_PLAY or penalty_lock:
@@ -1047,6 +1086,8 @@ func try_combat_attack(attacker: SimPlayer) -> bool:
 		return true
 	var guarded := target.blocking and target.facing.dot((attacker.pos - target.pos).normalized()) > 0.0
 	var damage := C.COMBAT_HIT * (C.COMBAT_BLOCK_MUL if guarded else 1.0)
+	if attacker.power_kind == C.POWER_STRENGTH and attacker.power_t > 0.0:
+		damage *= C.POWER_DAMAGE_MUL
 	target.resistance = maxf(0.0, target.resistance - damage)
 	target.combat_regen_t = C.COMBAT_REGEN_DELAY
 	events.append({"type": "combat_hit", "by": attacker.index, "victim": target.index, "blocked": guarded, "damage": damage})
@@ -1091,6 +1132,8 @@ func _slides() -> void:
 				victim.knock_down()
 				stats[p.team]["tackles"] += 1
 				pstats[p.index]["tackles"] += 1
+				if street_combat:
+					p.gain_power(C.POWER_TACKLE_GAIN)
 			p.slide_done = true
 			var dir := p.facing.rotated(rng.randf_range(-0.45, 0.45))
 			var spd := 7.0 + p.data.stat("tkl") * 0.25
@@ -1438,6 +1481,8 @@ func _keeper_saves() -> void:
 		if rng.randf() < chance:
 			stats[t]["saves"] += 1
 			pstats[p.index]["saves"] += 1
+			if street_combat:
+				p.gain_power(C.POWER_SAVE_GAIN)
 			if shot_live and shot_by >= 0 and (players[shot_by] as SimPlayer).team != t:
 				stats[1 - t]["on_target"] += 1
 			if speed < 14.0 + p.data.stat("kep") * 0.45 and closest < 1.0:

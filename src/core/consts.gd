@@ -65,6 +65,22 @@ const COMBAT_COOLDOWN := 0.65
 const COMBAT_GRACE := 0.85
 const COMBAT_KNOCKBACK := 3.0
 
+# Supernatural abilities (per-player, independent of resistance).
+enum { POWER_STRENGTH, POWER_SPEED, POWER_FIRE }
+const POWER_NAMES := ["SUPER STRENGTH", "SUPER SPEED", "FIRE SHOT"]
+const POWER_MAX := 100.0
+const POWER_START := 50.0
+const POWER_COST := 40.0
+const POWER_CD := 8.0
+const POWER_STRENGTH_TIME := 4.0
+const POWER_SPEED_TIME := 3.0
+const POWER_DAMAGE_MUL := 1.7
+const POWER_SPEED_MUL := 1.5
+const POWER_FIRE_SPEED := 33.0
+const POWER_PASS_GAIN := 12.0
+const POWER_TACKLE_GAIN := 15.0
+const POWER_SAVE_GAIN := 20.0
+
 # Kicks
 const SHOT_MIN := 19.0
 const SHOT_MAX := 30.0

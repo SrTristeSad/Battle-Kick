@@ -26,6 +26,19 @@ var combat_cd := 0.0
 var combat_regen_t := 0.0
 var combat_guard_t := 0.0
 var blocking := false
+var power_kind := C.POWER_STRENGTH
+var power_energy := C.POWER_START
+var power_cd := 0.0
+var power_t := 0.0
+
+
+func power_tick(dt: float) -> void:
+	power_cd = maxf(0.0, power_cd - dt)
+	power_t = maxf(0.0, power_t - dt)
+
+
+func gain_power(amount: float) -> void:
+	power_energy = clampf(power_energy + amount, 0.0, C.POWER_MAX)
 
 
 func combat_tick(dt: float) -> void:
@@ -69,7 +82,8 @@ var gk_read_err: float = 0.0     # how far off the keeper reads the shot (metres
 
 
 func max_speed() -> float:
-	return C.BASE_SPEED + float(data.stat("spd")) * C.SPEED_PER_STAT
+	var base := C.BASE_SPEED + float(data.stat("spd")) * C.SPEED_PER_STAT
+	return base * C.POWER_SPEED_MUL if power_kind == C.POWER_SPEED and power_t > 0.0 else base
 
 
 func accel() -> float:
@@ -98,6 +112,7 @@ func set_state(s: int, t: float, sub: int = 0) -> void:
 
 
 func knock_down() -> void:
+	power_t = 0.0
 	combat_guard_t = C.COMBAT_GRACE
 	blocking = false
 	set_state(C.ST_DOWN, C.DOWN_TIME)

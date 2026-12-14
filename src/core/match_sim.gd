@@ -325,6 +325,8 @@ func _play_tick(dt: float) -> void:
 		if not sp.active:
 			continue
 		if street_combat:
+			if sp.human < 0:
+				sp.blocking = false
 			sp.combat_tick(dt)
 		sp.touch_cd = maxf(0.0, sp.touch_cd - dt)
 		sp.steal_guard = maxf(0.0, sp.steal_guard - dt)

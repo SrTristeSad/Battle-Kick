@@ -23,6 +23,10 @@ var oneshot := ""
 var oneshot_t := 0.0
 var oneshot_min := 0.0
 var tilt := 0.0                 # sideways body tilt (keeper dive), reset every frame
+var combat_swing_t := 0.0
+var combat_blocking := false
+const COMBAT_SWING_TIME := 0.32
+
 var catch_low := false          # set by the match view before a keeper catch
 
 # Native ground speeds of the source animations (m/s), used to match feet to motion
@@ -172,6 +176,10 @@ func set_controller(human_slot: int) -> void:
 	tag.outline_modulate = Color(0, 0, 0, 0.8)
 
 
+func begin_combat_swing() -> void:
+	combat_swing_t = COMBAT_SWING_TIME
+
+
 ## Applies a pose. state/anim/state_t come from SimPlayer (or a replay snapshot).
 ## Motion-capture one-shots are started on state changes; locomotion loops fill the rest.
 func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: float, state_t: float, dt: float) -> void:
@@ -225,6 +233,27 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				oneshot = ""
 				if state != C.ST_HOLD:
 					_locomotion(speed)
+	# Procedural boxing overlay; uses the same rig as the football animations.
+	if state == C.ST_RUN and (combat_swing_t > 0.0 or combat_blocking):
+		var strike := 0.0
+		if combat_swing_t > 0.0:
+			var progress := 1.0 - combat_swing_t / COMBAT_SWING_TIME
+			strike = sin(clampf(progress, 0.0, 1.0) * PI)
+		# Bring both arms down from the T pose and forward into a guard.
+		var right: float = arm_side["upperarm_r"]
+		var left: float = arm_side["upperarm_l"]
+		rots = [[b["upperarm_r"], Vector3.BACK, -right * 1.0],
+			[b["upperarm_l"], Vector3.BACK, -left * 1.0],
+			[b["upperarm_r"], Vector3.UP, -right * (0.40 + 0.95 * strike)],
+			[b["upperarm_l"], Vector3.UP, -left * 0.45],
+			[b["lowerarm_r"], Vector3.RIGHT, -0.65 * (1.0 - strike)],
+			[b["lowerarm_l"], Vector3.RIGHT, -0.95],
+			[b["spine_03"], Vector3.UP, -right * strike * 0.22]]
+		want_w = 1.0
+	if state != C.ST_RUN:
+		combat_swing_t = 0.0
+	else:
+		combat_swing_t = maxf(0.0, combat_swing_t - dt)
 	rotation.y = yaw
 	ov_w = move_toward(ov_w, want_w, dt * 10.0) if dt > 0.0 else want_w
 	overlay.set_rot(rots if not rots.is_empty() else overlay.rotations, ov_w)

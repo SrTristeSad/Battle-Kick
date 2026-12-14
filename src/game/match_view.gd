@@ -250,6 +250,18 @@ func _handle_events() -> void:
 				arena.cheer(0.5)
 			"netsfx":
 				pass
+			"combat_attack":
+				(views[e["by"]] as PlayerView).begin_combat_swing()
+			"combat_hit":
+				var victim := sim.players[e["victim"]] as SimPlayer
+				var blocked: bool = e["blocked"]
+				_combat_popup(victim.pos, "BLOCK" if blocked else "-%d" % roundi(e["damage"]), Color("67e8f9") if blocked else Color("fbbf24"))
+				sfx.play("tackle", -8.0 if blocked else -3.0, randf_range(0.92, 1.12))
+			"combat_down":
+				var victim := sim.players[e["victim"]] as SimPlayer
+				_combat_popup(victim.pos + Vector2(0, 0.45), "KNOCKDOWN", Color("fb7185"))
+				if victim.human >= 0:
+					cam.shake = maxf(cam.shake, 0.25)
 			"tackle", "trip":
 				sfx.play("tackle", -3.0, randf_range(0.9, 1.1))
 			"save":
@@ -324,6 +336,23 @@ var _frame_no := 0
 signal first_frame
 
 
+func _combat_popup(at: Vector2, message: String, tint: Color) -> void:
+	var label := Label3D.new()
+	label.text = message
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 54
+	label.pixel_size = 0.006
+	label.outline_size = 8
+	label.modulate = tint
+	label.no_depth_test = true
+	add_child(label)
+	label.position = C.v3(at, 1.75)
+	var tween := create_tween().set_parallel(true)
+	tween.tween_property(label, "position:y", 2.75, 0.65)
+	tween.tween_property(label, "modulate:a", 0.0, 0.65)
+	tween.chain().tween_callback(label.queue_free)
+
+
 func _process(dt: float) -> void:
 	_frame_no += 1
 	if _frame_no == 3:
@@ -384,6 +413,7 @@ func _process_body(dt: float) -> void:
 		cam.look_at_from_position(Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]), Vector3.UP)
 	hud.update_hud(sim, dt)
 	_update_power()
+	hud.update_combat(sim, cam, views, not in_replay and not paused and not done)
 
 
 var _cam_key_prev := false
@@ -411,7 +441,8 @@ func _pose_from_sim(f: float, dt: float) -> void:
 		if not p.active:
 			continue
 		var pos: Vector2 = (prev_pos[i] as Vector2).lerp(p.pos, f)
-		v.pose(pos, p.facing.angle(), p.state, p.anim, p.vel.length(), p.state_t, dt)
+		v.combat_blocking = sim.street_combat and p.blocking
+		v.pose(pos, p.facing.angle(), p.state, p.anim, p.vel.length(), p.state_t, 0.0 if paused or done else dt)
 		var slot := -1
 		if p.human >= 0:
 			slot = _human_slot(p.human)
@@ -432,6 +463,8 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 	var i := 5
 	for k in sim.players.size():
 		var v := views[k] as PlayerView
+		v.combat_blocking = false
+		v.combat_swing_t = 0.0
 		v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt * 0.6)
 		v.set_controller(-1)
 		i += 7

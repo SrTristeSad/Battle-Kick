@@ -25,6 +25,11 @@ var pause_panel: PanelContainer
 var cam_btn: Button
 var ft_panel: PanelContainer
 var quit_text := "Quit match"
+var combat_bars: Array[ProgressBar] = []
+var combat_bg: StyleBoxFlat
+var combat_fill: StyleBoxFlat
+var combat_low: StyleBoxFlat
+var combat_block: StyleBoxFlat
 
 
 func build(sim: MatchSim, title: String, shirt: Array) -> void:
@@ -103,7 +108,49 @@ func build(sim: MatchSim, title: String, shirt: Array) -> void:
 	hint.position = Vector2(-640, -40)
 	hint.size = Vector2(1280, 30)
 	root.add_child(hint)
+	if sim.street_combat:
+		_build_combat_bars(sim.players.size())
 	_build_pause()
+
+
+func _bar_style(c: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = c
+	style.set_corner_radius_all(3)
+	return style
+
+
+func _build_combat_bars(count: int) -> void:
+	combat_bg = _bar_style(Color(0.03, 0.05, 0.08, 0.88))
+	combat_fill = _bar_style(Color("fbbf24"))
+	combat_low = _bar_style(Color("fb7185"))
+	combat_block = _bar_style(Color("67e8f9"))
+	for i in count:
+		var bar := ProgressBar.new()
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.show_percentage = false
+		bar.max_value = C.COMBAT_MAX
+		bar.size = Vector2(54, 7)
+		bar.add_theme_stylebox_override("background", combat_bg)
+		bar.add_theme_stylebox_override("fill", combat_fill)
+		bar.hide()
+		root.add_child(bar)
+		combat_bars.append(bar)
+
+
+func update_combat(sim: MatchSim, camera: Camera3D, views: Array, show_bars: bool) -> void:
+	for i in combat_bars.size():
+		var bar := combat_bars[i]
+		var p := sim.players[i] as SimPlayer
+		var v := views[i] as PlayerView
+		var world_pos := v.global_position + Vector3(0, 2.05, 0)
+		bar.visible = show_bars and p.active and not camera.is_position_behind(world_pos) and (p.human >= 0 or p.resistance < C.COMBAT_MAX - 0.5 or p.blocking)
+		if not bar.visible:
+			continue
+		bar.value = p.resistance
+		bar.position = camera.unproject_position(world_pos) + Vector2(-27, -4)
+		var fill := combat_block if p.blocking else (combat_low if p.resistance < 35.0 else combat_fill)
+		bar.add_theme_stylebox_override("fill", fill)
 
 
 func _build_pause() -> void:

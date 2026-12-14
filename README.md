@@ -33,3 +33,7 @@ Os modelos CC0 de Quaternius (Ultimate Textured Building Pack e Toon Shooter Gam
 ## Identidade dos jogadores de rua
 
 Os três poderes têm detalhes de roupa próprios (força: dourado, velocidade: ciano, chute flamejante: laranja), com cores predominantes do time preservadas. O material usa a geometria e as animações originais para variar as camisetas, tênis, meias e munhequeiras. Os detalhes acendem durante a ativação e voltam ao normal no replay ou na passagem dos carros. A interface distingue energia, duração ativa e recarga. A quadra mantém seus uniformes esportivos. O modo de rua cria somente os modelos dos atletas ativos, preservando os índices do elenco para a simulação.
+
+## Efeitos dos poderes
+
+Os poderes ativos são representados por indicadores compactos dourados (força), rastros ciano atrás dos atletas em movimento (velocidade) e uma concentração laranja antes do chute flamejante. A bola em chamas recebe um rastro de até oito segmentos reutilizáveis que acompanham a trajetória real. Não há luzes dinâmicas extras. A versão de rua usa indicadores menores e mantém as regras de potência existentes. Efeitos são limpos nas pausas, trânsito, reposições e replays; a identidade do chute é vinculada ao toque específico para não transferir fogo a outro chute.

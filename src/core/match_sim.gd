@@ -768,7 +768,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 		shot_live = false
 	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index})
 	if kind == "fire_shot":
-		events.append({"type": "fire_shot", "by": p.index})
+		events.append({"type": "fire_shot", "by": p.index, "touch_id": touch_id})
 
 
 func _noise_dir(d: Vector2, sigma_deg: float) -> Vector2:

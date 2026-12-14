@@ -6,6 +6,13 @@ var mesh: MeshInstance3D
 var blob: MeshInstance3D
 var _axis := Vector3.RIGHT
 var ball_material: StandardMaterial3D
+const TRAIL_COUNT := 8
+const TRAIL_STEP := 1.0 / 35.0
+var trail: Array[MeshInstance3D] = []
+var fire_history: Array[Vector3] = []
+var fire_elapsed := 0.0
+var fire_last := Vector3.ZERO
+var fire_enabled := false
 
 
 func build() -> void:
@@ -49,11 +56,82 @@ func build() -> void:
 	blob.material_override = bm
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(blob)
+	_build_fire_trail()
 
 
-func set_fire(enabled: bool) -> void:
-	if ball_material != null and ball_material.emission_enabled != enabled:
-		ball_material.emission_enabled = enabled
+func _build_fire_trail() -> void:
+	var shape := SphereMesh.new()
+	shape.radius = 0.5
+	shape.height = 1.0
+	shape.radial_segments = 8
+	shape.rings = 4
+	for i in TRAIL_COUNT:
+		var part := MeshInstance3D.new()
+		part.mesh = shape
+		var f := float(i) / float(TRAIL_COUNT - 1)
+		var color := Color("ffe39a").lerp(Color("ff5b1e"), f)
+		color.a = lerpf(0.88, 0.16, f)
+		part.material_override = Looks.unshaded(color)
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part.hide()
+		add_child(part)
+		trail.append(part)
+
+
+func set_fire(enabled: bool, dt: float = 0.0) -> void:
+	if ball_material == null:
+		return
+	ball_material.emission_enabled = enabled
+	if not enabled:
+		fire_enabled = false
+		fire_history.clear()
+		fire_elapsed = 0.0
+		for part in trail:
+			part.hide()
+		return
+	var p := mesh.position
+	if not fire_enabled or fire_last.distance_to(p) > 3.0:
+		# Never draw between a previous shot, replay or teleport and the current ball.
+		fire_history.clear()
+		fire_elapsed = 0.0
+		fire_last = p
+		fire_enabled = true
+		for part in trail:
+			part.hide()
+		return
+	var step := clampf(dt, 0.0, 0.1)
+	if step > 0.0:
+		var remaining := step
+		var offset := 0.0
+		while fire_elapsed + remaining >= TRAIL_STEP:
+			var until_sample := TRAIL_STEP - fire_elapsed
+			offset += until_sample
+			remaining -= until_sample
+			fire_history.push_front(fire_last.lerp(p, clampf(offset / step, 0.0, 1.0)))
+			if fire_history.size() > TRAIL_COUNT:
+				fire_history.pop_back()
+			fire_elapsed = 0.0
+		fire_elapsed += remaining
+	fire_last = p
+	var from := p
+	for i in trail.size():
+		var part := trail[i]
+		if i >= fire_history.size():
+			part.hide()
+			continue
+		var to := fire_history[i]
+		var delta := from - to
+		var distance := delta.length()
+		if distance < 0.025:
+			part.hide()
+			from = to
+			continue
+		var width := lerpf(0.24, 0.055, float(i) / float(TRAIL_COUNT - 1))
+		part.position = (from + to) * 0.5
+		part.quaternion = Quaternion(Vector3.UP, delta / distance)
+		part.scale = Vector3(width, distance + width * 0.75, width)
+		part.show()
+		from = to
 
 
 func show_at(p: Vector3, vel: Vector3, dt: float) -> void:

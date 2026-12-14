@@ -28,6 +28,7 @@ var combat_blocking := false
 var street_style := -1
 var kit_materials: Array[ShaderMaterial] = []
 var ability_glowing := false
+var ability_fx: AbilityFx
 const COMBAT_SWING_TIME := 0.32
 
 var catch_low := false          # set by the match view before a keeper catch
@@ -182,7 +183,15 @@ func set_controller(human_slot: int) -> void:
 	tag.outline_modulate = Color(0, 0, 0, 0.8)
 
 
-func set_power_visual(active: bool) -> void:
+func build_power_fx(kind: int, compact: bool) -> void:
+	ability_fx = AbilityFx.new()
+	add_child(ability_fx)
+	ability_fx.build(kind, compact)
+
+
+func set_power_visual(active: bool, speed: float = 0.0, dt: float = 0.0) -> void:
+	if ability_fx != null:
+		ability_fx.present(active, speed, dt)
 	# Never leave a live-match glow visible during a replay or traffic break.
 	var enabled := active and street_style >= 0
 	if enabled == ability_glowing:

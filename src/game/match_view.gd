@@ -98,6 +98,8 @@ func _ready() -> void:
 		var k: Array = kits[p.team]
 		var style := p.power_kind if sim.field_type == C.FIELD_STREET else -1
 		v.build(k[0], k[1], p.data, k[2] if p.is_gk() else Color(0, 0, 0, 0), style)
+		if sim.street_combat:
+			v.build_power_fx(p.power_kind, sim.field_type == C.FIELD_STREET)
 		v.team_marker = Game.settings.get("markers", "all") == "all"
 		if Game.dbg("no_players"):
 			v.model.visible = false
@@ -276,7 +278,7 @@ func _handle_events() -> void:
 				var p := sim.players[e["by"]] as SimPlayer
 				_combat_popup(p.pos, C.POWER_NAMES[p.power_kind], Looks.power_color(p.power_kind))
 			"fire_shot":
-				fire_touch = sim.touch_id
+				fire_touch = int(e["touch_id"])
 				cam.shake = maxf(cam.shake, 0.20)
 			"combat_attack":
 				(views[e["by"]] as PlayerView).begin_combat_swing()
@@ -451,7 +453,7 @@ func _process_body(dt: float) -> void:
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
 	hud.update_ability(sim, not in_replay and not paused and not done and not traffic_now)
-	ball_view.set_fire(not in_replay and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id)
+	ball_view.set_fire(not paused and not done and not in_replay and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id, dt)
 
 
 var _cam_key_prev := false
@@ -483,9 +485,10 @@ func _pose_from_sim(f: float, dt: float) -> void:
 			continue
 		var pos: Vector2 = (prev_pos[i] as Vector2).lerp(p.pos, f)
 		v.combat_blocking = sim.street_combat and p.blocking
-		var ability_on := p.power_t > 0.0 or (p.power_kind == C.POWER_FIRE and p.power_cd > C.POWER_CD - 0.40)
-		v.set_power_visual(sim.street_combat and sim.phase == C.PH_PLAY and ability_on)
+		var winding_fire := p.power_kind == C.POWER_FIRE and p.state == C.ST_KICK and p.kick_t > 0.0 and p.pending_kind == "fire_shot" and sim.ball.owner == p.index
+		var ability_on := p.power_t > 0.0 or winding_fire
 		v.pose(pos, p.facing.angle(), p.state, p.anim, p.vel.length(), p.state_t, 0.0 if paused or done else dt)
+		v.set_power_visual(sim.street_combat and sim.phase == C.PH_PLAY and ability_on and not paused and not done, p.vel.length(), dt)
 		var slot := -1
 		if p.human >= 0:
 			slot = _human_slot(p.human)

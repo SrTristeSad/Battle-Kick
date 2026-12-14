@@ -37,3 +37,7 @@ Os três poderes têm detalhes de roupa próprios (força: dourado, velocidade: 
 ## Efeitos dos poderes
 
 Os poderes ativos são representados por indicadores compactos dourados (força), rastros ciano atrás dos atletas em movimento (velocidade) e uma concentração laranja antes do chute flamejante. A bola em chamas recebe um rastro de até oito segmentos reutilizáveis que acompanham a trajetória real. Não há luzes dinâmicas extras. A versão de rua usa indicadores menores e mantém as regras de potência existentes. Efeitos são limpos nas pausas, trânsito, reposições e replays; a identidade do chute é vinculada ao toque específico para não transferir fogo a outro chute.
+
+## Reações de combate
+
+Golpes não bloqueados causam uma reação curta de 0,20 s (0,28 s com superforça) em jogadores correndo ou preparando um chute. Durante a reação não é possível executar ações, e existe uma proteção de 0,38 s para impedir atordoamentos contínuos. A defesa frontal reduz dano e impede a reação, exceto se a resistência acabar e o atleta cair. Um chute preparado ou carregado pode ser interrompido; a bola permanece com o atleta enquanto ele estiver de pé, e o custo da habilidade já ativada não é devolvido. A IA que pressiona o portador da bola direciona o golpe para ele. Valores iniciais de equilíbrio, sujeitos a teste de jogo.

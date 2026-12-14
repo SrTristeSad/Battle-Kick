@@ -514,7 +514,7 @@ func _compute_chase_order() -> void:
 		var arr: Array = []
 		for sp in team_players(t, true):
 			var p := sp as SimPlayer
-			if p.state == C.ST_DOWN or p.state == C.ST_RECOVER:
+			if p.state in [C.ST_DOWN, C.ST_RECOVER, C.ST_STAGGER]:
 				arr.append([99.0 + p.pos.distance_to(ball_flat()), p.index])
 			else:
 				arr.append([intercept_time(p), p.index])
@@ -937,7 +937,7 @@ func _update_state(p: SimPlayer, dt: float) -> void:
 			if p.state_t <= 0.0:
 				p.set_state(C.ST_RECOVER, C.SLIDE_RECOVER)
 				p.vel *= 0.2
-		C.ST_RECOVER, C.ST_DOWN:
+		C.ST_RECOVER, C.ST_DOWN, C.ST_STAGGER:
 			p.state_t -= dt
 			p.vel *= 0.85
 			if p.state_t <= 0.0:
@@ -1195,7 +1195,7 @@ func try_power(p: SimPlayer, aim: Vector2 = Vector2.ZERO) -> bool:
 	return true
 
 
-func try_combat_attack(attacker: SimPlayer) -> bool:
+func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 	if not street_combat or phase != C.PH_PLAY or penalty_lock:
 		return false
 	if not attacker.active or attacker.state != C.ST_RUN or attacker.blocking:
@@ -1209,6 +1209,8 @@ func try_combat_attack(attacker: SimPlayer) -> bool:
 	var best := C.COMBAT_REACH
 	for obj in players:
 		var victim := obj as SimPlayer
+		if preferred_target >= 0 and victim.index != preferred_target:
+			continue
 		if victim.team == attacker.team or victim.combat_protected():
 			continue
 		var delta := victim.pos - attacker.pos
@@ -1222,7 +1224,8 @@ func try_combat_attack(attacker: SimPlayer) -> bool:
 		return true
 	var guarded := target.blocking and target.facing.dot((attacker.pos - target.pos).normalized()) > 0.0
 	var damage := C.COMBAT_HIT * (C.COMBAT_BLOCK_MUL if guarded else 1.0)
-	if attacker.power_kind == C.POWER_STRENGTH and attacker.power_t > 0.0:
+	var empowered := attacker.power_kind == C.POWER_STRENGTH and attacker.power_t > 0.0
+	if empowered:
 		damage *= attacker.strength_multiplier()
 	target.resistance = maxf(0.0, target.resistance - damage)
 	target.combat_regen_t = C.COMBAT_REGEN_DELAY
@@ -1235,11 +1238,23 @@ func try_combat_attack(attacker: SimPlayer) -> bool:
 		if ball.owner == target.index:
 			ball.owner = -1
 			ball.vel = C.v3(attacker.facing * 4.0, 0.8)
+			touch_id += 1
 			target.touch_cd = C.TOUCH_COOLDOWN
 			pass_target = -1
 			pass_from = -1
 			shot_live = false
 		events.append({"type": "combat_down", "by": attacker.index, "victim": target.index})
+	elif not guarded:
+		var winding := ball.owner == target.index and target.state == C.ST_KICK and target.kick_t > 0.0
+		var charging := ball.owner == target.index and target.charge_t >= 0.0
+		var cancelled_special := winding and target.pending_kind == "fire_shot"
+		if target.stagger_from_hit(target.pos - attacker.pos, empowered):
+			if winding or charging:
+				# The ball remains at the player's feet, but no delayed kick survives.
+				shot_live = false
+				pass_from = -1
+				pass_target = -1
+			events.append({"type": "combat_stagger", "by": attacker.index, "victim": target.index, "interrupted": winding or charging, "special": cancelled_special})
 	return true
 
 

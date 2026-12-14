@@ -129,6 +129,11 @@ const COMBAT_REACH := 1.65
 const COMBAT_COOLDOWN := 0.65
 const COMBAT_GRACE := 0.85
 const COMBAT_KNOCKBACK := 3.0
+# Short reactions leave a recovery window instead of allowing continuous stun.
+const COMBAT_STAGGER_TIME := 0.20
+const COMBAT_STRONG_STAGGER_TIME := 0.28
+const COMBAT_HIT_GRACE := 0.38
+const COMBAT_STAGGER_PUSH := 1.4
 
 # Supernatural abilities (per-player, independent of resistance).
 enum { POWER_STRENGTH, POWER_SPEED, POWER_FIRE }
@@ -188,7 +193,7 @@ const PENALTY_SPOT := 4.2
 const WALL_DIST := 4.0
 
 # Player states
-enum { ST_RUN, ST_SLIDE, ST_RECOVER, ST_DOWN, ST_AERIAL, ST_DIVE, ST_KICK, ST_CELEBRATE, ST_HOLD }
+enum { ST_RUN, ST_SLIDE, ST_RECOVER, ST_DOWN, ST_AERIAL, ST_DIVE, ST_KICK, ST_CELEBRATE, ST_HOLD, ST_STAGGER }
 
 # Actions (buttons)
 enum { ACT_NONE, ACT_PASS, ACT_SHOOT, ACT_LOB, ACT_AERIAL }

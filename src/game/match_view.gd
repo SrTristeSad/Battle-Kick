@@ -285,8 +285,16 @@ func _handle_events() -> void:
 			"combat_hit":
 				var victim := sim.players[e["victim"]] as SimPlayer
 				var blocked: bool = e["blocked"]
+				if blocked:
+					(views[victim.index] as PlayerView).begin_guard_recoil()
 				_combat_popup(victim.pos, "BLOCK" if blocked else "-%d" % roundi(e["damage"]), Color("67e8f9") if blocked else Color("fbbf24"))
 				sfx.play("tackle", -8.0 if blocked else -3.0, randf_range(0.92, 1.12))
+			"combat_stagger":
+				var victim := sim.players[e["victim"]] as SimPlayer
+				if bool(e["interrupted"]):
+					_combat_popup(victim.pos + Vector2(0, 0.45), "INTERRUPTED!", Color("ffb36c"))
+				if victim.human >= 0:
+					cam.shake = maxf(cam.shake, 0.10)
 			"combat_down":
 				var victim := sim.players[e["victim"]] as SimPlayer
 				_combat_popup(victim.pos + Vector2(0, 0.45), "KNOCKDOWN", Color("fb7185"))
@@ -518,6 +526,7 @@ func _pose_traffic(dt: float) -> void:
 		var face := Vector2(0.0, -side if coming_back else side).angle() if walking else p.facing.angle()
 		v.combat_blocking = false
 		v.combat_swing_t = 0.0
+		v.combat_guard_recoil = 0.0
 		v.set_power_visual(false)
 		v.pose(display_pos, face, C.ST_RUN, 0, 2.5 if walking else 0.0, 0.0, 0.0 if paused else dt)
 		v.set_controller(_human_slot(p.human) if p.human >= 0 else -1)
@@ -546,6 +555,7 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 				continue
 		v.combat_blocking = false
 		v.combat_swing_t = 0.0
+		v.combat_guard_recoil = 0.0
 		v.set_power_visual(false)
 		v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt * 0.6)
 		v.set_controller(-1)

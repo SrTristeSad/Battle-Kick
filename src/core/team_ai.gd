@@ -126,7 +126,7 @@ static func street_press(sim: MatchSim, p: SimPlayer) -> bool:
 	# Prefer a finishing hit, an empowered hit, or stopping a dangerous attack.
 	var danger := carrier.pos.distance_to(sim.own_goal(p.team)) < 12.0
 	if carrier.resistance <= potential or potential > C.COMBAT_HIT or danger:
-		return sim.try_combat_attack(p)
+		return sim.try_combat_attack(p, carrier.index)
 	return false
 
 

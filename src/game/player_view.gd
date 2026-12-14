@@ -25,6 +25,8 @@ var oneshot_min := 0.0
 var tilt := 0.0                 # sideways body tilt (keeper dive), reset every frame
 var combat_swing_t := 0.0
 var combat_blocking := false
+var combat_guard_recoil := 0.0
+const GUARD_RECOIL_TIME := 0.18
 var street_style := -1
 var kit_materials: Array[ShaderMaterial] = []
 var ability_glowing := false
@@ -201,6 +203,10 @@ func set_power_visual(active: bool, speed: float = 0.0, dt: float = 0.0) -> void
 		mat.set_shader_parameter("ability_active", 1.0 if enabled else 0.0)
 
 
+func begin_guard_recoil() -> void:
+	combat_guard_recoil = GUARD_RECOIL_TIME
+
+
 func begin_combat_swing() -> void:
 	combat_swing_t = COMBAT_SWING_TIME
 
@@ -216,7 +222,7 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	var want_w := 0.0
 	var y_off := 0.0
 	if state != last_state or anim_id != last_anim:
-		if state == C.ST_RUN and last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN]:
+		if state == C.ST_RUN and last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN, C.ST_STAGGER]:
 			# leaving a held pose: never stay frozen on it (e.g. a keeper mid-dive when a goal goes in)
 			oneshot = ""
 			cur = ""
@@ -258,6 +264,11 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				oneshot = ""
 				if state != C.ST_HOLD:
 					_locomotion(speed)
+		C.ST_STAGGER:
+			# A short, non-falling recoil on the original motion-capture skeleton.
+			var recoil := clampf(state_t / C.COMBAT_STRONG_STAGGER_TIME, 0.0, 1.0)
+			rots = [[b["spine_02"], X, -0.24 * recoil], [b["spine_03"], X, -0.20 * recoil], [b["neck_01"], X, 0.18 * recoil]]
+			want_w = 1.0
 	# Procedural boxing overlay; uses the same rig as the football animations.
 	if state == C.ST_RUN and (combat_swing_t > 0.0 or combat_blocking):
 		var strike := 0.0
@@ -274,7 +285,11 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			[b["lowerarm_r"], Vector3.RIGHT, -0.65 * (1.0 - strike)],
 			[b["lowerarm_l"], Vector3.RIGHT, -0.95],
 			[b["spine_03"], Vector3.UP, -right * strike * 0.22]]
+		if combat_blocking and combat_guard_recoil > 0.0:
+			var recoil := combat_guard_recoil / GUARD_RECOIL_TIME
+			rots.append([b["spine_03"], X, -0.24 * recoil])
 		want_w = 1.0
+	combat_guard_recoil = maxf(0.0, combat_guard_recoil - dt) if state == C.ST_RUN and combat_blocking else 0.0
 	if state != C.ST_RUN:
 		combat_swing_t = 0.0
 	else:
@@ -332,6 +347,8 @@ func _enter(state: int, anim_id: int, prev: int) -> void:
 			_shot("Slide", 0.08, 0.4, 1.3)
 		C.ST_RECOVER:
 			_shot("Slide_Exit", 0.1, 0.2, 1.2)
+		C.ST_STAGGER:
+			_shot("Stumble", 0.06, 0.2, 2.4)
 		C.ST_DOWN:
 			_shot("Hit_Knockback", 0.08, 99.0, 1.2)
 			get_tree().create_timer(0.45).timeout.connect(func():

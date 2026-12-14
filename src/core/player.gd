@@ -116,11 +116,29 @@ func set_state(s: int, t: float, sub: int = 0) -> void:
 	anim = sub
 
 
+func stagger_from_hit(direction: Vector2, empowered: bool) -> bool:
+	# Do not replace aerial, slide, dive or knockdown animation states.
+	if state not in [C.ST_RUN, C.ST_KICK]:
+		return false
+	set_state(C.ST_STAGGER, C.COMBAT_STRONG_STAGGER_TIME if empowered else C.COMBAT_STAGGER_TIME)
+	blocking = false
+	charge_t = -1.0
+	buf_action = C.ACT_NONE
+	buf_t = 0.0
+	pending_kind = ""
+	pending_v = Vector3.ZERO
+	combat_guard_t = maxf(combat_guard_t, C.COMBAT_HIT_GRACE)
+	vel = direction.normalized() * C.COMBAT_STAGGER_PUSH
+	return true
+
+
 func knock_down() -> void:
 	power_t = 0.0
 	combat_guard_t = C.COMBAT_GRACE
 	blocking = false
 	set_state(C.ST_DOWN, C.DOWN_TIME)
+	pending_kind = ""
+	pending_v = Vector3.ZERO
 	vel *= 0.3
 	buf_action = C.ACT_NONE
 	charge_t = -1.0

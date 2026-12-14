@@ -26,3 +26,7 @@ O modo de rua utiliza concreto pintado, paredes de rebote, alambrados, bancos, i
 - **Dirt field - stones:** terreno de terra batida com duas pedras por gol.
 
 Os dois campos improvisados não têm redes nem paredes invisíveis: a bola fora retorna à equipe adversária após uma reposição rápida. A abertura inicial é de 3,6 m, com altura virtual de 1,25 m. As dimensões do campo e equipes de seis permanecem iguais enquanto se avalia o equilíbrio. Todos os campos de exibição e treino mantêm combate e poderes.
+
+## Carros nos campos improvisados
+
+Em partidas de rua e terreno, um carro atravessa o campo periodicamente. A pausa só inicia durante posse estável, não durante um chute ou gol. O cronômetro, bola, jogadores, resistência, recargas e placar ficam congelados; o deslocamento para dar passagem é visual. Depois da passagem, a partida retoma exatamente do estado anterior. Intervalos iniciais de 28 a 48 segundos de jogo, com interrupção de 8,25 segundos. Quadra esportiva e treino não recebem carros. Valores provisórios.

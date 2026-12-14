@@ -24,6 +24,17 @@ const FIELD_NAMES := ["Sports court", "Street - sandals", "Dirt field - stones"]
 const IMPROVISED_GOAL_HW := 1.8
 const IMPROVISED_GOAL_H := 1.25
 const FIELD_RESTART_DELAY := 0.85
+
+# Cars can interrupt live matches only on improvised open fields.
+const TRAFFIC_MIN_INTERVAL := 28.0
+const TRAFFIC_MAX_INTERVAL := 48.0
+const TRAFFIC_CLEAR_TIME := 1.25
+const TRAFFIC_DRIVE_TIME := 6.0
+const TRAFFIC_RETURN_TIME := 1.0
+const TRAFFIC_TOTAL_TIME := TRAFFIC_CLEAR_TIME + TRAFFIC_DRIVE_TIME + TRAFFIC_RETURN_TIME
+const TRAFFIC_END_X := HX + 6.5
+const TRAFFIC_CLEARANCE := 2.9
+const TRAFFIC_CLEAR_RADIUS := 6.0
 const ASPHALT_ROLL_DECEL := 3.5
 const DIRT_ROLL_DECEL := 5.6
 const ASPHALT_FLOOR_REST := 0.60
@@ -142,7 +153,7 @@ enum { ST_RUN, ST_SLIDE, ST_RECOVER, ST_DOWN, ST_AERIAL, ST_DIVE, ST_KICK, ST_CE
 enum { ACT_NONE, ACT_PASS, ACT_SHOOT, ACT_LOB, ACT_AERIAL }
 
 # Phases
-enum { PH_KICKOFF, PH_PLAY, PH_GOAL, PH_FULLTIME, PH_SETPIECE }
+enum { PH_KICKOFF, PH_PLAY, PH_GOAL, PH_FULLTIME, PH_SETPIECE, PH_TRAFFIC }
 
 const STAT_KEYS := ["spd", "sht", "pas", "tkl", "kep"]
 const STAT_NAMES := {"spd": "Speed", "sht": "Shooting", "pas": "Passing", "tkl": "Tackling", "kep": "Keeping"}

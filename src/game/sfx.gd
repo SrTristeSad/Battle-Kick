@@ -15,6 +15,7 @@ func _ready() -> void:
 		var path := "res://assets/sfx/%s.wav" % n
 		if ResourceLoader.exists(path):
 			_streams[n] = load(path)
+	_streams["car_horn"] = _car_horn()
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -29,6 +30,26 @@ func _ready() -> void:
 		crowd.stream = s
 		crowd.volume_db = -12.0
 		crowd.play()
+
+
+func _car_horn() -> AudioStreamWAV:
+	# A short synthesized two-tone horn; no external assets or audio dependency.
+	var rate := 22050
+	var duration := 0.34
+	var samples := int(rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	for i in samples:
+		var t := float(i) / rate
+		var env := minf(1.0, t / 0.015) * minf(1.0, (duration - t) / 0.065)
+		var tone := (sin(TAU * 370.0 * t) + sin(TAU * 440.0 * t)) * 0.23 + sin(TAU * 740.0 * t) * 0.10
+		data.encode_s16(i * 2, roundi(clampf(tone * env, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = data
+	return stream
 
 
 func set_volume(linear: float) -> void:

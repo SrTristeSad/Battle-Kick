@@ -30,6 +30,7 @@ var done := false
 var kits: Array = []          # per team [shirt, shorts, keeper shirt]
 var prev_ball := Vector3.ZERO
 var fire_touch := -1
+var traffic_car: TrafficCar
 var prev_pos: Array = []
 
 
@@ -67,6 +68,7 @@ func _ready() -> void:
 		"fouls": Game.settings.get("fouls", true),
 		"street_combat": cfg.get("street_combat", true),
 		"field_type": cfg.get("field_type", C.FIELD_COURT),
+		"traffic": cfg.get("traffic", true),
 		"humans": humans,
 		"kickoff": cfg.get("kickoff", 0),
 	})
@@ -74,6 +76,10 @@ func _ready() -> void:
 	arena = ArenaView.new()
 	add_child(arena)
 	arena.build(cfg["teams"][0], cfg["teams"][1], true, sim.field_type)
+	if sim.traffic_enabled:
+		traffic_car = TrafficCar.new()
+		add_child(traffic_car)
+		traffic_car.build()
 	t0 = _mark("load_arena", t0)
 	ball_view = BallView.new()
 	add_child(ball_view)
@@ -252,6 +258,12 @@ func _handle_events() -> void:
 				arena.cheer(0.5)
 			"netsfx":
 				pass
+			"traffic_begin":
+				hud.flash("CAR PASSING!", "Give way - match paused", C.TRAFFIC_TOTAL_TIME + 0.5)
+				sfx.play("car_horn", -12.0)
+			"traffic_end":
+				hud.flash("PLAY ON!", "Match resumed", 1.0)
+				sfx.play("whistle", -6.0)
 			"power_activate":
 				var p := sim.players[e["by"]] as SimPlayer
 				_combat_popup(p.pos, C.POWER_NAMES[p.power_kind], Color("a78bfa"))
@@ -414,15 +426,24 @@ func _process_body(dt: float) -> void:
 	if touch:
 		touch.visible = not paused and not done
 	var bp := ball_view.mesh.position
-	cam.follow(Vector3(bp.x, 0, bp.z), dt)
+	var traffic_now := sim.phase == C.PH_TRAFFIC and not in_replay
+	if traffic_car != null:
+		traffic_car.visible = traffic_now
+		if traffic_now:
+			traffic_car.position = Vector3(sim.traffic_car_x(), 0, 0)
+			traffic_car.rotation.y = 0.0 if sim.traffic_direction > 0.0 else PI
+	var camera_focus := Vector3(bp.x, 0, bp.z)
+	if traffic_now and sim.traffic_elapsed() >= C.TRAFFIC_CLEAR_TIME and sim.traffic_elapsed() < C.TRAFFIC_CLEAR_TIME + C.TRAFFIC_DRIVE_TIME:
+		camera_focus = Vector3(clampf(sim.traffic_car_x(), -C.HX, C.HX), 0, 0)
+	cam.follow(camera_focus, dt)
 	var cp := OS.get_environment("OP_CAMPOS")
 	if cp != "":
 		var v := cp.split_floats(",")
 		cam.look_at_from_position(Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]), Vector3.UP)
 	hud.update_hud(sim, dt)
 	_update_power()
-	hud.update_combat(sim, cam, views, not in_replay and not paused and not done)
-	hud.update_ability(sim, not in_replay and not paused and not done)
+	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
+	hud.update_ability(sim, not in_replay and not paused and not done and not traffic_now)
 	ball_view.set_fire(not in_replay and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id)
 
 
@@ -440,6 +461,9 @@ func _camera_key() -> bool:
 
 
 func _pose_from_sim(f: float, dt: float) -> void:
+	if sim.phase == C.PH_TRAFFIC:
+		_pose_traffic(dt)
+		return
 	var bp := prev_ball.lerp(sim.ball.pos, f)
 	if sim.ball.owner >= 0 and (sim.players[sim.ball.owner] as SimPlayer).state == C.ST_HOLD:
 		bp = (views[sim.ball.owner] as PlayerView).hands_pos()
@@ -466,6 +490,35 @@ func _human_slot(id: int) -> int:
 	return -1
 
 
+func _pose_traffic(dt: float) -> void:
+	var elapsed := sim.traffic_elapsed()
+	var moving_aside := elapsed < C.TRAFFIC_CLEAR_TIME
+	var coming_back := elapsed >= C.TRAFFIC_CLEAR_TIME + C.TRAFFIC_DRIVE_TIME
+	for i in sim.players.size():
+		var p := sim.players[i] as SimPlayer
+		var v := views[i] as PlayerView
+		v.visible = p.active
+		if not p.active:
+			continue
+		var display_pos := sim.traffic_player_position(p.pos)
+		var side := -1.0 if p.pos.y < 0.0 else 1.0
+		var walking := (moving_aside or coming_back) and absf(p.pos.y) < C.TRAFFIC_CLEAR_RADIUS
+		var face := Vector2(0.0, -side if coming_back else side).angle() if walking else p.facing.angle()
+		v.combat_blocking = false
+		v.combat_swing_t = 0.0
+		v.pose(display_pos, face, C.ST_RUN, 0, 2.5 if walking else 0.0, 0.0, 0.0 if paused else dt)
+		v.set_controller(_human_slot(p.human) if p.human >= 0 else -1)
+	var bp := sim.ball.pos
+	if sim.ball.owner >= 0:
+		var p := sim.players[sim.ball.owner] as SimPlayer
+		var shifted := sim.traffic_player_position(p.pos) - p.pos
+		bp += C.v3(shifted)
+	else:
+		var ball_ground := Vector2(bp.x, bp.z)
+		bp += C.v3(sim.traffic_player_position(ball_ground) - ball_ground)
+	ball_view.show_at(bp, Vector3.ZERO, 0.0)
+
+
 func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 	var bp := Vector3(s[0], s[1], s[2])
 	var prev := ball_view.mesh.position
@@ -481,6 +534,9 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 
 
 func _update_power() -> void:
+	if sim.phase == C.PH_TRAFFIC:
+		hud.show_power(Vector2.ZERO, -1.0)
+		return
 	var shown := false
 	for h in sim.humans:
 		var idx: int = h["player"]

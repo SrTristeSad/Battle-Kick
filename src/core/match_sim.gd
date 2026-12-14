@@ -27,6 +27,10 @@ var auto_switch := true
 var fouls_on := true
 var street_combat := false
 var field_type := C.FIELD_COURT
+var traffic_enabled := false
+var traffic_until := INF
+var traffic_direction := 1.0
+var traffic_rng := RandomNumberGenerator.new()
 var cards := {}                # player index -> yellow cards
 var sp_team := -1              # set piece: team taking it
 var sp_penalty := false
@@ -82,6 +86,9 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	street_combat = bool(opts.get("street_combat", false))
 	field_type = clampi(int(opts.get("field_type", C.FIELD_COURT)), C.FIELD_COURT, C.FIELD_STONES)
 	ball.field_type = field_type
+	traffic_enabled = field_type != C.FIELD_COURT and not practice and bool(opts.get("traffic", true))
+	traffic_rng.seed = int(opts.get("seed", 12345)) ^ 71913
+	traffic_until = traffic_rng.randf_range(C.TRAFFIC_MIN_INTERVAL, C.TRAFFIC_MAX_INTERVAL) if traffic_enabled else INF
 	fouls_on = bool(opts.get("fouls", true)) and not practice and not street_combat
 	cards.clear()
 	penalty_lock = false
@@ -275,6 +282,11 @@ func tick(inputs: Dictionary = {}) -> void:
 			if phase_t <= 0.0:
 				phase = C.PH_PLAY
 		C.PH_PLAY:
+			if traffic_enabled:
+				traffic_until -= dt
+				if traffic_until <= 0.0 and _can_start_traffic():
+					_begin_traffic()
+					return
 			_play_tick(dt)
 			time_played += dt
 			if not overtime and length > 0.0:
@@ -286,6 +298,16 @@ func tick(inputs: Dictionary = {}) -> void:
 						events.append({"type": "overtime"})
 					else:
 						_full_time()
+		C.PH_TRAFFIC:
+			# Gameplay is entirely frozen, including ball, combat, powers and clock.
+			phase_t = maxf(0.0, phase_t - dt)
+			for h in humans:
+				(h["input"] as InputFrame).clear_edges()
+			if phase_t <= 0.0:
+				phase = C.PH_PLAY
+				traffic_until = traffic_rng.randf_range(C.TRAFFIC_MIN_INTERVAL, C.TRAFFIC_MAX_INTERVAL)
+				events.append({"type": "traffic_end"})
+			return
 		C.PH_GOAL:
 			phase_t -= dt
 			_goal_tick(dt)
@@ -322,6 +344,53 @@ func winner() -> int:
 	if score[1] > score[0]:
 		return 1
 	return -1
+
+
+# ------------------------------------------------------------------ traffic interruption
+
+func _can_start_traffic() -> bool:
+	# Never interrupt a shot in flight, a restart, or a charged kick.
+	if not traffic_enabled or phase != C.PH_PLAY or penalty_lock or ball.owner < 0:
+		return false
+	var carrier := players[ball.owner] as SimPlayer
+	return carrier.active and carrier.state == C.ST_RUN and carrier.charge_t < 0.0
+
+
+func _begin_traffic() -> void:
+	phase = C.PH_TRAFFIC
+	phase_t = C.TRAFFIC_TOTAL_TIME
+	traffic_direction = 1.0 if traffic_rng.randi_range(0, 1) == 0 else -1.0
+	for h in humans:
+		(h["input"] as InputFrame).clear_edges()
+	events.append({"type": "traffic_begin"})
+
+
+func traffic_elapsed() -> float:
+	return C.TRAFFIC_TOTAL_TIME - phase_t if phase == C.PH_TRAFFIC else 0.0
+
+
+func traffic_clearance() -> float:
+	if phase != C.PH_TRAFFIC:
+		return 0.0
+	var elapsed := traffic_elapsed()
+	if elapsed < C.TRAFFIC_CLEAR_TIME:
+		return smoothstep(0.0, C.TRAFFIC_CLEAR_TIME, elapsed)
+	var return_start := C.TRAFFIC_CLEAR_TIME + C.TRAFFIC_DRIVE_TIME
+	return 1.0 - smoothstep(return_start, C.TRAFFIC_TOTAL_TIME, elapsed)
+
+
+func traffic_player_position(at: Vector2) -> Vector2:
+	# Visual displacement only. The match positions are preserved exactly.
+	# Monotonic mapping on either side of the central lane keeps players separated.
+	var side := -1.0 if at.y < 0.0 else 1.0
+	var distance := absf(at.y)
+	var push := C.TRAFFIC_CLEARANCE * maxf(0.0, 1.0 - distance / C.TRAFFIC_CLEAR_RADIUS)
+	return at + Vector2(0.0, side * push * traffic_clearance())
+
+
+func traffic_car_x() -> float:
+	var progress := clampf((traffic_elapsed() - C.TRAFFIC_CLEAR_TIME) / C.TRAFFIC_DRIVE_TIME, 0.0, 1.0)
+	return lerpf(-C.TRAFFIC_END_X, C.TRAFFIC_END_X, progress) * traffic_direction
 
 
 func _play_tick(dt: float) -> void:

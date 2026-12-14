@@ -1,0 +1,43 @@
+name: Import pinned OpenPitchbox base
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/import-upstream.yml'
+permissions:
+  contents: write
+concurrency:
+  group: battle-kick-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Battle Kick
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Import exact upstream revision without executing upstream code
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=321499c305c443343083160751bdabf070f03b72
+          if [ -f .battle-kick-upstream ]; then
+            echo "Base already imported; refusing to overwrite development."
+            exit 0
+          fi
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          git init -q "$tmp/upstream"
+          git -C "$tmp/upstream" fetch --depth=1 https://github.com/iampopovich/OpenPitchbox.git "$revision"
+          test "$(git -C "$tmp/upstream" rev-parse FETCH_HEAD)" = "$revision"
+          mkdir "$tmp/tree"
+          git -C "$tmp/upstream" archive FETCH_HEAD | tar -xf - -C "$tmp/tree"
+          cp "$tmp/tree/README.md" UPSTREAM.md
+          rsync -a --exclude='/.github/' --exclude='/README.md' "$tmp/tree/" ./
+          printf '%s\n' "$revision" > .battle-kick-upstream
+          git add -A
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Import pinned OpenPitchbox base with original assets'
+          git push origin HEAD:main

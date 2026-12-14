@@ -14,11 +14,11 @@ func _ready() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 12)
 	center.add_child(vb)
-	var t := UiTheme.title("OpenPitchbox")
+	var t := UiTheme.title("BATTLE KICK")
 	t.add_theme_font_size_override("font_size", 72)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(t)
-	var sub := UiTheme.label("indoor six-a-side football", 22, UiTheme.MUTED)
+	var sub := UiTheme.label("STREET FOOTBALL", 22, UiTheme.MUTED)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
 	vb.add_child(Control.new())
@@ -32,7 +32,7 @@ func _ready() -> void:
 	if VirtualPads.touch_available():
 		vb.add_child(UiTheme.button("Use phone as controller", func(): Game.show_menu(ControllerScreen.new())))
 	vb.add_child(UiTheme.button("Quit", func(): get_tree().quit()))
-	var ver := UiTheme.label("MIT licensed · github.com/iampopovich/OpenPitchbox", 16, UiTheme.MUTED)
+	var ver := UiTheme.label("Based on OpenPitchbox · MIT · Battle Kick", 16, UiTheme.MUTED)
 	ver.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ver.grow_horizontal = Control.GROW_DIRECTION_BOTH

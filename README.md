@@ -81,3 +81,7 @@ Menus, controles, partida, carreira, editor de equipe, atributos, opções, mens
 ## Identidade visual dos cenários
 
 Fut Fight recebe piso esportivo azul, áreas de goleiro em tom escuro, contorno dourado, linhas que seguem as curvas da quadra e passarela lateral. A mureta frontal foi reduzida visualmente a 20 cm, sem alterar as colisões de rebote simuladas. Gozinho preserva as ruas de asfalto e terra, os modelos de bairro existentes, os gols de sandálias e pedras e a interrupção dos carros. Calçadas recebem material de pavimento, detalhes baixos de drenagem e sinalização fora da área jogável. Iluminação mais neutra. Nenhuma regra física, tamanho de gol ou dimensão de campo mudou. A direção de cores é provisória até avaliação visual pelo jogador.
+
+## Leitura das jogadas
+
+O indicador dourado destaca o destinatário do passe rasteiro usando a mesma seleção e direção de entrada que a ação real. Após um passe direcionado, um anel ciano acompanha o receptor durante a preparação e o trajeto, desaparecendo após interrupção, toque de outro jogador, chegada ou expiração. Um pequeno contorno de tela ajuda a localizar a bola quando ela fica pequena pelo zoom, e uma seta indica a direção se sair da área segura. O indicador de passe pode ser desativado em Opções. Nenhum auxílio altera a precisão, física, IA ou resultado dos passes. Os indicadores ficam ocultos nas pausas, reprises, interrupções e partidas sem jogador humano.

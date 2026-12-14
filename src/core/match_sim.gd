@@ -52,6 +52,12 @@ var goals_log: Array = []      # [{team, scorer, assist, own, time}]
 var pass_target: int = -1
 var pass_from: int = -1
 var pass_t: float = 0.0
+# Presentation-only record of an actual targeted kick, independent of AI pass prediction.
+var visual_pass_target := -1
+var visual_pass_from := -1
+var visual_pass_touch := -1
+var visual_pending_receiver := -1
+var visual_pending_kicker := -1
 var shot_id: int = 0
 var touch_id: int = 0          # bumps on every touch; a keeper gets one try per touch
 var shot_by: int = -1
@@ -217,6 +223,11 @@ func formation_spot(p: SimPlayer, kickoff: bool) -> Vector2:
 
 
 func start_kickoff(team: int) -> void:
+	visual_pending_receiver = -1
+	visual_pending_kicker = -1
+	visual_pass_target = -1
+	visual_pass_from = -1
+	visual_pass_touch = -1
 	sp_street_kind = C.RESTART_NONE
 	street_support_targets.clear()
 	street_support_anchor = -1
@@ -677,7 +688,7 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	if street_combat and p.blocking:
 		mul *= 0.55
 	p.steer(mv * p.max_speed() * mul, dt)
-	var dir := mv.normalized() if mv.length() > 0.2 else p.facing
+	var dir := human_pass_direction(p, mv)
 	if has_ball:
 		if inp.pass_pressed:
 			var t := choose_pass_target(p, dir)
@@ -784,7 +795,14 @@ func _auto_switch() -> void:
 var _instant_kick := false     # first-time actions skip the wind-up
 
 
-func kick(p: SimPlayer, v: Vector3, kind: String) -> void:
+func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1) -> void:
+	# Record only the destination explicitly supplied by pass_to/lob_to.
+	# This metadata never participates in the simulation or target selection.
+	visual_pending_receiver = visual_receiver
+	visual_pending_kicker = p.index
+	visual_pass_target = -1
+	visual_pass_from = -1
+	visual_pass_touch = -1
 	## A kick from the feet has a short wind-up: the ball stays at the foot until the
 	## kicking leg reaches it, so the animation and the ball leaving agree.
 	if ball.owner == p.index and p.state == C.ST_RUN and kind != "flick" and not _instant_kick:
@@ -808,6 +826,16 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 	ball.pos.y = maxf(ball.pos.y, C.BALL_R)
 	ball.last_touch = p.index
 	touch_id += 1
+	if visual_pending_kicker == p.index and kind in ["pass", "lob"] and visual_pending_receiver >= 0:
+		visual_pass_target = visual_pending_receiver
+		visual_pass_from = p.index
+		visual_pass_touch = touch_id
+	else:
+		visual_pass_target = -1
+		visual_pass_from = -1
+		visual_pass_touch = -1
+	visual_pending_receiver = -1
+	visual_pending_kicker = -1
 	penalty_lock = false
 	p.touch_cd = C.TOUCH_COOLDOWN
 	p.buf_action = C.ACT_NONE
@@ -893,7 +921,7 @@ func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
 	if first_time:
 		sigma *= 1.2
 	var dir := _noise_dir(d.normalized(), sigma)
-	kick(p, Vector3(dir.x * speed, lift, dir.y * speed), "pass")
+	kick(p, Vector3(dir.x * speed, lift, dir.y * speed), "pass", q.index)
 	pass_target = q.index
 	pass_from = p.index
 	pass_t = 3.0
@@ -911,7 +939,7 @@ func lob_to(p: SimPlayer, at: Vector2, receiver: int) -> void:
 	var sigma := lerpf(8.0, 2.0, C.stat01(p.data.stat("pas")))
 	var dir := _noise_dir(d.normalized(), sigma)
 	vh *= 1.0 + rng.randfn(0.0, 0.05)
-	kick(p, Vector3(dir.x * vh, vy, dir.y * vh), "lob")
+	kick(p, Vector3(dir.x * vh, vy, dir.y * vh), "lob", receiver)
 	if receiver >= 0:
 		pass_target = receiver
 		pass_from = p.index
@@ -940,6 +968,52 @@ func _start_aerial_anim(p: SimPlayer, dir: Vector2) -> void:
 	if dir.length() > 0.1:
 		p.facing = dir.normalized()
 	p.set_state(C.ST_AERIAL, C.AERIAL_TIME, kind)
+
+
+static func human_pass_direction(p: SimPlayer, movement: Vector2) -> Vector2:
+	# Keep the preview and the actual human input exactly on the same rule.
+	return movement.normalized() if movement.length() > 0.2 else p.facing
+
+
+func human_pass_preview() -> Dictionary:
+	if phase != C.PH_PLAY or ball.owner < 0 or penalty_lock:
+		return {}
+	var carrier := players[ball.owner] as SimPlayer
+	if not carrier.active or carrier.human < 0 or carrier.state != C.ST_RUN or carrier.charge_t >= 0.0:
+		return {}
+	var h := human_of(carrier.human)
+	if h.is_empty():
+		return {}
+	var inp: InputFrame = h["input"]
+	var direction := human_pass_direction(carrier, inp.move)
+	var target := choose_pass_target(carrier, direction)
+	if target < 0:
+		return {}
+	return {"from": carrier.index, "to": target}
+
+
+func visible_pass_receiver() -> int:
+	# A kick may have been interrupted, blocked or intercepted. Never display
+	# a stale destination after another touch or after a stoppage.
+	if phase != C.PH_PLAY:
+		return -1
+	var target := -1
+	var source := -1
+	if ball.owner >= 0:
+		var p := players[ball.owner] as SimPlayer
+		if p.index == visual_pending_kicker and p.state == C.ST_KICK and p.kick_t > 0.0 and p.pending_kind in ["pass", "lob"]:
+			target = visual_pending_receiver
+			source = p.index
+	elif visual_pass_touch == touch_id and ball.last_touch == visual_pass_from and pass_t > 0.0 and not shot_live:
+		target = visual_pass_target
+		source = visual_pass_from
+	if target < 0 or target >= players.size() or source < 0 or source >= players.size():
+		return -1
+	var receiver := players[target] as SimPlayer
+	var passer := players[source] as SimPlayer
+	if not receiver.can_act() or receiver.team != passer.team or not team_has_human(passer.team):
+		return -1
+	return target
 
 
 func choose_pass_target(p: SimPlayer, dir: Vector2, prefer_forward: bool = false) -> int:

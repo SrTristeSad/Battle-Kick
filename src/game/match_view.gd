@@ -464,6 +464,7 @@ func _process_body(dt: float) -> void:
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
 	hud.update_ability(sim, not in_replay and not paused and not done and not traffic_now)
 	hud.update_radar(sim, not in_replay and not paused and not done and not traffic_now, dt)
+	hud.update_play_guide(sim, cam, views, bp, not in_replay and not paused and not done and not traffic_now and sim.phase == C.PH_PLAY and not sim.humans.is_empty(), Game.settings.get("pass_indicator", true))
 	ball_view.set_fire(not paused and not done and not in_replay and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id, dt)
 
 

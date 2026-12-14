@@ -202,7 +202,7 @@ func _run_startup_smoke(field: int) -> void:
 			if view.model == null or view.skel == null or view.anim == null:
 				_smoke_fail("active player model or animation missing")
 				return
-	if mv.hud.radar == null or mv.hud.ability_card == null or mv.hud.resistance_bar == null or mv.ball_view.locator == null or mv.cam.projection != Camera3D.PROJECTION_ORTHOGONAL:
+	if mv.hud.radar == null or mv.hud.play_guide == null or mv.hud.ability_card == null or mv.hud.resistance_bar == null or mv.ball_view.locator == null or mv.cam.projection != Camera3D.PROJECTION_ORTHOGONAL:
 		_smoke_fail("new match presentation incomplete")
 		return
 	if field == C.FIELD_COURT and (mv.arena.court_trim == null or mv.arena.front_wall_sections.is_empty()):

@@ -43,6 +43,7 @@ var ability_energy: ProgressBar
 var ability_status: Label
 var ability_fills: Array[StyleBoxFlat] = []
 var radar: MatchRadar
+var play_guide: PlayGuide
 
 
 func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = false) -> void:
@@ -53,6 +54,10 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	play_guide = PlayGuide.new()
+	root.add_child(play_guide)
+	play_guide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	play_guide.hide()
 	# Compact, fixed-width scoreboard with no instructional copy.
 	var board := PanelContainer.new()
 	scoreboard = board
@@ -226,6 +231,11 @@ func update_traffic(sim: MatchSim, enabled: bool) -> void:
 	traffic_panel.visible = enabled and sim.phase == C.PH_TRAFFIC
 	if traffic_panel.visible:
 		traffic_bar.value = clampf(1.0 - sim.traffic_elapsed() / C.TRAFFIC_TOTAL_TIME, 0.0, 1.0)
+
+
+func update_play_guide(sim: MatchSim, camera: Camera3D, views: Array, ball_world: Vector3, enabled: bool, preview_enabled: bool) -> void:
+	if play_guide != null:
+		play_guide.present(sim, camera, views, ball_world, _safe_area(), enabled, preview_enabled)
 
 
 func update_radar(sim: MatchSim, enabled: bool, dt: float) -> void:

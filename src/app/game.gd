@@ -13,6 +13,7 @@ var settings := {
 	"fullscreen": false,
 	"fouls": true,
 	"markers": "all",
+	"pass_indicator": true,
 	"touch_opacity": 0.55,
 	"touch_size": 1.0,
 	"steering": "stick",      # touch screen: "stick" or "tilt"

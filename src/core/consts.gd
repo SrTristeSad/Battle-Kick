@@ -26,28 +26,37 @@ const FIELD_SANDALS := FIELD_STREET
 const FIELD_STONES := 2
 enum { SURFACE_ASPHALT, SURFACE_DIRT }
 enum { MARKER_SANDAL, MARKER_STONE }
-enum { LAYOUT_SANDALS, LAYOUT_STONES, LAYOUT_MIXED }
+enum { SANDALS_LEFT, STONES_LEFT }
+
+# A neighborhood street, not a full sports court.
+const STREET_HX := 14.0
+const STREET_HZ := 4.0
+const STREET_PLAYERS := 4
+const STREET_FORMATION := [["DEF", -0.64, -0.52], ["DEF", -0.64, 0.52], ["MID", -0.14, 0.0], ["FWD", 0.42, 0.0]]
+
+static func field_half_length(field: int) -> float:
+	return HX if field == FIELD_COURT else STREET_HX
+
+
+static func field_half_width(field: int) -> float:
+	return HZ if field == FIELD_COURT else STREET_HZ
 
 static func normalize_field(field: int) -> int:
 	return FIELD_STREET if field == FIELD_STREET or field == FIELD_STONES else FIELD_COURT
 
 
-static func marker_layout(seed_value: int, layout: int = -1) -> Array[int]:
+static func marker_layout(seed_value: int, orientation: int = -1) -> Array[int]:
 	var local_rng := RandomNumberGenerator.new()
 	local_rng.seed = seed_value ^ 87421
-	var choice := local_rng.randi_range(LAYOUT_SANDALS, LAYOUT_MIXED) if layout < 0 else clampi(layout, LAYOUT_SANDALS, LAYOUT_MIXED)
-	var markers: Array[int] = []
-	for goal in 2:
-		if choice == LAYOUT_SANDALS:
-			markers.append_array([MARKER_SANDAL, MARKER_SANDAL])
-		elif choice == LAYOUT_STONES:
-			markers.append_array([MARKER_STONE, MARKER_STONE])
-		else:
-			var first := local_rng.randi_range(MARKER_SANDAL, MARKER_STONE)
-			markers.append_array([first, 1 - first])
+	var choice := local_rng.randi_range(SANDALS_LEFT, STONES_LEFT) if orientation < 0 else clampi(orientation, SANDALS_LEFT, STONES_LEFT)
+	# Each goal has a matched pair. The two ends always use different objects.
+	var first := MARKER_SANDAL if choice == SANDALS_LEFT else MARKER_STONE
+	var markers: Array[int] = [first, first, 1 - first, 1 - first]
 	return markers
-const IMPROVISED_GOAL_HW := 1.8
-const IMPROVISED_GOAL_H := 1.25
+
+
+const IMPROVISED_GOAL_HW := 0.75
+const IMPROVISED_GOAL_H := 0.8
 const FIELD_RESTART_DELAY := 0.85
 
 # Cars can interrupt live matches only on improvised open fields.
@@ -57,9 +66,9 @@ const TRAFFIC_CLEAR_TIME := 1.25
 const TRAFFIC_DRIVE_TIME := 6.0
 const TRAFFIC_RETURN_TIME := 1.0
 const TRAFFIC_TOTAL_TIME := TRAFFIC_CLEAR_TIME + TRAFFIC_DRIVE_TIME + TRAFFIC_RETURN_TIME
-const TRAFFIC_END_X := HX + 6.5
-const TRAFFIC_CLEARANCE := 2.9
-const TRAFFIC_CLEAR_RADIUS := 6.0
+const TRAFFIC_END_X := STREET_HX + 6.5
+const TRAFFIC_CLEARANCE := STREET_HZ + 0.8
+const TRAFFIC_CLEAR_RADIUS := STREET_HZ + 2.0
 const ASPHALT_ROLL_DECEL := 3.5
 const DIRT_ROLL_DECEL := 5.6
 const ASPHALT_FLOOR_REST := 0.60
@@ -133,6 +142,13 @@ const POWER_SPEED_TIME := 3.0
 const POWER_DAMAGE_MUL := 1.7
 const POWER_SPEED_MUL := 1.5
 const POWER_FIRE_SPEED := 33.0
+const STREET_POWER_DAMAGE_MUL := 1.35
+const STREET_POWER_SPEED_MUL := 1.25
+const STREET_POWER_FIRE_SPEED := 25.0
+const STREET_POWER_STRENGTH_TIME := 3.0
+const STREET_POWER_SPEED_TIME := 2.0
+const STREET_SHOT_MIN := 14.0
+const STREET_SHOT_MAX := 21.0
 const POWER_PASS_GAIN := 12.0
 const POWER_TACKLE_GAIN := 15.0
 const POWER_SAVE_GAIN := 20.0

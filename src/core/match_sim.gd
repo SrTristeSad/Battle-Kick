@@ -113,9 +113,10 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 			p.slot = s
 			p.power_kind = s % C.POWER_NAMES.size()
 			p.data = teams[t].players[s]
-			p.role = teams[t].role_of(s)
+			p.role = C.STREET_FORMATION[s - 1][0] if field_type == C.FIELD_STREET and s >= 1 and s <= C.STREET_PLAYERS else teams[t].role_of(s)
+			p.street_power_scale = field_type == C.FIELD_STREET
 			# Keep stable roster/replay indices; open street fields never field a keeper.
-			if (field_type == C.FIELD_STREET and s == 0) or (practice and t == 1 and (field_type == C.FIELD_STREET or s != 0)):
+			if (field_type == C.FIELD_STREET and (s == 0 or s > C.STREET_PLAYERS)) or (practice and t == 1 and (field_type == C.FIELD_STREET or s != 0)):
 				p.active = false
 				p.pos = Vector2(0, 99)
 			players.append(p)
@@ -135,13 +136,27 @@ func attack_dir(team: int) -> float:
 	return 1.0 if team == 0 else -1.0
 
 
+func half_length() -> float:
+	return C.field_half_length(field_type)
+
+
+func half_width() -> float:
+	return C.field_half_width(field_type)
+
+
+func formation_slot(p: SimPlayer) -> Array:
+	if field_type == C.FIELD_STREET and p.slot >= 1 and p.slot <= C.STREET_PLAYERS:
+		return C.STREET_FORMATION[p.slot - 1]
+	return teams[p.team].slots()[p.slot - 1]
+
+
 func goal_pos(team: int) -> Vector2:
 	## The goal `team` attacks.
-	return Vector2(attack_dir(team) * C.HX, 0.0)
+	return Vector2(attack_dir(team) * half_length(), 0.0)
 
 
 func own_goal(team: int) -> Vector2:
-	return Vector2(-attack_dir(team) * C.HX, 0.0)
+	return Vector2(-attack_dir(team) * half_length(), 0.0)
 
 
 func ball_flat() -> Vector2:
@@ -191,12 +206,12 @@ func formation_spot(p: SimPlayer, kickoff: bool) -> Vector2:
 	var dirx := attack_dir(p.team)
 	if p.is_gk():
 		return own_goal(p.team) + Vector2(dirx * C.GK_LINE_OFFSET, 0)
-	var s: Array = teams[p.team].slots()[p.slot - 1]
+	var s: Array = formation_slot(p)
 	var depth: float = s[1]
 	var width: float = s[2]
 	if kickoff:
 		depth = minf(depth * 0.85, -0.1)
-	return Vector2(dirx * depth * C.HX, width * C.HZ * 0.7)
+	return Vector2(dirx * depth * half_length(), width * half_width() * 0.7)
 
 
 func start_kickoff(team: int) -> void:
@@ -224,7 +239,7 @@ func start_kickoff(team: int) -> void:
 		sp.pos = formation_spot(sp, true)
 		sp.facing = Vector2(attack_dir(sp.team), 0)
 		if sp.team == team and not sp.is_gk():
-			var d: float = teams[team].slots()[sp.slot - 1][1]
+			var d: float = formation_slot(sp)[1]
 			if d > best_depth:
 				best_depth = d
 				kicker = sp
@@ -396,8 +411,10 @@ func traffic_player_position(at: Vector2) -> Vector2:
 	# Monotonic mapping on either side of the central lane keeps players separated.
 	var side := -1.0 if at.y < 0.0 else 1.0
 	var distance := absf(at.y)
-	var push := C.TRAFFIC_CLEARANCE * maxf(0.0, 1.0 - distance / C.TRAFFIC_CLEAR_RADIUS)
-	return at + Vector2(0.0, side * push * traffic_clearance())
+	if distance >= C.TRAFFIC_CLEAR_RADIUS:
+		return at
+	var sidewalk := lerpf(C.TRAFFIC_CLEARANCE, C.TRAFFIC_CLEAR_RADIUS, distance / C.TRAFFIC_CLEAR_RADIUS)
+	return Vector2(at.x, side * lerpf(distance, sidewalk, traffic_clearance()))
 
 
 func traffic_car_x() -> float:
@@ -778,17 +795,20 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 	var s01 := C.stat01(p.data.stat("sht"))
 	var speed := lerpf(C.SHOT_MIN, C.SHOT_MAX, s01 * 0.55 + power01 * 0.45)
 	var sigma := lerpf(8.0, 2.2, s01) * (1.0 + dist / 22.0)
+	if field_type == C.FIELD_STREET:
+		speed = lerpf(C.STREET_SHOT_MIN, C.STREET_SHOT_MAX, s01 * 0.55 + power01 * 0.45)
+		sigma *= 0.55
 	if p.human < 0:
 		sigma *= level(p.team)["aim"]
 	if first_time:
 		sigma *= 1.15
 		speed *= 1.05
 	if fire:
-		speed = C.POWER_FIRE_SPEED
+		speed = C.STREET_POWER_FIRE_SPEED if field_type == C.FIELD_STREET else C.POWER_FIRE_SPEED
 		sigma *= 0.55
 	var dir := _noise_dir(d.normalized(), sigma)
 	var t := dist / speed
-	var h := rng.randf_range(0.25, 1.9) if field_type == C.FIELD_COURT else rng.randf_range(0.22, 0.65)
+	var h := rng.randf_range(0.25, 1.9) if field_type == C.FIELD_COURT else rng.randf_range(0.19, 0.42)
 	var vy := (h - ball.pos.y + 0.5 * C.GRAVITY * t * t) / maxf(t, 0.05)
 	vy += rng.randfn(0.0, lerpf(1.2, 0.3, s01) * (1.0 if field_type == C.FIELD_COURT else 0.45))
 	kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "fire_shot" if fire else "shot")
@@ -809,8 +829,8 @@ func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
 	var from := ball_flat()
 	var lead_t := from.distance_to(q.pos) / 15.0
 	var aim := q.pos + q.vel * lead_t * 0.85
-	aim.x = clampf(aim.x, -C.HX + 0.6, C.HX - 0.6)
-	aim.y = clampf(aim.y, -C.HZ + 0.6, C.HZ - 0.6)
+	aim.x = clampf(aim.x, -half_length() + 0.6, half_length() - 0.6)
+	aim.y = clampf(aim.y, -half_width() + 0.6, half_width() - 0.6)
 	var d := aim - from
 	var dist := d.length()
 	var speed := clampf(C.PASS_MIN + dist * 0.75, C.PASS_MIN, C.PASS_MAX)
@@ -825,8 +845,8 @@ func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
 
 
 func lob_to(p: SimPlayer, at: Vector2, receiver: int) -> void:
-	at.x = clampf(at.x, -C.HX + 1.0, C.HX - 1.0)
-	at.y = clampf(at.y, -C.HZ + 1.0, C.HZ - 1.0)
+	at.x = clampf(at.x, -half_length() + 1.0, half_length() - 1.0)
+	at.y = clampf(at.y, -half_width() + 1.0, half_width() - 1.0)
 	var from := ball_flat()
 	var d := at - from
 	var dist := maxf(d.length(), 2.0)
@@ -977,14 +997,21 @@ func _integrate_players(dt: float) -> void:
 				var push := d / l * (mind - l) * 0.5
 				a.pos -= push
 				b.pos += push
+	if field_type == C.FIELD_STREET:
+		for obj in players:
+			var p := obj as SimPlayer
+			if p.active:
+				_clamp_player(p)
 
 
 func _clamp_player(p: SimPlayer) -> void:
 	var r := C.PLAYER_R
-	p.pos.x = clampf(p.pos.x, -C.HX + r, C.HX - r)
-	p.pos.y = clampf(p.pos.y, -C.HZ + r, C.HZ - r)
-	var cx := C.HX - C.CORNER_R
-	var cz := C.HZ - C.CORNER_R
+	p.pos.x = clampf(p.pos.x, -half_length() + r, half_length() - r)
+	p.pos.y = clampf(p.pos.y, -half_width() + r, half_width() - r)
+	if field_type == C.FIELD_STREET:
+		return
+	var cx := half_length() - C.CORNER_R
+	var cz := half_width() - C.CORNER_R
 	if absf(p.pos.x) > cx and absf(p.pos.y) > cz:
 		var c := Vector2(signf(p.pos.x) * cx, signf(p.pos.y) * cz)
 		var d := p.pos - c
@@ -1004,16 +1031,16 @@ func _keep_ball_with_owner() -> void:
 		return
 	var target := p.pos + p.facing * C.DRIBBLE_OFFSET
 	# dribbling into the goal mouth releases the ball so it can roll in
-	if absf(target.x) > C.HX - 0.25 and absf(target.y) < C.goal_half_width(field_type) - 0.2:
+	if absf(target.x) > half_length() - 0.25 and absf(target.y) < C.goal_half_width(field_type) - 0.2:
 		ball.owner = -1
 		ball.vel = Vector3(p.vel.x * 1.2 + signf(target.x) * 2.0, 0.0, p.vel.y)
 		if field_type != C.FIELD_COURT:
-			ball.pos = Vector3(signf(target.x) * (C.HX - C.BALL_R), C.BALL_R, target.y)
+			ball.pos = Vector3(signf(target.x) * (half_length() - C.BALL_R), C.BALL_R, target.y)
 			ball.vel.x = signf(target.x) * maxf(absf(ball.vel.x), 3.0)
 		p.touch_cd = 0.3
 		return
-	target.x = clampf(target.x, -C.HX + C.BALL_R, C.HX - C.BALL_R)
-	target.y = clampf(target.y, -C.HZ + C.BALL_R, C.HZ - C.BALL_R)
+	target.x = clampf(target.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
+	target.y = clampf(target.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
 	ball.pos.x = lerpf(ball.pos.x, target.x, 0.55)
 	ball.pos.z = lerpf(ball.pos.z, target.y, 0.55)
 	ball.pos.y = C.BALL_R
@@ -1158,9 +1185,9 @@ func try_power(p: SimPlayer, aim: Vector2 = Vector2.ZERO) -> bool:
 	p.power_cd = C.POWER_CD
 	match p.power_kind:
 		C.POWER_STRENGTH:
-			p.power_t = C.POWER_STRENGTH_TIME
+			p.power_t = C.STREET_POWER_STRENGTH_TIME if field_type == C.FIELD_STREET else C.POWER_STRENGTH_TIME
 		C.POWER_SPEED:
-			p.power_t = C.POWER_SPEED_TIME
+			p.power_t = C.STREET_POWER_SPEED_TIME if field_type == C.FIELD_STREET else C.POWER_SPEED_TIME
 		C.POWER_FIRE:
 			p.charge_t = -1.0
 			shoot(p, aim, 1.0, 999.0, false, true)
@@ -1196,7 +1223,7 @@ func try_combat_attack(attacker: SimPlayer) -> bool:
 	var guarded := target.blocking and target.facing.dot((attacker.pos - target.pos).normalized()) > 0.0
 	var damage := C.COMBAT_HIT * (C.COMBAT_BLOCK_MUL if guarded else 1.0)
 	if attacker.power_kind == C.POWER_STRENGTH and attacker.power_t > 0.0:
-		damage *= C.POWER_DAMAGE_MUL
+		damage *= attacker.strength_multiplier()
 	target.resistance = maxf(0.0, target.resistance - damage)
 	target.combat_regen_t = C.COMBAT_REGEN_DELAY
 	events.append({"type": "combat_hit", "by": attacker.index, "victim": target.index, "blocked": guarded, "damage": damage})
@@ -1309,7 +1336,7 @@ func _foul(offender: SimPlayer, victim: SimPlayer, from_behind: bool) -> void:
 
 func _send_off(p: SimPlayer) -> void:
 	p.active = false
-	p.pos = Vector2(p.pos.x, C.HZ + 6.0)
+	p.pos = Vector2(p.pos.x, half_width() + 6.0)
 	p.vel = Vector2.ZERO
 	if ball.owner == p.index:
 		ball.owner = -1
@@ -1332,14 +1359,14 @@ func start_setpiece(team: int, spot: Vector2, penalty: bool) -> void:
 	shot_live = false
 	var dirx := attack_dir(team)
 	if penalty:
-		spot = Vector2(dirx * (C.HX - C.PENALTY_SPOT), 0.0)
-	spot.x = clampf(spot.x, -C.HX + 1.0, C.HX - 1.0)
-	spot.y = clampf(spot.y, -C.HZ + 1.0, C.HZ - 1.0)
+		spot = Vector2(dirx * (half_length() - C.PENALTY_SPOT), 0.0)
+	spot.x = clampf(spot.x, -half_length() + 1.0, half_length() - 1.0)
+	spot.y = clampf(spot.y, -half_width() + 1.0, half_width() - 1.0)
 	ball.reset(spot)
 	var to_goal := (goal_pos(team) - spot).normalized()
 	var taker := _nearest_free_outfield_any(team, spot)
 	sp_taker = taker.index if taker else -1
-	var box_x := dirx * (C.HX - C.BOX_DEPTH - 1.0)
+	var box_x := dirx * (half_length() - C.BOX_DEPTH - 1.0)
 	for so in players:
 		var p := so as SimPlayer
 		if not p.active:

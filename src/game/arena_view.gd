@@ -17,6 +17,8 @@ const LINE_PX_PER_M := 20.0
 var _low := false     # phone graphics profile
 var street := false
 var field_type := C.FIELD_COURT
+var hx := C.HX
+var hz := C.HZ
 var surface_type := C.SURFACE_ASPHALT
 var marker_types: Array[int] = []
 var goal_markers: Array[Node3D] = []
@@ -27,6 +29,8 @@ const STREET_FENCE_HEIGHT := 2.6
 
 func build(home: TeamData, away: TeamData, street_court: bool = false, field: int = C.FIELD_COURT, surface: int = -1, markers: Array[int] = []) -> void:
 	field_type = C.normalize_field(field)
+	hx = C.field_half_length(field_type)
+	hz = C.field_half_width(field_type)
 	surface_type = (C.SURFACE_DIRT if field == C.FIELD_STONES else C.SURFACE_ASPHALT) if surface < 0 else clampi(surface, C.SURFACE_ASPHALT, C.SURFACE_DIRT)
 	marker_types = markers.duplicate() if markers.size() == 4 else C.marker_layout(42)
 	street = street_court or field_type != C.FIELD_COURT
@@ -79,15 +83,14 @@ func cheer(amount: float = 1.0) -> void:
 
 func _line_texture() -> ImageTexture:
 	## White line markings on transparent, sampled by the turf shader.
-	var w := int(C.HX * 2.0 * LINE_PX_PER_M)
-	var h := int(C.HZ * 2.0 * LINE_PX_PER_M)
+	var w := int(hx * 2.0 * LINE_PX_PER_M)
+	var h := int(hz * 2.0 * LINE_PX_PER_M)
 	var img := Image.create(w, h, false, Image.FORMAT_LA8)
 	img.fill(Color(0, 0, 0, 0))
 	var line := Color(1, 1, 1, 1)
 	var lw := 2
 	if field_type != C.FIELD_COURT:
-		# Faint chalk / scuffed boundary makes the out-of-play rule readable.
-		_rect_outline(img, Rect2i(0, 0, w, h), 3, Color(1, 1, 1, 0.55))
+		# The curbs define sidelines; only small chalk goal marks remain.
 		var gw := int(C.goal_half_width(field_type) * LINE_PX_PER_M)
 		for sx in [0, w - 3]:
 			img.fill_rect(Rect2i(sx, h / 2 - gw, 3, gw * 2), line)
@@ -99,13 +102,13 @@ func _line_texture() -> ImageTexture:
 	for side in [0, 1]:
 		var bw := int(C.BOX_DEPTH * LINE_PX_PER_M)
 		var bx := 0 if side == 0 else w - bw
-		var by := int((C.HZ - C.BOX_HW) * LINE_PX_PER_M)
+		var by := int((hz - C.BOX_HW) * LINE_PX_PER_M)
 		var bh := int(C.BOX_HW * 2.0 * LINE_PX_PER_M)
 		_rect_outline(img, Rect2i(bx, by, bw, bh), lw, line)
 		var sx := int((C.BOX_DEPTH - 1.8) * LINE_PX_PER_M)
 		_disc(img, Vector2(sx if side == 0 else w - sx, h / 2.0), 3, line)
 		var gx := 0 if side == 0 else w - lw
-		img.fill_rect(Rect2i(gx, int((C.HZ - C.GOAL_HW) * LINE_PX_PER_M), lw, int(C.GOAL_HW * 2.0 * LINE_PX_PER_M)), line)
+		img.fill_rect(Rect2i(gx, int((hz - C.GOAL_HW) * LINE_PX_PER_M), lw, int(C.GOAL_HW * 2.0 * LINE_PX_PER_M)), line)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
@@ -162,6 +165,7 @@ void fragment() {
 		g = mix(vec3(0.37, 0.22, 0.12), vec3(0.64, 0.43, 0.24), soil);
 		g += (hash(floor(w * 45.0)) - 0.5) * 0.075;
 	}
+	if (field_type != 0) { l *= step(abs(w.x), size.x * 0.5 + 0.05) * step(abs(w.y), size.y * 0.5 + 0.05); }
 	ALBEDO = mix(g, vec3(0.86, 0.88, 0.84), l * 0.92);
 	ROUGHNESS = mix(0.95, 0.8, l);
 	SPECULAR = 0.2;
@@ -172,9 +176,9 @@ void fragment() {
 	m.set_shader_parameter("lines", _line_texture())
 	m.set_shader_parameter("street", street)
 	m.set_shader_parameter("field_type", 0 if field_type == C.FIELD_COURT else (2 if surface_type == C.SURFACE_DIRT else 1))
-	m.set_shader_parameter("size", Vector2(C.HX * 2.0, C.HZ * 2.0))
+	m.set_shader_parameter("size", Vector2(hx * 2.0, hz * 2.0))
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(C.HX * 2.0 + C.GOAL_DEPTH * 2.0 + 0.4, C.HZ * 2.0 + 0.4)
+	pm.size = Vector2(hx * 2.0 + C.GOAL_DEPTH * 2.0 + 0.4, hz * 2.0 + 0.4) if field_type == C.FIELD_COURT else Vector2(72.0, hz * 2.0 + 0.18)
 	var mi := MeshInstance3D.new()
 	mi.name = "CourtSurface"
 	mi.mesh = pm
@@ -274,21 +278,21 @@ func _box_at(size: Vector3, at: Vector3, yaw: float, m: Material) -> MeshInstanc
 func _boards() -> void:
 	var ads := ["BATTLE KICK", "OWN THE COURT", "NO LIMITS", "STREET FOOTBALL"] if street else ["OPENPITCHBOX", "NO THROW-INS", "SIX A SIDE", "FREE AS IN FOOTBALL"]
 	var ad_cols := [Color("e5e7eb"), Color("fbbf24"), Color("7dd3fc"), Color("86efac")]
-	var cx := C.HX - C.CORNER_R
-	var cz := C.HZ - C.CORNER_R
+	var cx := hx - C.CORNER_R
+	var cz := hz - C.CORNER_R
 	var segs := 4
 	for side: float in [-1.0, 1.0]:
 		for i in segs:
 			var x0 := -cx + 2.0 * cx * i / segs
 			var x1 := -cx + 2.0 * cx * (i + 1) / segs
 			var k := (i + (0 if side > 0 else 2)) % 4
-			_board(Vector2(x0, side * C.HZ), Vector2(x1, side * C.HZ), ads[k], ad_cols[k])
+			_board(Vector2(x0, side * hz), Vector2(x1, side * hz), ads[k], ad_cols[k])
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
-			_board(Vector2(sx * C.HX, sz * C.GOAL_HW), Vector2(sx * C.HX, sz * cz))
+			_board(Vector2(sx * hx, sz * C.GOAL_HW), Vector2(sx * hx, sz * cz))
 		# wall above and around the goal
-		_box_at(Vector3(0.2, BOARD_H + GLASS_H - C.GOAL_H, C.GOAL_HW * 2.0 + 0.2), Vector3(sx * (C.HX + C.GOAL_DEPTH + 0.1), C.GOAL_H + (BOARD_H + GLASS_H - C.GOAL_H) * 0.5, 0), 0.0, Looks.mat(Color("15181d"), 0.6))
-		_box_at(Vector3(0.2, C.GOAL_H, C.GOAL_HW * 2.0 + 0.2), Vector3(sx * (C.HX + C.GOAL_DEPTH + 0.25), C.GOAL_H * 0.5, 0), 0.0, Looks.mat(Color("15181d"), 0.6))
+		_box_at(Vector3(0.2, BOARD_H + GLASS_H - C.GOAL_H, C.GOAL_HW * 2.0 + 0.2), Vector3(sx * (hx + C.GOAL_DEPTH + 0.1), C.GOAL_H + (BOARD_H + GLASS_H - C.GOAL_H) * 0.5, 0), 0.0, Looks.mat(Color("15181d"), 0.6))
+		_box_at(Vector3(0.2, C.GOAL_H, C.GOAL_HW * 2.0 + 0.2), Vector3(sx * (hx + C.GOAL_DEPTH + 0.25), C.GOAL_H * 0.5, 0), 0.0, Looks.mat(Color("15181d"), 0.6))
 	var steps := 6
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
@@ -329,7 +333,7 @@ void fragment() {
 func _street_board(mid: Vector2, normal: Vector2, yaw: float, length: float, ad: String, tint: Color) -> void:
 	var outer := mid + normal * 0.1
 	var p := Vector3(outer.x, 0, outer.y)
-	var parent: Node3D = near_stand if mid.y > C.HZ - 0.25 else self
+	var parent: Node3D = near_stand if mid.y > hz - 0.25 else self
 	var concrete := Looks.mat(Color("535b5e"), 0.98)
 	var base := _box_at(Vector3(length + 0.04, BOARD_H, 0.2), p + Vector3.UP * BOARD_H * 0.5, yaw, concrete)
 	base.name = "ReboundWall"
@@ -414,11 +418,11 @@ func _street_surroundings() -> void:
 		var building := _box_at(Vector3(width, height, depth), Vector3(x, height * 0.5, -35.0 - random.randf_range(0.0, 4.0)), 0.0, city)
 		building.name = "CityBlock"
 		_box_at(Vector3(width + 0.4, 0.3, depth + 0.4), building.position + Vector3.UP * (height * 0.5 + 0.12), 0.0, dark)
-	_box_at(Vector3(71.0, 0.08, 5.5), Vector3(0, 0.02, -C.HZ - 5.2), 0.0, pavement)
-	_box_at(Vector3(71.0, 0.25, 0.23), Vector3(0, 0.1, -C.HZ - 2.7), 0.0, dark)
+	_box_at(Vector3(71.0, 0.08, 5.5), Vector3(0, 0.02, -hz - 5.2), 0.0, pavement)
+	_box_at(Vector3(71.0, 0.25, 0.23), Vector3(0, 0.1, -hz - 2.7), 0.0, dark)
 	# Original geometry, no downloaded art: benches, mural wall and floodlights.
 	for x: float in [-17.0, -6.0, 6.0, 17.0]:
-		var z := -C.HZ - 3.6
+		var z := -hz - 3.6
 		_box_at(Vector3(2.8, 0.12, 0.55), Vector3(x, 0.55, z), 0.0, seat)
 		_box_at(Vector3(2.8, 0.45, 0.12), Vector3(x, 0.92, z - 0.23), 0.0, seat)
 		for dx: float in [-1.0, 1.0]:
@@ -429,7 +433,7 @@ func _street_surroundings() -> void:
 	lamp_mat.emission = Color("ffe0a0")
 	lamp_mat.emission_energy_multiplier = 2.5
 	for x: float in [-19.0, 0.0, 19.0]:
-		var z := -C.HZ - 2.0
+		var z := -hz - 2.0
 		_box_at(Vector3(0.24, 8.0, 0.24), Vector3(x, 4.0, z), 0.0, steel)
 		_box_at(Vector3(2.0, 0.45, 0.65), Vector3(x, 7.9, z + 0.4), 0.0, dark)
 		_box_at(Vector3(1.8, 0.30, 0.06), Vector3(x, 7.9, z + 0.75), 0.0, lamp_mat)
@@ -444,13 +448,13 @@ func _street_surroundings() -> void:
 			light.spot_angle = 58.0
 			light.shadow_enabled = false
 	# Large lettering on the far retaining wall rather than licensed street art.
-	var mural := _box_at(Vector3(15.0, 3.5, 0.4), Vector3(0, 1.75, -C.HZ - 9.2), 0.0, Looks.mat(Color("28454b"), 0.95))
+	var mural := _box_at(Vector3(15.0, 3.5, 0.4), Vector3(0, 1.75, -hz - 9.2), 0.0, Looks.mat(Color("28454b"), 0.95))
 	mural.name = "MuralWall"
 	var title := Label3D.new()
 	title.text = "BATTLE KICK"
 	title.font_size = 180
 	title.pixel_size = 0.012
-	title.position = Vector3(0, 2.1, -C.HZ - 8.95)
+	title.position = Vector3(0, 2.1, -hz - 8.95)
 	title.modulate = Color("f9b34e")
 	title.outline_size = 12
 	title.outline_modulate = Color("17232b")
@@ -466,7 +470,8 @@ func _improvised_goals() -> void:
 			var marker_kind := marker_types[goal_markers.size()]
 			marker.name = "SandalGoalMarker" if marker_kind == C.MARKER_SANDAL else "StoneGoalMarker"
 			marker.set_meta("marker_kind", marker_kind)
-			marker.position = Vector3(side * C.HX, 0.0, zside * C.goal_half_width(field_type))
+			marker.position = Vector3(side * hx, 0.0, zside * C.goal_half_width(field_type))
+			marker.scale = Vector3.ONE * (0.65 if marker_kind == C.MARKER_SANDAL else 0.55)
 			add_child(marker)
 			goal_markers.append(marker)
 			if marker_kind == C.MARKER_SANDAL:
@@ -536,14 +541,14 @@ func _open_street_surroundings() -> void:
 	var dark := Looks.mat(Color("303940"), 0.8)
 	var yellow := Looks.mat(Color("c9b67b"), 0.9)
 	for side: float in [-1.0, 1.0]:
-		var z := side * (C.HZ + 2.4)
+		var z := side * (hz + 2.09)
 		_box_at(Vector3(72.0, 0.10, 4.0), Vector3(0, 0.025, z), 0, sidewalk)
-		_box_at(Vector3(72.0, 0.17, 0.18), Vector3(0, 0.08, side * (C.HZ + 0.45)), 0, curb)
+		_box_at(Vector3(72.0, 0.17, 0.18), Vector3(0, 0.08, side * (hz + 0.09)), 0, curb)
 	# Buildings only on the far side so the broadcast camera remains clear.
 	for i in 8:
 		var x := -34.0 + i * 9.7
 		var h := 3.2 + float(i % 3) * 0.55
-		var z := -C.HZ - 7.5
+		var z := -hz - 7.5
 		var facade := house if i % 2 == 0 else Looks.mat(Color("788e82"), 0.95)
 		_box_at(Vector3(8.4, h, 5.8), Vector3(x, h * 0.5, z), 0, facade)
 		_box_at(Vector3(8.8, 0.25, 6.2), Vector3(x, h + 0.12, z), 0, roof)
@@ -552,7 +557,7 @@ func _open_street_surroundings() -> void:
 			_box_at(Vector3(1.55, 1.20, 0.08), Vector3(x + off, h * 0.63, z + 2.94), 0, glass)
 	for i in 4:
 		var x := -27.0 + i * 18.0
-		var z := -C.HZ - 3.7
+		var z := -hz - 3.7
 		_box_at(Vector3(0.18, 6.1, 0.18), Vector3(x, 3.05, z), 0, dark)
 		_box_at(Vector3(0.7, 0.15, 0.3), Vector3(x, 6.1, z + 0.28), 0, yellow)
 
@@ -564,10 +569,10 @@ func _dirt_surroundings() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 194
 	for side: float in [-1.0, 1.0]:
-		_box_at(Vector3(74.0, 0.035, 9.0), Vector3(0, 0.0, side * (C.HZ + 5.1)), 0, grass)
+		_box_at(Vector3(74.0, 0.035, 9.0), Vector3(0, 0.0, side * (hz + 5.1)), 0, grass)
 	for i in 12:
 		var x := -42.0 + i * 7.6
-		var z := -C.HZ - rng.randf_range(5.5, 10.0)
+		var z := -hz - rng.randf_range(5.5, 10.0)
 		var h := rng.randf_range(2.2, 3.6)
 		_box_at(Vector3(0.26, h, 0.26), Vector3(x, h * 0.5, z), 0, wood)
 		var crown := SphereMesh.new()
@@ -580,8 +585,8 @@ func _dirt_surroundings() -> void:
 	# Low fence in the distance, outside the playable boundary.
 	for i in 19:
 		var x := -36.0 + i * 4.0
-		_box_at(Vector3(0.14, 1.0, 0.14), Vector3(x, 0.5, -C.HZ - 4.8), 0, wood)
-	_box_at(Vector3(72.0, 0.10, 0.10), Vector3(0, 0.85, -C.HZ - 4.8), 0, wood)
+		_box_at(Vector3(0.14, 1.0, 0.14), Vector3(x, 0.5, -hz - 4.8), 0, wood)
+	_box_at(Vector3(72.0, 0.10, 0.10), Vector3(0, 0.85, -hz - 4.8), 0, wood)
 
 
 # ------------------------------------------------------------------ goals
@@ -596,7 +601,7 @@ func _goal(sx: float) -> void:
 		var pi := MeshInstance3D.new()
 		pi.mesh = post
 		pi.material_override = white
-		pi.position = Vector3(sx * C.HX, C.GOAL_H * 0.5, pz)
+		pi.position = Vector3(sx * hx, C.GOAL_H * 0.5, pz)
 		add_child(pi)
 	var bar := CylinderMesh.new()
 	bar.top_radius = C.POST_R
@@ -605,7 +610,7 @@ func _goal(sx: float) -> void:
 	var bi := MeshInstance3D.new()
 	bi.mesh = bar
 	bi.material_override = white
-	bi.position = Vector3(sx * C.HX, C.GOAL_H, 0)
+	bi.position = Vector3(sx * hx, C.GOAL_H, 0)
 	bi.rotation.x = PI * 0.5
 	add_child(bi)
 	# net: short roof, then a sloping back down to a ground bar, side panels follow the profile
@@ -618,10 +623,10 @@ func _goal(sx: float) -> void:
 	# stanchions: roof bars, sloping back bars, ground bar
 	var tube := Looks.mat(Color("d9d9d9"), 0.4)
 	for pz: float in [-C.GOAL_HW, C.GOAL_HW]:
-		_bar(Vector3(sx * C.HX, C.GOAL_H, pz), Vector3(sx * (C.HX + C.NET_TOP_DEPTH), C.GOAL_H - 0.05, pz), 0.025, tube)
-		_bar(Vector3(sx * (C.HX + C.NET_TOP_DEPTH), C.GOAL_H - 0.05, pz), Vector3(sx * (C.HX + C.GOAL_DEPTH), 0.02, pz), 0.025, tube)
-		_bar(Vector3(sx * C.HX, 0.02, pz), Vector3(sx * (C.HX + C.GOAL_DEPTH), 0.02, pz), 0.025, tube)
-	_bar(Vector3(sx * (C.HX + C.GOAL_DEPTH), 0.02, -C.GOAL_HW), Vector3(sx * (C.HX + C.GOAL_DEPTH), 0.02, C.GOAL_HW), 0.03, tube)
+		_bar(Vector3(sx * hx, C.GOAL_H, pz), Vector3(sx * (hx + C.NET_TOP_DEPTH), C.GOAL_H - 0.05, pz), 0.025, tube)
+		_bar(Vector3(sx * (hx + C.NET_TOP_DEPTH), C.GOAL_H - 0.05, pz), Vector3(sx * (hx + C.GOAL_DEPTH), 0.02, pz), 0.025, tube)
+		_bar(Vector3(sx * hx, 0.02, pz), Vector3(sx * (hx + C.GOAL_DEPTH), 0.02, pz), 0.025, tube)
+	_bar(Vector3(sx * (hx + C.GOAL_DEPTH), 0.02, -C.GOAL_HW), Vector3(sx * (hx + C.GOAL_DEPTH), 0.02, C.GOAL_HW), 0.03, tube)
 
 
 func _bar(a: Vector3, b: Vector3, r: float, m: Material) -> void:
@@ -673,7 +678,7 @@ func _net_mesh(sx: float) -> ArrayMesh:
 				var pr := _net_profile(v)
 				var z := lerpf(-C.GOAL_HW, C.GOAL_HW, u)
 				var sag := sin(u * PI) * 0.06 * sin(v * PI)
-				quad.append([Vector3(sx * (C.HX + pr.x + sag), pr.y - sag * 0.5, z), Vector2(z / mesh_size, v * total / mesh_size), v])
+				quad.append([Vector3(sx * (hx + pr.x + sag), pr.y - sag * 0.5, z), Vector2(z / mesh_size, v * total / mesh_size), v])
 			_quad_tris(st, quad)
 	# side panels: polygon under the profile, filled down to the ground
 	for pz: float in [-C.GOAL_HW, C.GOAL_HW]:
@@ -685,7 +690,7 @@ func _net_mesh(sx: float) -> ArrayMesh:
 					var h := float(i + c[1]) / 8.0
 					var pr2 := _net_profile(v2)
 					var y := pr2.y * h
-					var x := sx * (C.HX + pr2.x)
+					var x := sx * (hx + pr2.x)
 					quad2.append([Vector3(x, y, pz), Vector2((x * sx) / mesh_size, y / mesh_size), 0.5])
 				_quad_tris(st, quad2)
 	st.generate_normals()
@@ -814,17 +819,17 @@ func _stands(home: TeamData, away: TeamData) -> void:
 	for side: float in [-1.0, 1.0]:
 		var parent: Node3D = near_stand if side > 0.0 else self
 		for r in rows:
-			var z := side * (C.HZ + 1.6 + r * 0.85)
+			var z := side * (hz + 1.6 + r * 0.85)
 			var y := 0.5 + r * 0.5
 			var step := BoxMesh.new()
-			step.size = Vector3(C.HX * 2.0 + 8.0, y, 0.85)
+			step.size = Vector3(hx * 2.0 + 8.0, y, 0.85)
 			var si := MeshInstance3D.new()
 			si.mesh = step
 			si.material_override = concrete if r % 2 == 0 else seats
 			si.position = Vector3(0, y * 0.5, z)
 			parent.add_child(si)
-			var x := -C.HX - 3.5
-			while x < C.HX + 3.5:
+			var x := -hx - 3.5
+			while x < hx + 3.5:
 				if rng.randf() < 0.8:
 					var home_end := (x < 0.0)
 					var col: Color
@@ -842,17 +847,17 @@ func _stands(home: TeamData, away: TeamData) -> void:
 				x += 0.52
 	for sx: float in [-1.0, 1.0]:
 		for r in rows - 3:
-			var xx := sx * (C.HX + C.GOAL_DEPTH + 1.2 + r * 0.85)
+			var xx := sx * (hx + C.GOAL_DEPTH + 1.2 + r * 0.85)
 			var y2 := 1.0 + r * 0.55
 			var step2 := BoxMesh.new()
-			step2.size = Vector3(0.85, y2, C.HZ * 2.0 + 2.0)
+			step2.size = Vector3(0.85, y2, hz * 2.0 + 2.0)
 			var si2 := MeshInstance3D.new()
 			si2.mesh = step2
 			si2.material_override = concrete if r % 2 == 0 else seats
 			si2.position = Vector3(xx, y2 * 0.5, 0)
 			add_child(si2)
-			var zz := -C.HZ
-			while zz < C.HZ:
+			var zz := -hz
+			while zz < hz:
 				if rng.randf() < 0.75:
 					var col2: Color = (home.color1 if sx < 0 else away.color1).lerp(Color(0.3, 0.3, 0.3), 0.3) if rng.randf() < 0.55 else cloth[rng.randi() % cloth.size()]
 					far_pos.append(Vector3(xx, y2 + 0.33, zz + rng.randf_range(-0.08, 0.08)))
@@ -924,8 +929,8 @@ func _roof() -> void:
 	em.emission_energy_multiplier = 3.0
 	for side: float in [-1.0, 1.0]:
 		for i in 6:
-			var x := -C.HX + 4.0 + i * (C.HX * 2.0 - 8.0) / 5.0
-			var b := _box_at(Vector3(2.6, 0.25, 0.9), Vector3(x, 16.0, side * (C.HZ + 4.0)), 0.0, em)
+			var x := -hx + 4.0 + i * (hx * 2.0 - 8.0) / 5.0
+			var b := _box_at(Vector3(2.6, 0.25, 0.9), Vector3(x, 16.0, side * (hz + 4.0)), 0.0, em)
 			b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 

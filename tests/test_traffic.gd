@@ -58,12 +58,13 @@ func test_car_lane_clearance_and_position() -> void:
 	var sim := _sim(C.FIELD_STONES)
 	sim.tick()
 	sim.phase_t = C.TRAFFIC_TOTAL_TIME - C.TRAFFIC_CLEAR_TIME - C.TRAFFIC_DRIVE_TIME * 0.5
-	runner.check(absf(sim.traffic_player_position(Vector2.ZERO).y) >= C.TRAFFIC_CLEARANCE - 0.01, "central players move out of lane")
+	runner.check(absf(sim.traffic_player_position(Vector2.ZERO).y) >= C.TRAFFIC_CLEARANCE - 0.01, "central players move onto sidewalk")
+	runner.check(absf(sim.traffic_player_position(Vector2(0, -C.STREET_HZ + 0.5)).y) > C.STREET_HZ, "players at curb leave road")
 	runner.check(sim.traffic_player_position(Vector2(4, 8)) == Vector2(4, 8), "players already clear stay put")
 	runner.check(absf(sim.traffic_car_x()) < 0.01, "car crosses pitch centre")
 	sim.phase_t = 0.0
 	runner.check(sim.traffic_player_position(Vector2.ZERO).is_equal_approx(Vector2.ZERO), "players return")
-	runner.check(absf(sim.traffic_car_x()) > C.HX, "car leaves field")
+	runner.check(absf(sim.traffic_car_x()) > C.STREET_HX, "car leaves field")
 	var car := TrafficCar.new()
 	car.build()
 	runner.check(car.get_child_count() >= 20 and not car.visible, "car mesh ready but hidden outside traffic")

@@ -99,6 +99,7 @@ func _ready() -> void:
 		prev_pos.append(p.pos)
 	t0 = _mark("load_players", t0)
 	cam = CameraRig.new()
+	cam.field_type = sim.field_type
 	add_child(cam)
 	cam.mode = int(cfg.get("camera", 0))
 	cam.end_dir = -1.0 if (humans.size() > 0 and humans[0]["team"] == 1) else 1.0
@@ -434,7 +435,7 @@ func _process_body(dt: float) -> void:
 			traffic_car.rotation.y = 0.0 if sim.traffic_direction > 0.0 else PI
 	var camera_focus := Vector3(bp.x, 0, bp.z)
 	if traffic_now and sim.traffic_elapsed() >= C.TRAFFIC_CLEAR_TIME and sim.traffic_elapsed() < C.TRAFFIC_CLEAR_TIME + C.TRAFFIC_DRIVE_TIME:
-		camera_focus = Vector3(clampf(sim.traffic_car_x(), -C.HX, C.HX), 0, 0)
+		camera_focus = Vector3(clampf(sim.traffic_car_x(), -sim.half_length(), sim.half_length()), 0, 0)
 	cam.follow(camera_focus, dt)
 	var cp := OS.get_environment("OP_CAMPOS")
 	if cp != "":

@@ -18,9 +18,9 @@ Combate, energia e três poderes iniciais estão implementados, com testes autom
 ## Modos selecionáveis
 
 - **Sports court:** quadra esportiva com traves, redes, rebotes e goleiros (6 contra 6).
-- **Street - improvised goals:** futebol de rua sem goleiros (5 contra 5 inicialmente). A cada partida, os gols são marcados por sandálias, pedras ou uma de cada por gol. A combinação é visual e não altera as regras. Asfalto e terra são variações de cenário e atrito, independentes dos marcadores.
+- **Street - improvised goals:** futebol de rua sem goleiros (4 contra 4). Um gol é marcado por duas sandálias e o outro por duas pedras; os lados são sorteados. A diferença é visual e não altera as regras. Asfalto e terra são variações de cenário e atrito, independentes dos marcadores.
 
-No futebol de rua, a bola fora retorna à equipe adversária após uma reposição rápida. A abertura inicial é de 3,6 m, com altura virtual de 1,25 m. Não há redes nem paredes invisíveis. Os dois modos mantêm combate e poderes. A configuração antiga de campo de pedras é migrada para o mesmo modo de rua.
+No futebol de rua, a bola fora retorna à equipe adversária após uma reposição rápida. Campo de 28 × 8 m delimitado pela largura da rua, com gol de 1,5 m e altura virtual de 0,8 m. Os poderes são moderados apenas no modo de rua: força +35% por 3 s, velocidade +25% por 2 s e chute flamejante de 25 m/s. Não há redes nem paredes invisíveis. Os dois modos mantêm combate e poderes. A configuração antiga de campo de pedras é migrada para o mesmo modo de rua.
 
 ## Carros no futebol de rua
 

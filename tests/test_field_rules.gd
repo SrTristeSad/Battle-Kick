@@ -4,7 +4,7 @@ var runner
 func _shot(field: int, z: float, y: float, dir: float = 1.0) -> SimBall:
 	var b := SimBall.new()
 	b.field_type = field
-	b.reset(Vector2(dir * (C.HX - 0.3), z))
+	b.reset(Vector2(dir * (C.field_half_length(field) - 0.3), z))
 	b.pos.y = y
 	b.vel = Vector3(dir * 25.0, 0, 0)
 	for i in 30:
@@ -29,7 +29,7 @@ func test_high_and_wide_shots_are_out() -> void:
 func test_open_sideline_and_surface_friction() -> void:
 	var b := SimBall.new()
 	b.field_type = C.FIELD_STREET
-	b.reset(Vector2(0, C.HZ - 0.2))
+	b.reset(Vector2(0, C.STREET_HZ - 0.2))
 	b.vel = Vector3(0, 0, 15.0)
 	for i in 30:
 		b.step(C.TICK)
@@ -53,7 +53,7 @@ func test_restart_after_exit_preserves_mode_and_combat() -> void:
 	sim.phase = C.PH_PLAY
 	sim.ball.owner = -1
 	sim.ball.last_touch = 1
-	sim.ball.pos = Vector3(0, C.BALL_R, C.HZ - 0.02)
+	sim.ball.pos = Vector3(0, C.BALL_R, C.STREET_HZ - 0.02)
 	sim.ball.vel = Vector3(0, 0, 30)
 	sim.tick()
 	runner.check(sim.phase == C.PH_SETPIECE and sim.sp_team == 1, "other team restarts")

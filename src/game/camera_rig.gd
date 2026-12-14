@@ -6,6 +6,7 @@ enum { CAM_BROADCAST, CAM_LOW, CAM_END, CAM_TOP }
 const NAMES := ["Broadcast", "Sideline", "End-to-end", "Overhead"]
 
 var mode: int = CAM_BROADCAST
+var field_type := C.FIELD_COURT
 var focus := Vector3.ZERO
 var shake := 0.0
 var end_dir := 1.0       # for CAM_END: +1 = look toward +x
@@ -30,27 +31,30 @@ func follow(target: Vector3, dt: float) -> void:
 
 
 func _apply(_dt: float) -> void:
-	var fx := clampf(focus.x, -C.HX + 5.0, C.HX - 5.0)
-	var fz := clampf(focus.z, -C.HZ + 3.0, C.HZ - 3.0)
+	var hx := C.field_half_length(field_type)
+	var hz := C.field_half_width(field_type)
+	var small := field_type == C.FIELD_STREET
+	var fx := clampf(focus.x, -hx + 5.0, hx - 5.0)
+	var fz := clampf(focus.z, -hz + 3.0, hz - 3.0)
 	var eye: Vector3
 	var at: Vector3
 	match mode:
 		CAM_LOW:
-			fov = 44.0
-			eye = Vector3(fx * 0.95, 7.0, fz * 0.4 + C.HZ + 3.5)
+			fov = 50.0 if small else 44.0
+			eye = Vector3(fx * 0.95, 5.5 if small else 7.0, fz * 0.4 + hz + 3.5)
 			at = Vector3(fx * 0.95, 0.8, fz * 0.6)
 		CAM_END:
 			fov = 50.0
-			var ex := clampf(focus.x, -C.HX + 2.0, C.HX - 2.0)
-			eye = Vector3(ex - end_dir * 12.0, 9.0, fz * 0.6)
+			var ex := clampf(focus.x, -hx + 2.0, hx - 2.0)
+			eye = Vector3(ex - end_dir * (8.0 if small else 12.0), 6.5 if small else 9.0, fz * 0.6)
 			at = Vector3(ex + end_dir * 5.0, 0.0, fz * 0.8)
 		CAM_TOP:
-			fov = 44.0
-			eye = Vector3(fx * 0.8, 30.0, fz * 0.3 + 5.0)
+			fov = 50.0 if small else 44.0
+			eye = Vector3(fx * 0.8, 18.0 if small else 30.0, fz * 0.3 + (2.5 if small else 5.0))
 			at = Vector3(fx * 0.75, 0.0, fz * 0.25)
 		_:
-			fov = 38.0
-			eye = Vector3(fx * 0.9, 13.5, fz * 0.35 + C.HZ + 7.0)
+			fov = 48.0 if small else 38.0
+			eye = Vector3(fx * 0.9, 10.5 if small else 13.5, fz * 0.35 + hz + 7.0)
 			at = Vector3(fx * 0.9, 0.0, fz * 0.6)
 	if shake > 0.0:
 		var t := Time.get_ticks_msec() / 1000.0

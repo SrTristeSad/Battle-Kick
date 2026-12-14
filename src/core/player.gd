@@ -30,6 +30,7 @@ var power_kind := C.POWER_STRENGTH
 var power_energy := C.POWER_START
 var power_cd := 0.0
 var power_t := 0.0
+var street_power_scale := false
 
 
 func power_tick(dt: float) -> void:
@@ -83,7 +84,11 @@ var gk_read_err: float = 0.0     # how far off the keeper reads the shot (metres
 
 func max_speed() -> float:
 	var base := C.BASE_SPEED + float(data.stat("spd")) * C.SPEED_PER_STAT
-	return base * C.POWER_SPEED_MUL if power_kind == C.POWER_SPEED and power_t > 0.0 else base
+	return base * (C.STREET_POWER_SPEED_MUL if street_power_scale else C.POWER_SPEED_MUL) if power_kind == C.POWER_SPEED and power_t > 0.0 else base
+
+
+func strength_multiplier() -> float:
+	return C.STREET_POWER_DAMAGE_MUL if street_power_scale else C.POWER_DAMAGE_MUL
 
 
 func accel() -> float:

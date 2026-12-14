@@ -122,7 +122,7 @@ static func street_press(sim: MatchSim, p: SimPlayer) -> bool:
 		sim.try_power(p)
 	var potential := C.COMBAT_HIT
 	if p.power_kind == C.POWER_STRENGTH and p.power_t > 0.0:
-		potential *= C.POWER_DAMAGE_MUL
+		potential *= p.strength_multiplier()
 	# Prefer a finishing hit, an empowered hit, or stopping a dangerous attack.
 	var danger := carrier.pos.distance_to(sim.own_goal(p.team)) < 12.0
 	if carrier.resistance <= potential or potential > C.COMBAT_HIT or danger:
@@ -134,7 +134,7 @@ static func street_carrier_power(sim: MatchSim, p: SimPlayer, dist_goal: float, 
 	# A fire shot consumes the ball action. Speed just assists the normal dribble.
 	if not sim.street_combat or p.human >= 0 or p.is_gk() or sim.ball.owner != p.index or p.blocking:
 		return false
-	if p.power_kind == C.POWER_FIRE and dist_goal < C.AI_FIRE_SHOT_RANGE and (absf(p.pos.y) < 7.0 or dist_goal < 8.0):
+	if p.power_kind == C.POWER_FIRE and dist_goal < (12.0 if sim.field_type == C.FIELD_STREET else C.AI_FIRE_SHOT_RANGE) and (absf(p.pos.y) < 7.0 or dist_goal < 8.0):
 		return sim.try_power(p)
 	if p.power_kind == C.POWER_SPEED and dist_goal > 9.0 and pressure >= 2.5:
 		sim.try_power(p)
@@ -162,17 +162,18 @@ static func _maybe_first_time(sim: MatchSim, p: SimPlayer, lvl: Dictionary) -> v
 static func _spread(sim: MatchSim, p: SimPlayer, spot: Vector2) -> Vector2:
 	## Pushes a shape position away from team-mates so the team never bunches.
 	var push := Vector2.ZERO
+	var spacing := 3.2 if sim.field_type == C.FIELD_STREET else SPACING
 	for so in sim.team_players(p.team, true):
 		var q := so as SimPlayer
 		if q.index == p.index:
 			continue
 		var d := spot - q.pos
 		var l := d.length()
-		if l < SPACING and l > 0.01:
-			push += d / l * (SPACING - l) * 0.8
+		if l < spacing and l > 0.01:
+			push += d / l * (spacing - l) * 0.8
 	spot += push
-	spot.x = clampf(spot.x, -C.HX + 1.0, C.HX - 1.0)
-	spot.y = clampf(spot.y, -C.HZ + 1.0, C.HZ - 1.0)
+	spot.x = clampf(spot.x, -sim.half_length() + 1.0, sim.half_length() - 1.0)
+	spot.y = clampf(spot.y, -sim.half_width() + 1.0, sim.half_width() - 1.0)
 	return spot
 
 
@@ -195,20 +196,20 @@ static func _depth_limits(role: String, attacking: bool) -> Vector2:
 
 
 static func attack_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
-	var s: Array = sim.teams[p.team].slots()[p.slot - 1]
+	var s: Array = sim.formation_slot(p)
 	var role: String = s[0]
 	var dirx := sim.attack_dir(p.team)
 	var bf := sim.ball_flat()
-	var ball_d := bf.x * dirx / C.HX
+	var ball_d := bf.x * dirx / sim.half_length()
 	var lim := _depth_limits(role, true)
 	var x_rel := clampf(float(s[1]) * 0.5 + ball_d * 0.55 + 0.22, lim.x, lim.y)
 	# width: stretch the pitch when we have the ball
 	var w: float = float(s[2])
-	var z := w * C.HZ * 0.8
+	var z := w * sim.half_width() * 0.8
 	if role == "FWD":
-		z = w * C.HZ * 0.6 + bf.y * 0.15 + sin(sim.time_played * 0.6 + p.index) * 1.5
+		z = w * sim.half_width() * 0.6 + bf.y * 0.15 + sin(sim.time_played * 0.6 + p.index) * 1.5
 		x_rel += sin(sim.time_played * 0.45 + p.index * 1.7) * 0.06
-	var spot := Vector2(dirx * x_rel * C.HX, z)
+	var spot := Vector2(dirx * x_rel * sim.half_length(), z)
 	# the closest team-mate offers a short, open option to the carrier
 	if sim.ball.owner >= 0:
 		var c := sim.players[sim.ball.owner] as SimPlayer
@@ -216,11 +217,12 @@ static func attack_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 			var side := signf(p.pos.y - c.pos.y)
 			if side == 0.0:
 				side = 1.0
-			var a := c.pos + Vector2(dirx * 6.0, side * 6.0)
+			var support_scale := 0.5 if sim.field_type == C.FIELD_STREET else 1.0
+			var a := c.pos + Vector2(dirx * 6.0, side * 6.0) * support_scale
 			if sim.lane_open(c.pos, a, p.team) > 1.2:
 				spot = a
 			else:
-				spot = c.pos + Vector2(-dirx * 2.0, side * 6.5)
+				spot = c.pos + Vector2(-dirx * 2.0, side * 6.5) * support_scale
 	return spot
 
 
@@ -239,19 +241,19 @@ static func _closest_mate(sim: MatchSim, c: SimPlayer) -> int:
 
 
 static func defend_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
-	var s: Array = sim.teams[p.team].slots()[p.slot - 1]
+	var s: Array = sim.formation_slot(p)
 	var role: String = s[0]
 	var dirx := sim.attack_dir(p.team)
 	var bf := sim.ball_flat()
-	var ball_d := bf.x * dirx / C.HX
+	var ball_d := bf.x * dirx / sim.half_length()
 	var lim := _depth_limits(role, false)
 	var x_rel := clampf(float(s[1]) * 0.45 + ball_d * 0.5 - 0.15, lim.x, lim.y)
 	if role != "FWD":
 		# stay goal-side of the ball
 		x_rel = maxf(minf(x_rel, ball_d - 0.1), lim.x)
 	# the block shifts towards the ball side but keeps its width
-	var z := float(s[2]) * C.HZ * 0.55 + bf.y * 0.3
-	var spot := Vector2(dirx * x_rel * C.HX, z)
+	var z := float(s[2]) * sim.half_width() * 0.55 + bf.y * 0.3
+	var spot := Vector2(dirx * x_rel * sim.half_length(), z)
 	# mark a runner inside this zone (not the carrier: the presser has him)
 	var best: SimPlayer = null
 	var bd := 5.0
@@ -292,7 +294,7 @@ static func _carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) ->
 			pressure = l
 		if l < 4.0 and l > 0.01:
 			dir -= d / l * (4.0 - l) * 0.35
-	if absf(p.pos.y) > C.HZ - 2.0:
+	if absf(p.pos.y) > sim.half_width() - 2.0:
 		dir.y -= signf(p.pos.y) * 0.6
 	if dir.length() < 0.1:
 		dir = Vector2(dirx, 0)
@@ -320,8 +322,8 @@ static func _carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) ->
 		var q := sim.players[t] as SimPlayer
 		var open := sim.lane_open(p.pos, q.pos, p.team)
 		var gain := (q.pos.x - p.pos.x) * dirx
-		var wide := absf(p.pos.y) > C.HZ * 0.45 and (p.pos.x * dirx) > C.HX * 0.45
-		if wide and absf(q.pos.y) < C.goal_half_width(sim.field_type) * 2.0 and (q.pos.x * dirx) > C.HX * 0.5 and rng.randf() < 0.3:
+		var wide := absf(p.pos.y) > sim.half_width() * 0.45 and (p.pos.x * dirx) > sim.half_length() * 0.45
+		if wide and absf(q.pos.y) < C.goal_half_width(sim.field_type) * 2.0 and (q.pos.x * dirx) > sim.half_length() * 0.5 and rng.randf() < 0.3:
 			sim.lob_to(p, q.pos + q.vel * 0.7, t)
 			return
 		if pressure < 3.0 and rng.randf() < 0.8:
@@ -334,5 +336,5 @@ static func _carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) ->
 			sim.pass_to(p, q)
 			return
 	# deep in own half under pressure: clear it
-	if (p.pos.x * dirx) < -C.HX * 0.6 and pressure < 1.5 and rng.randf() < 0.5:
+	if (p.pos.x * dirx) < -sim.half_length() * 0.6 and pressure < 1.5 and rng.randf() < 0.5:
 		sim.lob_to(p, p.pos + Vector2(dirx * 18.0, rng.randf_range(-6.0, 6.0)), -1)

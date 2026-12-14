@@ -17,7 +17,7 @@ func test_no_keeper_in_street_but_court_keeps_both() -> void:
 	var street := _sim(C.FIELD_STREET)
 	var court := _sim(C.FIELD_COURT)
 	for t in 2:
-		runner.check(street.team_players(t).size() == 5, "five active outfield players")
+		runner.check(street.team_players(t).size() == C.STREET_PLAYERS, "four active outfield players")
 		runner.check(not street.keeper(t).active, "keeper slot not fielded")
 		for p in street.team_players(t):
 			runner.check(not p.is_gk(), "no active goalkeeper")
@@ -26,20 +26,36 @@ func test_no_keeper_in_street_but_court_keeps_both() -> void:
 	runner.check(practice.team_players(1).is_empty(), "open goal practice has no keeper")
 
 func test_marker_layouts_have_identical_rules() -> void:
-	var all_sandals := C.marker_layout(55, C.LAYOUT_SANDALS)
-	var all_stones := C.marker_layout(55, C.LAYOUT_STONES)
-	var mixed := C.marker_layout(55, C.LAYOUT_MIXED)
-	runner.check(all_sandals.count(C.MARKER_SANDAL) == 4, "all sandals")
-	runner.check(all_stones.count(C.MARKER_STONE) == 4, "all stones")
-	runner.check(mixed[0] != mixed[1] and mixed[2] != mixed[3], "each mixed goal uses both")
-	for layout in [C.LAYOUT_SANDALS, C.LAYOUT_STONES, C.LAYOUT_MIXED]:
-		var sim := _sim(C.FIELD_STREET, layout)
-		runner.check(sim.goal_marker_types == C.marker_layout(12345, layout), "seeded markers stored")
+	for orientation in [C.SANDALS_LEFT, C.STONES_LEFT]:
+		var markers := C.marker_layout(55, orientation)
+		runner.check(markers[0] == markers[1] and markers[2] == markers[3] and markers[0] != markers[2], "opposite goals use matched, different pairs")
+		runner.check(markers.count(C.MARKER_SANDAL) == 2 and markers.count(C.MARKER_STONE) == 2, "one goal of each type")
+		var sim := _sim(C.FIELD_STREET, orientation)
+		runner.check(sim.goal_marker_types == C.marker_layout(12345, orientation), "seeded markers stored")
 		runner.check(C.goal_half_width(sim.field_type) == C.IMPROVISED_GOAL_HW and C.goal_height(sim.field_type) == C.IMPROVISED_GOAL_H, "identical scoring dimensions")
-		runner.check(sim.ball.surface_type == _sim(C.FIELD_STREET, C.LAYOUT_SANDALS).ball.surface_type, "marker type cannot change friction")
+		runner.check(sim.ball.surface_type == _sim(C.FIELD_STREET, C.SANDALS_LEFT).ball.surface_type, "marker type cannot change friction")
+
+
+func test_street_dimensions_and_power_limits() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	var court := _sim(C.FIELD_COURT)
+	runner.check(sim.half_width() == 4.0 and sim.half_length() == 14.0, "narrow street dimensions")
+	runner.check(court.half_width() == C.HZ and court.half_length() == C.HX, "court unchanged")
+	runner.check(C.IMPROVISED_GOAL_HW == 0.75 and C.IMPROVISED_GOAL_H == 0.8, "small goal")
+	var p := sim.players[1] as SimPlayer
+	var normal := p.max_speed()
+	sim.phase = C.PH_PLAY
+	runner.check(sim.try_power(p), "street speed ability activates")
+	runner.check(is_equal_approx(p.max_speed(), normal * C.STREET_POWER_SPEED_MUL) and p.power_t == C.STREET_POWER_SPEED_TIME, "weaker speed ability")
+	runner.check(p.strength_multiplier() == C.STREET_POWER_DAMAGE_MUL, "weaker strength ability")
+	runner.check((court.players[1] as SimPlayer).strength_multiplier() == C.POWER_DAMAGE_MUL, "normal strength unchanged")
+	p.pos = Vector2(20, 12)
+	sim._clamp_player(p)
+	runner.check(p.pos.x <= sim.half_length() - C.PLAYER_R and p.pos.y <= sim.half_width() - C.PLAYER_R, "player constrained to street")
+
 
 func test_street_shot_and_keeper_save_disabled() -> void:
-	var sim := _sim(C.FIELD_STREET, C.LAYOUT_MIXED)
+	var sim := _sim(C.FIELD_STREET, C.SANDALS_LEFT)
 	sim.phase = C.PH_PLAY
 	var p := sim.players[1] as SimPlayer
 	p.pos = sim.goal_pos(p.team) - Vector2(sim.attack_dir(p.team) * 6.0, 0)
@@ -55,7 +71,7 @@ func test_street_shot_and_keeper_save_disabled() -> void:
 	runner.check(sim.ball.owner == -1 and sim.ball.vel == before, "no hand save")
 
 func test_street_match_finishes_without_goalkeepers() -> void:
-	var sim := _sim(C.FIELD_STREET, C.LAYOUT_MIXED)
+	var sim := _sim(C.FIELD_STREET, C.SANDALS_LEFT)
 	for i in 2400:
 		sim.tick()
 		if sim.phase == C.PH_FULLTIME:

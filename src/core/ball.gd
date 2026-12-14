@@ -103,11 +103,13 @@ func _open_boundary(before: Vector3, ev: Array) -> void:
 	var tx := INF
 	var tz := INF
 	var delta := pos - before
-	var end_x := signf(pos.x) * (C.HX + C.BALL_R)
-	var end_z := signf(pos.z) * (C.HZ + C.BALL_R)
-	if absf(pos.x) >= C.HX + C.BALL_R and absf(delta.x) > 0.00001:
+	var hx := C.field_half_length(field_type)
+	var hz := C.field_half_width(field_type)
+	var end_x := signf(pos.x) * (hx + C.BALL_R)
+	var end_z := signf(pos.z) * (hz + C.BALL_R)
+	if absf(pos.x) >= hx + C.BALL_R and absf(delta.x) > 0.00001:
 		tx = clampf((end_x - before.x) / delta.x, 0.0, 1.0)
-	if absf(pos.z) >= C.HZ + C.BALL_R and absf(delta.z) > 0.00001:
+	if absf(pos.z) >= hz + C.BALL_R and absf(delta.z) > 0.00001:
 		tz = clampf((end_z - before.z) / delta.z, 0.0, 1.0)
 	if tx == INF and tz == INF:
 		return
@@ -244,7 +246,7 @@ func predict(n: int, dt: float) -> PackedVector3Array:
 				v.x = h.x
 				v.z = h.y
 		# clamp into the arena so targets stay reachable
-		p.x = clampf(p.x, -C.HX + 0.3, C.HX - 0.3)
-		p.z = clampf(p.z, -C.HZ + 0.3, C.HZ - 0.3)
+		p.x = clampf(p.x, -C.field_half_length(field_type) + 0.3, C.field_half_length(field_type) - 0.3)
+		p.z = clampf(p.z, -C.field_half_width(field_type) + 0.3, C.field_half_width(field_type) - 0.3)
 		out.append(p)
 	return out

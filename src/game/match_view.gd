@@ -66,13 +66,14 @@ func _ready() -> void:
 		"auto_switch": Game.settings.get("auto_switch", true),
 		"fouls": Game.settings.get("fouls", true),
 		"street_combat": cfg.get("street_combat", true),
+		"field_type": cfg.get("field_type", C.FIELD_COURT),
 		"humans": humans,
 		"kickoff": cfg.get("kickoff", 0),
 	})
 	t0 = _mark("load_sim", t0)
 	arena = ArenaView.new()
 	add_child(arena)
-	arena.build(cfg["teams"][0], cfg["teams"][1], sim.street_combat)
+	arena.build(cfg["teams"][0], cfg["teams"][1], true, sim.field_type)
 	t0 = _mark("load_arena", t0)
 	ball_view = BallView.new()
 	add_child(ball_view)

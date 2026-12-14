@@ -16,13 +16,16 @@ const LINE_PX_PER_M := 20.0
 
 var _low := false     # phone graphics profile
 var street := false
+var field_type := C.FIELD_COURT
+var goal_markers: Array[Node3D] = []
 var fence_mat: ShaderMaterial
 var city_mat: ShaderMaterial
 const STREET_FENCE_HEIGHT := 2.6
 
 
-func build(home: TeamData, away: TeamData, street_court: bool = false) -> void:
-	street = street_court
+func build(home: TeamData, away: TeamData, street_court: bool = false, field: int = C.FIELD_COURT) -> void:
+	field_type = clampi(field, C.FIELD_COURT, C.FIELD_STONES)
+	street = street_court or field_type != C.FIELD_COURT
 	var game := get_node_or_null("/root/Game") if is_inside_tree() else null
 	_low = game != null and game.low_graphics()
 	if street:
@@ -30,10 +33,17 @@ func build(home: TeamData, away: TeamData, street_court: bool = false) -> void:
 		near_stand.name = "NearFence"
 		add_child(near_stand)
 	_pitch()
-	_boards()
-	_goal(1.0)
-	_goal(-1.0)
-	if street:
+	if field_type == C.FIELD_COURT:
+		_boards()
+		_goal(1.0)
+		_goal(-1.0)
+	else:
+		_improvised_goals()
+	if field_type == C.FIELD_SANDALS:
+		_open_street_surroundings()
+	elif field_type == C.FIELD_STONES:
+		_dirt_surroundings()
+	elif street:
 		_street_surroundings()
 	else:
 		if not (game and game.dbg("no_crowd")):
@@ -70,6 +80,14 @@ func _line_texture() -> ImageTexture:
 	img.fill(Color(0, 0, 0, 0))
 	var line := Color(1, 1, 1, 1)
 	var lw := 2
+	if field_type != C.FIELD_COURT:
+		# Faint chalk / scuffed boundary makes the out-of-play rule readable.
+		_rect_outline(img, Rect2i(0, 0, w, h), 3, Color(1, 1, 1, 0.55))
+		var gw := int(C.goal_half_width(field_type) * LINE_PX_PER_M)
+		for sx in [0, w - 3]:
+			img.fill_rect(Rect2i(sx, h / 2 - gw, 3, gw * 2), line)
+		img.generate_mipmaps()
+		return ImageTexture.create_from_image(img)
 	img.fill_rect(Rect2i(w / 2 - 1, 0, lw, h), line)
 	_circle(img, Vector2(w / 2.0, h / 2.0), 3.0 * LINE_PX_PER_M, lw, line)
 	_disc(img, Vector2(w / 2.0, h / 2.0), 3, line)
@@ -97,6 +115,7 @@ uniform vec3 grass_a : source_color = vec3(0.17, 0.33, 0.15);
 uniform vec3 grass_b : source_color = vec3(0.15, 0.29, 0.13);
 uniform vec2 size = vec2(40.0, 24.0);
 uniform bool street = false;
+uniform int field_type = 0;
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -128,6 +147,16 @@ void fragment() {
 		g += (hash(floor(w * 45.0)) - 0.5) * 0.045;
 		l *= 0.88 + vnoise(w * 8.0) * 0.12;
 	}
+	if (field_type == 1) {
+		g = vec3(0.19, 0.205, 0.22) + (vnoise(w * 0.5) - 0.5) * 0.06;
+		g += (hash(floor(w * 55.0)) - 0.5) * 0.08;
+		float crack = abs(vnoise(w * 0.23 + vec2(vnoise(w * 2.0), 0.0)) - 0.5);
+		g *= mix(0.62, 1.0, smoothstep(0.003, 0.012, crack));
+	} else if (field_type == 2) {
+		float soil = vnoise(w * 0.32) * 0.65 + vnoise(w * 2.0) * 0.35;
+		g = mix(vec3(0.37, 0.22, 0.12), vec3(0.64, 0.43, 0.24), soil);
+		g += (hash(floor(w * 45.0)) - 0.5) * 0.075;
+	}
 	ALBEDO = mix(g, vec3(0.86, 0.88, 0.84), l * 0.92);
 	ROUGHNESS = mix(0.95, 0.8, l);
 	SPECULAR = 0.2;
@@ -137,6 +166,7 @@ void fragment() {
 	m.shader = sh
 	m.set_shader_parameter("lines", _line_texture())
 	m.set_shader_parameter("street", street)
+	m.set_shader_parameter("field_type", field_type)
 	m.set_shader_parameter("size", Vector2(C.HX * 2.0, C.HZ * 2.0))
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(C.HX * 2.0 + C.GOAL_DEPTH * 2.0 + 0.4, C.HZ * 2.0 + 0.4)
@@ -150,7 +180,10 @@ void fragment() {
 	var fm := MeshInstance3D.new()
 	fm.mesh = floor_m
 	fm.position.y = -0.02
-	fm.material_override = Looks.mat(Color("333b41") if street else Color("202326"), 1.0)
+	var outer_color := Color("333b41") if street else Color("202326")
+	if field_type == C.FIELD_STONES:
+		outer_color = Color("80613b")
+	fm.material_override = Looks.mat(outer_color, 1.0)
 	add_child(fm)
 
 
@@ -417,6 +450,131 @@ func _street_surroundings() -> void:
 	title.outline_size = 12
 	title.outline_modulate = Color("17232b")
 	add_child(title)
+
+
+# ------------------------------------------------------------------ open fields and improvised goals
+
+func _improvised_goals() -> void:
+	for side: float in [-1.0, 1.0]:
+		for zside: float in [-1.0, 1.0]:
+			var marker := Node3D.new()
+			marker.name = "SandalGoalMarker" if field_type == C.FIELD_SANDALS else "StoneGoalMarker"
+			marker.position = Vector3(side * C.HX, 0.0, zside * C.goal_half_width(field_type))
+			add_child(marker)
+			goal_markers.append(marker)
+			if field_type == C.FIELD_SANDALS:
+				_sandal(marker, side, zside)
+			else:
+				_stone(marker, side, zside)
+
+
+func _marker_mesh(parent: Node3D, mesh: Mesh, at: Vector3, mat: Material, angles := Vector3.ZERO) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.position = at
+	node.rotation = angles
+	node.material_override = mat
+	parent.add_child(node)
+	return node
+
+
+func _sandal(marker: Node3D, side: float, zside: float) -> void:
+	# Flattened oval rubber sole and raised Y-shaped straps.
+	var sole := SphereMesh.new()
+	sole.radius = 0.5
+	sole.height = 1.0
+	sole.radial_segments = 14
+	sole.rings = 6
+	var base := _marker_mesh(marker, sole, Vector3(0, 0.045, 0), Looks.mat(Color("263a62"), 0.92))
+	base.scale = Vector3(0.30, 0.09, 0.62)
+	var rubber := Looks.mat(Color("e3a442"), 0.78)
+	for end: float in [-1.0, 1.0]:
+		var a := Vector3(end * 0.115, 0.075, -0.08)
+		var b := Vector3(0.0, 0.14, 0.19)
+		var tube := CylinderMesh.new()
+		tube.top_radius = 0.028
+		tube.bottom_radius = 0.028
+		tube.height = a.distance_to(b)
+		tube.radial_segments = 8
+		var strap := _marker_mesh(marker, tube, (a + b) * 0.5, rubber)
+		var axis := (b - a).normalized()
+		strap.basis = Basis(Quaternion(Vector3.UP, axis))
+	marker.rotation.y = side * zside * 0.28
+
+
+func _stone(marker: Node3D, side: float, zside: float) -> void:
+	# Low-poly asymmetric rock, easily read against the brown dirt.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var v := [Vector3(-0.32, 0, -0.23), Vector3(0.25, 0, -0.30), Vector3(0.33, 0, 0.18), Vector3(-0.22, 0, 0.30),
+		Vector3(-0.17, 0.32, -0.14), Vector3(0.15, 0.40, -0.09), Vector3(0.17, 0.25, 0.17), Vector3(-0.13, 0.23, 0.20)]
+	for tri in [[0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7], [4, 5, 6], [4, 6, 7]]:
+		for idx in tri:
+			st.add_vertex(v[idx])
+	st.generate_normals()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("999c94")
+	mat.roughness = 1.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_marker_mesh(marker, st.commit(), Vector3.ZERO, mat)
+	marker.rotation.y = side * zside * 0.75
+
+
+func _open_street_surroundings() -> void:
+	var sidewalk := Looks.mat(Color("83878a"), 0.98)
+	var curb := Looks.mat(Color("b5b0a2"), 0.95)
+	var house := Looks.mat(Color("ac9382"), 0.95)
+	var roof := Looks.mat(Color("573f36"), 0.9)
+	var glass := Looks.mat(Color("405466"), 0.7)
+	var dark := Looks.mat(Color("303940"), 0.8)
+	var yellow := Looks.mat(Color("c9b67b"), 0.9)
+	for side: float in [-1.0, 1.0]:
+		var z := side * (C.HZ + 2.4)
+		_box_at(Vector3(72.0, 0.10, 4.0), Vector3(0, 0.025, z), 0, sidewalk)
+		_box_at(Vector3(72.0, 0.17, 0.18), Vector3(0, 0.08, side * (C.HZ + 0.45)), 0, curb)
+	# Buildings only on the far side so the broadcast camera remains clear.
+	for i in 8:
+		var x := -34.0 + i * 9.7
+		var h := 3.2 + float(i % 3) * 0.55
+		var z := -C.HZ - 7.5
+		var facade := house if i % 2 == 0 else Looks.mat(Color("788e82"), 0.95)
+		_box_at(Vector3(8.4, h, 5.8), Vector3(x, h * 0.5, z), 0, facade)
+		_box_at(Vector3(8.8, 0.25, 6.2), Vector3(x, h + 0.12, z), 0, roof)
+		_box_at(Vector3(1.25, 2.10, 0.08), Vector3(x - 2.0, 1.05, z + 2.94), 0, dark)
+		for off: float in [0.5, 2.65]:
+			_box_at(Vector3(1.55, 1.20, 0.08), Vector3(x + off, h * 0.63, z + 2.94), 0, glass)
+	for i in 4:
+		var x := -27.0 + i * 18.0
+		var z := -C.HZ - 3.7
+		_box_at(Vector3(0.18, 6.1, 0.18), Vector3(x, 3.05, z), 0, dark)
+		_box_at(Vector3(0.7, 0.15, 0.3), Vector3(x, 6.1, z + 0.28), 0, yellow)
+
+
+func _dirt_surroundings() -> void:
+	var grass := Looks.mat(Color("637748"), 0.97)
+	var wood := Looks.mat(Color("675342"), 0.95)
+	var leaf := Looks.mat(Color("526b39"), 0.98)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 194
+	for side: float in [-1.0, 1.0]:
+		_box_at(Vector3(74.0, 0.035, 9.0), Vector3(0, 0.0, side * (C.HZ + 5.1)), 0, grass)
+	for i in 12:
+		var x := -42.0 + i * 7.6
+		var z := -C.HZ - rng.randf_range(5.5, 10.0)
+		var h := rng.randf_range(2.2, 3.6)
+		_box_at(Vector3(0.26, h, 0.26), Vector3(x, h * 0.5, z), 0, wood)
+		var crown := SphereMesh.new()
+		crown.radius = 1.65
+		crown.height = 3.3
+		crown.radial_segments = 7
+		crown.rings = 4
+		var tree := _marker_mesh(self, crown, Vector3(x, h + 0.9, z), leaf)
+		tree.scale = Vector3(1.0, 0.85, 1.0)
+	# Low fence in the distance, outside the playable boundary.
+	for i in 19:
+		var x := -36.0 + i * 4.0
+		_box_at(Vector3(0.14, 1.0, 0.14), Vector3(x, 0.5, -C.HZ - 4.8), 0, wood)
+	_box_at(Vector3(72.0, 0.10, 0.10), Vector3(0, 0.85, -C.HZ - 4.8), 0, wood)
 
 
 # ------------------------------------------------------------------ goals

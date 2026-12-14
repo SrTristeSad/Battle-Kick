@@ -11,6 +11,7 @@ var length_i := 1
 var diff_i := 1
 var cam_i := 0
 var roleplay := false
+var field_i := C.FIELD_COURT
 var home_info: Label
 var away_info: Label
 
@@ -28,6 +29,7 @@ func _ready() -> void:
 	length_i = maxi(0, LENGTHS.find(float(Game.settings.get("length", 180))))
 	diff_i = int(Game.settings.get("difficulty", 1))
 	cam_i = int(Game.settings.get("camera", 0))
+	field_i = clampi(int(Game.settings.get("field_type", C.FIELD_COURT)), C.FIELD_COURT, C.FIELD_STONES)
 	var names: Array = []
 	for t in teams:
 		names.append((t as TeamData).name)
@@ -59,6 +61,7 @@ func _ready() -> void:
 		var sides := ["CPU", "Home"] if practice else ["CPU", "Home", "Away"]
 		content.add_child(Screen.cycler(InputRouter.device_label(dev), sides, assign[dev], func(i): assign[dev] = i))
 	content.add_child(Screen.section("Match"))
+	content.add_child(Screen.cycler("Field", C.FIELD_NAMES, field_i, func(i): field_i = i))
 	if not practice:
 		content.add_child(Screen.cycler("Length", LENGTH_NAMES, length_i, func(i): length_i = i))
 		content.add_child(Screen.cycler("Difficulty", DIFFS, diff_i, func(i): diff_i = i))
@@ -93,6 +96,7 @@ func _start() -> void:
 	Game.settings["length"] = LENGTHS[length_i]
 	Game.settings["difficulty"] = diff_i
 	Game.settings["camera"] = cam_i
+	Game.settings["field_type"] = field_i
 	Game.save_settings()
 	var d := [diff_i, diff_i]
 	for h in humans:
@@ -101,6 +105,7 @@ func _start() -> void:
 		"teams": [home, away], "humans": humans, "length": 0.0 if practice else LENGTHS[length_i],
 		"difficulty": d, "practice": practice, "roleplay": roleplay, "camera": cam_i, "seed": randi(),
 		"replays": Game.settings.get("replays", true), "title": "Practice" if practice else "Exhibition",
+		"field_type": field_i, "street_combat": true,
 	}
 	var again := func(_r): Game.show_menu(MatchSetup.new() if not practice else _practice_screen())
 	Game.play_match(cfg, again)

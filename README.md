@@ -18,3 +18,11 @@ As regras de combate são propostas de desenvolvimento; ainda não estão implem
 ## Quadra urbana
 
 O modo de rua utiliza concreto pintado, paredes de rebote, alambrados, bancos, iluminação e cenário urbano procedurais. A arena clássica permanece disponível pela configuração `street_combat: false`. A superfície e as decorações não alteram o motor de física. Arte e iluminação ainda precisam de revisão visual em partida.
+
+## Campos selecionáveis
+
+- **Sports court:** quadra esportiva com traves, redes e rebotes.
+- **Street - sandals:** rua asfaltada com duas sandálias por gol.
+- **Dirt field - stones:** terreno de terra batida com duas pedras por gol.
+
+Os dois campos improvisados não têm redes nem paredes invisíveis: a bola fora retorna à equipe adversária após uma reposição rápida. A abertura inicial é de 3,6 m, com altura virtual de 1,25 m. As dimensões do campo e equipes de seis permanecem iguais enquanto se avalia o equilíbrio. Todos os campos de exibição e treino mantêm combate e poderes.

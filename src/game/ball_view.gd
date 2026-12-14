@@ -4,6 +4,7 @@ extends Node3D
 
 var mesh: MeshInstance3D
 var blob: MeshInstance3D
+var locator: MeshInstance3D
 var _axis := Vector3.RIGHT
 var ball_material: StandardMaterial3D
 const TRAIL_COUNT := 8
@@ -23,6 +24,8 @@ func build() -> void:
 	sm.radial_segments = 20
 	sm.rings = 10
 	mesh.mesh = sm
+	# Visual size only; simulation retains C.BALL_R.
+	mesh.scale = Vector3.ONE * 1.18
 	var img := Image.create(64, 32, false, Image.FORMAT_RGBA8)
 	img.fill(Color("f8fafc"))
 	var spots := [Vector2(8, 8), Vector2(24, 16), Vector2(40, 8), Vector2(56, 16), Vector2(16, 26), Vector2(48, 26), Vector2(32, 4)]
@@ -56,6 +59,17 @@ func build() -> void:
 	blob.material_override = bm
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(blob)
+	locator = MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.24
+	ring.outer_radius = 0.34
+	ring.rings = 20
+	ring.ring_segments = 5
+	locator.mesh = ring
+	locator.scale = Vector3(1, 0.08, 1)
+	locator.material_override = Looks.unshaded(Color("fff1b2"))
+	locator.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(locator)
 	_build_fire_trail()
 
 
@@ -142,5 +156,6 @@ func show_at(p: Vector3, vel: Vector3, dt: float) -> void:
 		_axis = Vector3.UP.cross(h / sp)
 		mesh.rotate(_axis.normalized(), -sp * dt / C.BALL_R)
 	blob.position = Vector3(p.x, 0.012, p.z)
+	locator.position = Vector3(p.x, 0.025, p.z)
 	var s := clampf(1.0 - (p.y - C.BALL_R) / 6.0, 0.35, 1.0)
 	blob.scale = Vector3(s, 1, s)

@@ -162,14 +162,14 @@ func _run_startup_smoke(field: int) -> void:
 		_smoke_fail("main menu did not initialize")
 		return
 	print("BK_SMOKE_MENU_OK")
-	var setup_screen := MatchSetup.new()
-	Game.show_menu(setup_screen)
+	(Game._current as MainMenu).open_mode(field)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if not setup_screen.is_inside_tree() or setup_screen.teams.size() < 2:
+	var setup_screen := Game._current as MatchSetup
+	if setup_screen == null or not setup_screen.is_inside_tree() or setup_screen.teams.size() < 2 or setup_screen.field_i != field:
 		_smoke_fail("exhibition menu did not initialize")
 		return
-	setup_screen.field_i = field
+	setup_screen.cam_i = CameraRig.CAM_BROADCAST
 	# Use the same keyboard input path as the desktop player.
 	setup_screen.assign.clear()
 	setup_screen.assign["kb1"] = 1
@@ -199,7 +199,10 @@ func _run_startup_smoke(field: int) -> void:
 			if view.model == null or view.skel == null or view.anim == null:
 				_smoke_fail("active player model or animation missing")
 				return
-	if field == C.FIELD_STREET and (mv.hud.radar == null or mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null):
+	if mv.hud.radar == null or mv.ball_view.locator == null or mv.cam.projection != Camera3D.PROJECTION_ORTHOGONAL:
+		_smoke_fail("new match presentation incomplete")
+		return
+	if field == C.FIELD_STREET and (mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null):
 		_smoke_fail("street presentation incomplete")
 		return
 	if DisplayServer.get_name() != "headless":

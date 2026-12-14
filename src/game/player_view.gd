@@ -8,6 +8,7 @@ var skel: Skeleton3D
 var anim: AnimationPlayer
 var overlay: PoseOverlay
 var ring: MeshInstance3D
+var team_ring: MeshInstance3D
 var tag: Label3D
 var marker: MeshInstance3D
 var team_marker := false        # small kit-coloured marker over every player
@@ -93,8 +94,8 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 		add_child(_blob_shadow())
 	ring = MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = 0.42
-	tm.outer_radius = 0.5
+	tm.inner_radius = 0.66
+	tm.outer_radius = 0.78
 	tm.rings = 32
 	tm.ring_segments = 6
 	ring.mesh = tm
@@ -103,6 +104,18 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 	ring.visible = false
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
+	team_ring = MeshInstance3D.new()
+	var team_mesh := TorusMesh.new()
+	team_mesh.inner_radius = 0.47
+	team_mesh.outer_radius = 0.61
+	team_mesh.rings = 24
+	team_mesh.ring_segments = 5
+	team_ring.mesh = team_mesh
+	team_ring.scale = Vector3(1, 0.12, 1)
+	team_ring.position.y = 0.026
+	team_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	team_ring.hide()
+	add_child(team_ring)
 	marker = MeshInstance3D.new()
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.24
@@ -164,19 +177,23 @@ func _play(name: String, blend: float = 0.18) -> void:
 
 
 func set_controller(human_slot: int) -> void:
-	## human_slot: -1 = AI, 0..3 = P1..P4
+	## Ground rings keep team identity readable from high cameras.
+	var tint := team_color
+	if tint.get_luminance() < 0.25:
+		tint = tint.lerp(Color.WHITE, 0.40)
+	if last_state in [C.ST_DOWN, C.ST_STAGGER, C.ST_RECOVER]:
+		tint = tint.lerp(Color("777777"), 0.7)
+	team_ring.visible = team_marker or human_slot >= 0
+	team_ring.material_override = Looks.unshaded(tint)
 	if human_slot < 0:
 		ring.visible = false
 		tag.visible = false
-		marker.visible = team_marker
-		if team_marker:
-			marker.material_override = _marker_mat(team_color)
-			marker.scale = Vector3(0.5, 0.5, 0.5)
+		marker.visible = false
 		return
-	marker.scale = Vector3.ONE
+	marker.scale = Vector3.ONE * 0.75
 	var c: Color = Looks.HUMAN_COLORS[human_slot % 4]
 	ring.visible = true
-	ring.material_override = Looks.unshaded(c)
+	ring.material_override = Looks.unshaded(Color.WHITE)
 	marker.visible = true
 	marker.material_override = _marker_mat(c)
 	tag.visible = true

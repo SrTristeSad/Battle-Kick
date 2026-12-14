@@ -117,8 +117,7 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	if sim.street_combat:
 		_build_combat_bars(sim.players.size())
 		_build_ability_panel()
-	if sim.field_type == C.FIELD_STREET:
-		_build_street_radar(sim, shirt, touch_layout)
+	_build_street_radar(sim, shirt, touch_layout)
 	_build_pause()
 
 

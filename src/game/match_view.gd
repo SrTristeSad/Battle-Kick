@@ -100,6 +100,7 @@ func _ready() -> void:
 		v.build(k[0], k[1], p.data, k[2] if p.is_gk() else Color(0, 0, 0, 0), style)
 		if sim.street_combat:
 			v.build_power_fx(p.power_kind, sim.field_type == C.FIELD_STREET)
+		v.team_color = k[0]
 		v.team_marker = Game.settings.get("markers", "all") == "all"
 		if Game.dbg("no_players"):
 			v.model.visible = false

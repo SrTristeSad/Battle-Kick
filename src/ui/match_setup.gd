@@ -12,6 +12,7 @@ var diff_i := 1
 var cam_i := 0
 var roleplay := false
 var field_i := C.FIELD_COURT
+var selected_field := -1
 var home_info: Label
 var away_info: Label
 
@@ -21,15 +22,17 @@ const DIFFS := ["Easy", "Normal", "Hard", "Pro"]
 
 
 func _ready() -> void:
-	base("Practice" if practice else "Exhibition", "Sports court: keeper / Street: open goals" if practice else "", 760.0)
+	var title := "Treino" if practice else ("Futebol de rua" if selected_field == C.FIELD_STREET else "Futebol de quadra")
+	var subtitle := "3 × 3 • Sem goleiros" if selected_field == C.FIELD_STREET else ("6 × 6 • Com goleiros" if selected_field == C.FIELD_COURT else "Escolha o cenário")
+	base(title, subtitle, 760.0)
 	teams = Game.world_teams().duplicate()
 	if Game.career:
 		teams.insert(0, Game.career.user())
 	away_i = mini(1, teams.size() - 1)
 	length_i = maxi(0, LENGTHS.find(float(Game.settings.get("length", 180))))
 	diff_i = int(Game.settings.get("difficulty", 1))
-	cam_i = int(Game.settings.get("camera", 0))
-	field_i = C.normalize_field(int(Game.settings.get("field_type", C.FIELD_COURT)))
+	field_i = C.normalize_field(selected_field if selected_field >= 0 else int(Game.settings.get("field_type", C.FIELD_STREET)))
+	cam_i = clampi(int(Game.settings.get("camera_street" if field_i == C.FIELD_STREET else "camera_court", 0)), 0, CameraRig.NAMES.size() - 1)
 	var names: Array = []
 	for t in teams:
 		names.append((t as TeamData).name)
@@ -38,7 +41,7 @@ func _ready() -> void:
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(left)
-	left.add_child(Screen.cycler("Home", names, home_i, func(i):
+	left.add_child(Screen.cycler("Casa", names, home_i, func(i):
 		home_i = i
 		_refresh()))
 	home_info = UiTheme.label("", 18, UiTheme.MUTED)
@@ -48,26 +51,29 @@ func _ready() -> void:
 		var right := VBoxContainer.new()
 		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(right)
-		right.add_child(Screen.cycler("Away", names, away_i, func(i):
+		right.add_child(Screen.cycler("Visitante", names, away_i, func(i):
 			away_i = i
 			_refresh()))
 		away_info = UiTheme.label("", 18, UiTheme.MUTED)
 		away_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		right.add_child(away_info)
-	content.add_child(Screen.section("Controllers"))
+	content.add_child(Screen.section("Controles"))
 	var devs := InputRouter.connected_devices()
 	for dev in devs:
 		assign[dev] = 1 if dev == InputRouter.default_device() else 0
 		var sides := ["CPU", "Home"] if practice else ["CPU", "Home", "Away"]
 		content.add_child(Screen.cycler(InputRouter.device_label(dev), sides, assign[dev], func(i): assign[dev] = i))
-	content.add_child(Screen.section("Match"))
-	content.add_child(Screen.cycler("Field", C.FIELD_NAMES, field_i, func(i): field_i = i))
+	content.add_child(Screen.section("Partida"))
+	if selected_field < 0:
+		content.add_child(Screen.cycler("Campo", ["Quadra 6 x 6", "Rua 3 x 3"], field_i, func(i):
+			field_i = i
+			_refresh()))
 	if not practice:
-		content.add_child(Screen.cycler("Length", LENGTH_NAMES, length_i, func(i): length_i = i))
-		content.add_child(Screen.cycler("Difficulty", DIFFS, diff_i, func(i): diff_i = i))
+		content.add_child(Screen.cycler("Duração", LENGTH_NAMES, length_i, func(i): length_i = i))
+		content.add_child(Screen.cycler("Dificuldade", DIFFS, diff_i, func(i): diff_i = i))
 	content.add_child(Screen.cycler("Camera", CameraRig.NAMES, cam_i, func(i): cam_i = i))
-	content.add_child(Screen.cycler("Mode", ["Team (switch players)", "Role-play (one player)"], 0, func(i): roleplay = i == 1))
-	footer.add_child(UiTheme.primary(UiTheme.button("Kick off", _start, 260)))
+	content.add_child(Screen.cycler("Modo", ["Equipe (trocar jogador)", "Individual (um jogador)"], 0, func(i): roleplay = i == 1))
+	footer.add_child(UiTheme.primary(UiTheme.button("Jogar", _start, 260)))
 	footer.add_child(UiTheme.button("Back", back, 200))
 	_refresh()
 	focus_first()
@@ -75,10 +81,10 @@ func _ready() -> void:
 
 func _refresh() -> void:
 	var h: TeamData = teams[home_i]
-	home_info.text = "%s  %s  %s" % [UiTheme.stars_text(h.stars()), h.formation, "rating %.1f" % h.rating()]
+	home_info.text = "%s  %s  %s" % [UiTheme.stars_text(h.stars()), "3 x 3" if field_i == C.FIELD_STREET else h.formation, "rating %.1f" % h.rating()]
 	if away_info:
 		var a: TeamData = teams[away_i]
-		away_info.text = "%s  %s  %s" % [UiTheme.stars_text(a.stars()), a.formation, "rating %.1f" % a.rating()]
+		away_info.text = "%s  %s  %s" % [UiTheme.stars_text(a.stars()), "3 x 3" if field_i == C.FIELD_STREET else a.formation, "rating %.1f" % a.rating()]
 
 
 func _start() -> void:
@@ -95,7 +101,9 @@ func _start() -> void:
 		away.name += " B"
 	Game.settings["length"] = LENGTHS[length_i]
 	Game.settings["difficulty"] = diff_i
-	Game.settings["camera"] = cam_i
+	Game.settings["camera_street" if field_i == C.FIELD_STREET else "camera_court"] = cam_i
+	if field_i == C.FIELD_COURT:
+		Game.settings["camera"] = cam_i
 	Game.settings["field_type"] = field_i
 	Game.save_settings()
 	var d := [diff_i, diff_i]
@@ -107,11 +115,12 @@ func _start() -> void:
 		"replays": Game.settings.get("replays", true), "title": "Practice" if practice else "Exhibition",
 		"field_type": field_i, "street_combat": true,
 	}
-	var again := func(_r): Game.show_menu(MatchSetup.new() if not practice else _practice_screen())
+	var again := func(_r): Game.show_menu(_repeat_screen())
 	Game.play_match(cfg, again)
 
 
-func _practice_screen() -> MatchSetup:
+func _repeat_screen() -> MatchSetup:
 	var s := MatchSetup.new()
-	s.practice = true
+	s.practice = practice
+	s.selected_field = selected_field
 	return s

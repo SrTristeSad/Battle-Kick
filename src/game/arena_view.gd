@@ -91,7 +91,7 @@ func _line_texture() -> ImageTexture:
 	var img := Image.create(w, h, false, Image.FORMAT_LA8)
 	img.fill(Color(0, 0, 0, 0))
 	var line := Color(1, 1, 1, 1)
-	var lw := 2
+	var lw := 3
 	if field_type != C.FIELD_COURT:
 		# The curbs define sidelines; only small chalk goal marks remain.
 		var gw := int(C.goal_half_width(field_type) * LINE_PX_PER_M)
@@ -149,20 +149,20 @@ void fragment() {
 		// Worn painted concrete; the perimeter stays desaturated teal.
 		vec2 edge = size * 0.5 - abs(w);
 		float border = 1.0 - smoothstep(0.35, 0.48, min(edge.x, edge.y));
-		g = mix(vec3(0.255, 0.275, 0.29), vec3(0.075, 0.26, 0.25), border);
+		g = mix(vec3(0.12, 0.32, 0.30), vec3(0.20, 0.235, 0.26), border);
 		float patches = vnoise(w * 0.37) * 0.12 + vnoise(w * 2.1) * 0.045;
-		g += patches - 0.065;
+		g += patches * 0.50 - 0.0325;
 		vec2 joints = abs(fract(w / 4.0 + 0.5) - 0.5);
 		float seam = 1.0 - smoothstep(0.003, 0.008, min(joints.x, joints.y));
-		g *= 1.0 - seam * 0.20;
+		g *= 1.0 - seam * 0.08;
 		g += (hash(floor(w * 45.0)) - 0.5) * 0.045;
 		l *= 0.88 + vnoise(w * 8.0) * 0.12;
 	}
 	if (field_type == 1) {
-		g = vec3(0.19, 0.205, 0.22) + (vnoise(w * 0.5) - 0.5) * 0.06;
+		g = vec3(0.255, 0.275, 0.29) + (vnoise(w * 0.5) - 0.5) * 0.06;
 		g += (hash(floor(w * 55.0)) - 0.5) * 0.08;
 		float crack = abs(vnoise(w * 0.23 + vec2(vnoise(w * 2.0), 0.0)) - 0.5);
-		g *= mix(0.62, 1.0, smoothstep(0.003, 0.012, crack));
+		g *= mix(0.82, 1.0, smoothstep(0.003, 0.012, crack));
 	} else if (field_type == 2) {
 		float soil = vnoise(w * 0.32) * 0.65 + vnoise(w * 2.0) * 0.35;
 		g = mix(vec3(0.37, 0.22, 0.12), vec3(0.64, 0.43, 0.24), soil);
@@ -474,13 +474,17 @@ func _improvised_goals() -> void:
 			marker.name = "SandalGoalMarker" if marker_kind == C.MARKER_SANDAL else "StoneGoalMarker"
 			marker.set_meta("marker_kind", marker_kind)
 			marker.position = Vector3(side * hx, 0.0, zside * C.goal_half_width(field_type))
-			marker.scale = Vector3.ONE * (0.65 if marker_kind == C.MARKER_SANDAL else 0.55)
+			marker.scale = Vector3.ONE * (1.1 if marker_kind == C.MARKER_SANDAL else 0.85)
 			add_child(marker)
 			goal_markers.append(marker)
 			if marker_kind == C.MARKER_SANDAL:
 				_sandal(marker, side, zside)
 			else:
 				_stone(marker, side, zside)
+		# Visual chalk only; the scoring mouth retains its exact width.
+		var line := _box_at(Vector3(0.10, 0.012, C.goal_half_width(field_type) * 2.0), Vector3(side * hx, 0.012, 0), 0.0, Looks.unshaded(Color("eee6cf")))
+		line.name = "GoalMouthMark"
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _marker_mesh(parent: Node3D, mesh: Mesh, at: Vector3, mat: Material, angles := Vector3.ZERO) -> MeshInstance3D:
@@ -500,9 +504,9 @@ func _sandal(marker: Node3D, side: float, zside: float) -> void:
 	sole.height = 1.0
 	sole.radial_segments = 14
 	sole.rings = 6
-	var base := _marker_mesh(marker, sole, Vector3(0, 0.045, 0), Looks.mat(Color("263a62"), 0.92))
+	var base := _marker_mesh(marker, sole, Vector3(0, 0.045, 0), Looks.mat(Color("e5b34c"), 0.92))
 	base.scale = Vector3(0.30, 0.09, 0.62)
-	var rubber := Looks.mat(Color("e3a442"), 0.78)
+	var rubber := Looks.mat(Color("263a62"), 0.78)
 	for end: float in [-1.0, 1.0]:
 		var a := Vector3(end * 0.115, 0.075, -0.08)
 		var b := Vector3(0.0, 0.14, 0.19)
@@ -528,7 +532,7 @@ func _stone(marker: Node3D, side: float, zside: float) -> void:
 			st.add_vertex(v[idx])
 	st.generate_normals()
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("999c94")
+	mat.albedo_color = Color("c7cbc9")
 	mat.roughness = 1.0
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_marker_mesh(marker, st.commit(), Vector3.ZERO, mat)

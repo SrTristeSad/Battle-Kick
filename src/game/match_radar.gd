@@ -93,6 +93,12 @@ func _draw() -> void:
 				var kind: int = goal_types[index] if index < goal_types.size() else C.MARKER_STONE
 				var color := Color("d8ab68") if kind == C.MARKER_SANDAL else Color("bac3cc")
 				draw_circle(point, 2.3, color)
+	else:
+		for side: float in [-1.0, 1.0]:
+			var a := map_point(Vector2(side * C.HX, -C.GOAL_HW))
+			var b := map_point(Vector2(side * C.HX, C.GOAL_HW))
+			draw_line(a, b, Color.WHITE, 2.4)
+		draw_arc(center, 9.0, 0.0, TAU, 32, Color(1, 1, 1, 0.3), 1.0, true)
 	for mark in marks:
 		var p := map_point(mark["at"])
 		var team: int = mark["team"]

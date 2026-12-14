@@ -30,6 +30,9 @@ var combat_bg: StyleBoxFlat
 var combat_fill: StyleBoxFlat
 var combat_low: StyleBoxFlat
 var combat_block: StyleBoxFlat
+var ability_panel: VBoxContainer
+var ability_label: Label
+var ability_energy: ProgressBar
 
 
 func build(sim: MatchSim, title: String, shirt: Array) -> void:
@@ -110,6 +113,7 @@ func build(sim: MatchSim, title: String, shirt: Array) -> void:
 	root.add_child(hint)
 	if sim.street_combat:
 		_build_combat_bars(sim.players.size())
+		_build_ability_panel()
 	_build_pause()
 
 
@@ -151,6 +155,52 @@ func update_combat(sim: MatchSim, camera: Camera3D, views: Array, show_bars: boo
 		bar.position = camera.unproject_position(world_pos) + Vector2(-27, -4)
 		var fill := combat_block if p.blocking else (combat_low if p.resistance < 35.0 else combat_fill)
 		bar.add_theme_stylebox_override("fill", fill)
+
+
+func _build_ability_panel() -> void:
+	ability_panel = VBoxContainer.new()
+	ability_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(ability_panel)
+	ability_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	ability_panel.position = Vector2(root.size.x - 270.0, 16.0)
+	ability_panel.offset_left = -270.0
+	ability_panel.offset_right = -18.0
+	ability_panel.offset_top = 16.0
+	ability_panel.offset_bottom = 64.0
+	ability_label = UiTheme.label("", 16, Color("e9d5ff"))
+	ability_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ability_panel.add_child(ability_label)
+	ability_energy = ProgressBar.new()
+	ability_energy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ability_energy.show_percentage = false
+	ability_energy.custom_minimum_size = Vector2(240, 12)
+	ability_energy.max_value = C.POWER_MAX
+	ability_energy.add_theme_stylebox_override("background", _bar_style(Color("24213a")))
+	ability_energy.add_theme_stylebox_override("fill", _bar_style(Color("a78bfa")))
+	ability_panel.add_child(ability_energy)
+	ability_panel.hide()
+
+
+func update_ability(sim: MatchSim, show_panel: bool) -> void:
+	if ability_panel == null:
+		return
+	ability_panel.hide()
+	if not show_panel or sim.humans.is_empty():
+		return
+	var idx: int = sim.humans[0]["player"]
+	if idx < 0:
+		return
+	var p := sim.players[idx] as SimPlayer
+	var status := "READY"
+	if p.power_cd > 0.0:
+		status = "%.1fs" % p.power_cd
+	elif p.power_energy < C.POWER_COST:
+		status = "CHARGING"
+	elif p.power_kind == C.POWER_FIRE and sim.ball.owner != idx:
+		status = "NEED BALL"
+	ability_label.text = "%s · %d/100 · %s" % [C.POWER_NAMES[p.power_kind], roundi(p.power_energy), status]
+	ability_energy.value = p.power_energy
+	ability_panel.show()
 
 
 func _build_pause() -> void:

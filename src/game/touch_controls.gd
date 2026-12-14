@@ -72,6 +72,7 @@ func _small_buttons() -> Array:
 	if street_combat:
 		buttons.append(["attack", "HIT", Vector2(size.x - _safe_right() - r * 5.6, size.y - r * 2.8)])
 		buttons.append(["block", "BLOCK", Vector2(size.x - _safe_right() - r * 5.6, size.y - r * 4.4)])
+		buttons.append(["power", "POWER", Vector2(size.x - _safe_right() - r * 3.35, size.y - r * 5.55)])
 	return buttons
 
 

@@ -5,6 +5,7 @@ extends Node3D
 var mesh: MeshInstance3D
 var blob: MeshInstance3D
 var _axis := Vector3.RIGHT
+var ball_material: StandardMaterial3D
 
 
 func build() -> void:
@@ -27,6 +28,9 @@ func build() -> void:
 	m.albedo_texture = ImageTexture.create_from_image(img)
 	m.roughness = 0.4
 	mesh.material_override = m
+	ball_material = m
+	ball_material.emission = Color("ff650a")
+	ball_material.emission_energy_multiplier = 1.6
 	add_child(mesh)
 	blob = MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -45,6 +49,11 @@ func build() -> void:
 	blob.material_override = bm
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(blob)
+
+
+func set_fire(enabled: bool) -> void:
+	if ball_material != null and ball_material.emission_enabled != enabled:
+		ball_material.emission_enabled = enabled
 
 
 func show_at(p: Vector3, vel: Vector3, dt: float) -> void:

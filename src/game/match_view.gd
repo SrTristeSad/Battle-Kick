@@ -29,6 +29,7 @@ var done := false
 
 var kits: Array = []          # per team [shirt, shorts, keeper shirt]
 var prev_ball := Vector3.ZERO
+var fire_touch := -1
 var prev_pos: Array = []
 
 
@@ -135,7 +136,7 @@ func _ready() -> void:
 	if humans.size() > 0:
 		hud.hint.text = _hint_text(human_device[humans[0]["id"]])
 		if sim.street_combat and human_device[humans[0]["id"]] in ["kb1", "mouse"]:
-			hud.hint.text += " · F hit · G block"
+			hud.hint.text += " · F hit · G block · R power"
 		if touch:
 			# keep the bottom edge free for thumbs: show the hint under the scoreboard
 			hud.hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -250,6 +251,12 @@ func _handle_events() -> void:
 				arena.cheer(0.5)
 			"netsfx":
 				pass
+			"power_activate":
+				var p := sim.players[e["by"]] as SimPlayer
+				_combat_popup(p.pos, C.POWER_NAMES[p.power_kind], Color("a78bfa"))
+			"fire_shot":
+				fire_touch = sim.touch_id
+				cam.shake = maxf(cam.shake, 0.20)
 			"combat_attack":
 				(views[e["by"]] as PlayerView).begin_combat_swing()
 			"combat_hit":
@@ -414,6 +421,8 @@ func _process_body(dt: float) -> void:
 	hud.update_hud(sim, dt)
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done)
+	hud.update_ability(sim, not in_replay and not paused and not done)
+	ball_view.set_fire(not in_replay and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id)
 
 
 var _cam_key_prev := false

@@ -9,6 +9,13 @@ signal quit_requested
 signal continue_requested
 
 var root: Control
+var scoreboard: PanelContainer
+var touch_layout_enabled := false
+var ability_card: PanelContainer
+var traffic_label: Label
+var traffic_bar: ProgressBar
+var traffic_panel: PanelContainer
+var match_title: Label
 var score_lbl: Label
 var clock_lbl: Label
 var name0: Label
@@ -24,7 +31,7 @@ var pause_layer: ColorRect
 var pause_panel: PanelContainer
 var cam_btn: Button
 var ft_panel: PanelContainer
-var quit_text := "Quit match"
+var quit_text := "Sair da partida"
 var combat_bars: Array[ProgressBar] = []
 var combat_bg: StyleBoxFlat
 var combat_fill: StyleBoxFlat
@@ -40,13 +47,16 @@ var radar: MatchRadar
 
 func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = false) -> void:
 	layer = 5
+	touch_layout_enabled = touch_layout
 	root = Control.new()
 	root.theme = UiTheme.get_theme()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
-	# compact broadcast-style scoreboard, top left
+	# Compact, fixed-width scoreboard with no instructional copy.
 	var board := PanelContainer.new()
+	scoreboard = board
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.03, 0.05, 0.08, 0.82)
 	sb.set_corner_radius_all(4)
@@ -55,7 +65,6 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	sb.content_margin_top = 3
 	sb.content_margin_bottom = 3
 	board.add_theme_stylebox_override("panel", sb)
-	board.position = Vector2(18, 14)
 	root.add_child(board)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
@@ -63,42 +72,48 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	var t0: TeamData = sim.teams[0]
 	var t1: TeamData = sim.teams[1]
 	hb.add_child(UiTheme.chip(shirt[0], Vector2(5, 22)))
-	name0 = UiTheme.label(t0.short, 20, Color.WHITE)
+	name0 = UiTheme.label(t0.short, 18, Color.WHITE)
+	name0.custom_minimum_size.x = 56
+	name0.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name0.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hb.add_child(name0)
 	score_lbl = UiTheme.label("0 - 0", 22, Color.WHITE)
 	score_lbl.custom_minimum_size = Vector2(56, 0)
 	score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hb.add_child(score_lbl)
-	name1 = UiTheme.label(t1.short, 20, Color.WHITE)
+	name1 = UiTheme.label(t1.short, 18, Color.WHITE)
+	name1.custom_minimum_size.x = 56
+	name1.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hb.add_child(name1)
 	hb.add_child(UiTheme.chip(shirt[1], Vector2(5, 22)))
 	var sep := ColorRect.new()
 	sep.color = Color(1, 1, 1, 0.15)
 	sep.custom_minimum_size = Vector2(1, 22)
 	hb.add_child(sep)
-	clock_lbl = UiTheme.label("3:00", 20, UiTheme.ACCENT2)
-	clock_lbl.custom_minimum_size = Vector2(52, 0)
+	clock_lbl = UiTheme.label("3:00", 18, UiTheme.ACCENT2)
+	clock_lbl.custom_minimum_size = Vector2(68, 0)
+	clock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hb.add_child(clock_lbl)
-	# banners
-	banner = UiTheme.label("", 52, Color.WHITE)
+	match_title = UiTheme.label(C.FIELD_NAMES[sim.field_type], 14, UiTheme.MUTED)
+	match_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(match_title)
+	# Short event banners sit above the action, not across the field.
+	banner = UiTheme.label("", 32, Color.WHITE)
 	banner.add_theme_constant_override("outline_size", 10)
 	banner.add_theme_color_override("font_outline_color", Color("052e16"))
-	banner.set_anchors_preset(Control.PRESET_CENTER)
 	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner.position = Vector2(-500, -230)
-	banner.size = Vector2(1000, 70)
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	root.add_child(banner)
-	sub_banner = UiTheme.label("", 22, UiTheme.ACCENT2)
+	sub_banner = UiTheme.label("", 16, UiTheme.ACCENT2)
 	sub_banner.add_theme_constant_override("outline_size", 8)
 	sub_banner.add_theme_color_override("font_outline_color", Color.BLACK)
-	sub_banner.set_anchors_preset(Control.PRESET_CENTER)
 	sub_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_banner.position = Vector2(-500, -165)
-	sub_banner.size = Vector2(1000, 50)
+	sub_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sub_banner.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	root.add_child(sub_banner)
-	replay_lbl = UiTheme.label("● REPLAY", 20, Color("f87171"))
-	replay_lbl.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	replay_lbl.position = Vector2(-150, 16)
+	replay_lbl = UiTheme.label("● REPLAY", 18, Color("f87171"))
 	replay_lbl.visible = false
 	root.add_child(replay_lbl)
 	power = ProgressBar.new()
@@ -114,11 +129,16 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	hint.position = Vector2(-640, -40)
 	hint.size = Vector2(1280, 30)
 	root.add_child(hint)
+	hint.hide()
 	if sim.street_combat:
 		_build_combat_bars(sim.players.size())
 		_build_ability_panel()
 	_build_street_radar(sim, shirt, touch_layout)
+	if sim.field_type == C.FIELD_STREET:
+		_build_traffic_panel()
 	_build_pause()
+	root.resized.connect(_layout_hud)
+	_layout_hud.call_deferred()
 
 
 func _build_street_radar(sim: MatchSim, shirt: Array, touch_layout: bool) -> void:
@@ -130,6 +150,82 @@ func _build_street_radar(sim: MatchSim, shirt: Array, touch_layout: bool) -> voi
 	radar.offset_right = MatchRadar.PANEL_SIZE.x * 0.5
 	radar.offset_bottom = -14.0 if touch_layout else -48.0
 	radar.offset_top = radar.offset_bottom - MatchRadar.PANEL_SIZE.y
+
+
+static func safe_rect(viewport_size: Vector2, insets: Vector4 = Vector4.ZERO) -> Rect2:
+	var top_left := Vector2(insets.x, insets.y) + Vector2(14, 10)
+	var bottom_right := viewport_size - Vector2(insets.z, insets.w) - Vector2(14, 10)
+	return Rect2(top_left, (bottom_right - top_left).max(Vector2(1, 1)))
+
+
+func _safe_area() -> Rect2:
+	var insets := Vector4.ZERO
+	if OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
+		var safe := DisplayServer.get_display_safe_area()
+		var pixels := DisplayServer.screen_get_size()
+		if safe.size.x > 0 and safe.size.y > 0 and pixels.x > 0 and pixels.y > 0:
+			var ratio := root.size / Vector2(pixels)
+			insets = Vector4(safe.position.x * ratio.x, safe.position.y * ratio.y,
+				maxf(0, pixels.x - safe.end.x) * ratio.x, maxf(0, pixels.y - safe.end.y) * ratio.y)
+	return safe_rect(root.size, insets)
+
+
+func _layout_hud() -> void:
+	if root.size.x < 1.0 or root.size.y < 1.0:
+		return
+	var area := _safe_area()
+	scoreboard.position = area.position
+	scoreboard.reset_size()
+	match_title.position = area.position + Vector2(2, scoreboard.size.y + 3)
+	if ability_card != null:
+		ability_card.reset_size()
+		ability_card.position = Vector2(area.end.x - ability_card.size.x, area.position.y)
+	replay_lbl.position = Vector2(area.end.x - 112, area.position.y)
+	var notice_width := minf(520, area.size.x * 0.58)
+	banner.position = Vector2(area.get_center().x - notice_width * 0.5, area.position.y + 70)
+	banner.size = Vector2(notice_width, 42)
+	sub_banner.position = banner.position + Vector2(0, 40)
+	sub_banner.size = Vector2(notice_width, 24)
+	if radar != null:
+		radar.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		radar.position = Vector2(area.get_center().x - radar.size.x * 0.5, area.end.y - radar.size.y)
+	if traffic_panel != null:
+		traffic_panel.reset_size()
+		traffic_panel.position = Vector2(area.get_center().x - traffic_panel.size.x * 0.5, area.position.y + 72)
+
+
+func _build_traffic_panel() -> void:
+	traffic_panel = PanelContainer.new()
+	traffic_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := _bar_style(Color(0.15, 0.10, 0.025, 0.94))
+	style.set_content_margin_all(9)
+	style.border_color = Color("f5b83e")
+	style.set_border_width_all(1)
+	traffic_panel.add_theme_stylebox_override("panel", style)
+	root.add_child(traffic_panel)
+	var stack := VBoxContainer.new()
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	traffic_panel.add_child(stack)
+	traffic_label = UiTheme.label("CARRO PASSANDO", 18, Color("ffe09a"))
+	traffic_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stack.add_child(traffic_label)
+	traffic_bar = ProgressBar.new()
+	traffic_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	traffic_bar.custom_minimum_size = Vector2(206, 8)
+	traffic_bar.show_percentage = false
+	traffic_bar.max_value = 1.0
+	traffic_bar.add_theme_stylebox_override("background", _bar_style(Color("3d3224")))
+	traffic_bar.add_theme_stylebox_override("fill", _bar_style(Color("f5b83e")))
+	stack.add_child(traffic_bar)
+	traffic_panel.hide()
+
+
+func update_traffic(sim: MatchSim, enabled: bool) -> void:
+	if traffic_panel == null:
+		return
+	traffic_panel.visible = enabled and sim.phase == C.PH_TRAFFIC
+	if traffic_panel.visible:
+		traffic_bar.value = clampf(1.0 - sim.traffic_elapsed() / C.TRAFFIC_TOTAL_TIME, 0.0, 1.0)
 
 
 func update_radar(sim: MatchSim, enabled: bool, dt: float) -> void:
@@ -168,69 +264,95 @@ func update_combat(sim: MatchSim, camera: Camera3D, views: Array, show_bars: boo
 		var p := sim.players[i] as SimPlayer
 		var v := views[i] as PlayerView
 		var world_pos := v.global_position + Vector3(0, 2.05, 0)
-		bar.visible = show_bars and p.active and not camera.is_position_behind(world_pos) and (p.human >= 0 or p.resistance < C.COMBAT_MAX - 0.5 or p.blocking)
+		bar.visible = show_bars and p.active and p.human < 0 and not camera.is_position_behind(world_pos) and (p.resistance < C.COMBAT_MAX - 0.5 or p.blocking)
 		if not bar.visible:
 			continue
 		bar.value = p.resistance
 		bar.position = camera.unproject_position(world_pos) + Vector2(-27, -4)
+		if not _safe_area().encloses(bar.get_rect()):
+			bar.hide()
+			continue
 		var fill := combat_block if p.blocking else (combat_low if p.resistance < 35.0 else combat_fill)
 		bar.add_theme_stylebox_override("fill", fill)
 
 
+var resistance_bar: ProgressBar
+var player_label: Label
+
+
 func _build_ability_panel() -> void:
+	ability_card = PanelContainer.new()
+	ability_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := _bar_style(Color(0.035, 0.05, 0.08, 0.87))
+	style.set_content_margin_all(8)
+	ability_card.add_theme_stylebox_override("panel", style)
+	root.add_child(ability_card)
 	ability_panel = VBoxContainer.new()
 	ability_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(ability_panel)
-	ability_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	ability_panel.position = Vector2(root.size.x - 270.0, 16.0)
-	ability_panel.offset_left = -270.0
-	ability_panel.offset_right = -18.0
-	ability_panel.offset_top = 16.0
-	ability_panel.offset_bottom = 88.0
-	ability_label = UiTheme.label("", 16, Color("e9d5ff"))
-	ability_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ability_panel.add_theme_constant_override("separation", 3)
+	ability_card.add_child(ability_panel)
+	player_label = UiTheme.label("", 15, Color.WHITE)
+	player_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ability_panel.add_child(player_label)
+	ability_label = UiTheme.label("", 14, Color("e9d5ff"))
+	ability_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	ability_panel.add_child(ability_label)
 	ability_energy = ProgressBar.new()
 	ability_energy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ability_energy.show_percentage = false
-	ability_energy.custom_minimum_size = Vector2(240, 12)
+	ability_energy.custom_minimum_size = Vector2(174, 9)
 	ability_energy.max_value = C.POWER_MAX
 	ability_energy.add_theme_stylebox_override("background", _bar_style(Color("24213a")))
 	for color in Looks.POWER_COLORS:
 		ability_fills.append(_bar_style(color))
-	ability_energy.add_theme_stylebox_override("fill", ability_fills[0])
 	ability_panel.add_child(ability_energy)
-	ability_status = UiTheme.label("", 13, UiTheme.MUTED)
+	resistance_bar = ProgressBar.new()
+	resistance_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resistance_bar.show_percentage = false
+	resistance_bar.custom_minimum_size = Vector2(174, 6)
+	resistance_bar.max_value = C.COMBAT_MAX
+	resistance_bar.add_theme_stylebox_override("background", combat_bg)
+	resistance_bar.add_theme_stylebox_override("fill", combat_fill)
+	ability_panel.add_child(resistance_bar)
+	ability_status = UiTheme.label("", 12, UiTheme.MUTED)
 	ability_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ability_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	ability_panel.add_child(ability_status)
-	ability_panel.hide()
+	ability_card.hide()
 
 
 func update_ability(sim: MatchSim, show_panel: bool) -> void:
-	if ability_panel == null:
+	if ability_card == null:
 		return
-	ability_panel.hide()
 	if not show_panel or sim.humans.is_empty():
+		ability_card.hide()
 		return
 	var idx: int = sim.humans[0]["player"]
 	if idx < 0:
+		ability_card.hide()
 		return
 	var p := sim.players[idx] as SimPlayer
-	var status := "READY"
+	var status := "PRONTO"
 	if p.power_t > 0.0:
-		status = "ACTIVE %.1fs" % p.power_t
+		status = "ATIVO %.1fs" % p.power_t
 	elif p.power_cd > 0.0:
-		status = "COOLDOWN %.1fs" % p.power_cd
+		status = "RECARGA %.1fs" % p.power_cd
 	elif p.power_energy < C.POWER_COST:
-		status = "CHARGING"
+		status = "CARREGANDO"
 	elif p.power_kind == C.POWER_FIRE and sim.ball.owner != idx:
-		status = "NEED BALL"
-	ability_label.text = "%s · %d/100" % [C.POWER_NAMES[p.power_kind], roundi(p.power_energy)]
+		status = "SEM BOLA"
+	var power_names := ["FORÇA", "VELOCIDADE", "CHUTE DE FOGO"]
+	player_label.text = "%s  ·  %s" % [str(p.data.number), p.data.name]
+	ability_label.text = "%s  %d%%" % [power_names[p.power_kind], roundi(p.power_energy)]
 	ability_label.add_theme_color_override("font_color", Looks.power_color(p.power_kind))
-	ability_status.text = ("SHIELD · " if sim.is_shielding(p) else "") + status
+	ability_status.text = ("DEFESA · " if sim.is_shielding(p) else "") + status
 	ability_energy.add_theme_stylebox_override("fill", ability_fills[p.power_kind])
 	ability_energy.value = p.power_energy
-	ability_panel.show()
+	resistance_bar.value = p.resistance
+	resistance_bar.add_theme_stylebox_override("fill", combat_block if p.blocking else (combat_low if p.resistance < 35.0 else combat_fill))
+	if not ability_card.visible:
+		ability_card.show()
+		_layout_hud.call_deferred()
 
 
 func _build_pause() -> void:
@@ -248,12 +370,12 @@ func _build_pause() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
 	pause_panel.add_child(vb)
-	var pt := UiTheme.title("Paused")
+	var pt := UiTheme.title("Pausa")
 	pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(pt)
-	vb.add_child(UiTheme.button("Resume", func(): resume_requested.emit()))
-	vb.add_child(UiTheme.button("Instant replay", func(): replay_requested.emit()))
-	cam_btn = UiTheme.button("Camera", func(): camera_requested.emit())
+	vb.add_child(UiTheme.button("Continuar", func(): resume_requested.emit()))
+	vb.add_child(UiTheme.button("Replay", func(): replay_requested.emit()))
+	cam_btn = UiTheme.button("Câmera", func(): camera_requested.emit())
 	vb.add_child(cam_btn)
 	vb.add_child(UiTheme.button(quit_text, func(): quit_requested.emit()))
 
@@ -266,7 +388,7 @@ func set_quit_text(t: String) -> void:
 
 func show_pause(on: bool, cam_name: String) -> void:
 	pause_layer.visible = on
-	cam_btn.text = "Camera: " + cam_name
+	cam_btn.text = "Câmera: " + cam_name
 	if on:
 		(pause_panel.get_child(0).get_child(1) as Button).grab_focus()
 
@@ -282,9 +404,9 @@ func flash(text: String, sub: String = "", secs: float = 2.0) -> void:
 func update_hud(sim: MatchSim, dt: float) -> void:
 	score_lbl.text = "%d - %d" % [sim.score[0], sim.score[1]]
 	if sim.overtime:
-		clock_lbl.text = "GOLDEN"
+		clock_lbl.text = "OURO"
 	elif sim.length <= 0.0:
-		clock_lbl.text = "PRACTICE"
+		clock_lbl.text = "TREINO"
 	else:
 		var s := int(ceil(sim.clock))
 		clock_lbl.text = "%d:%02d" % [s / 60, s % 60]
@@ -306,6 +428,8 @@ func show_power(screen_pos: Vector2, v: float) -> void:
 	if v >= 0.0:
 		power.value = v
 		power.position = screen_pos + Vector2(-45, 20)
+		if not _safe_area().encloses(power.get_rect()):
+			power.hide()
 
 
 func show_fulltime(sim: MatchSim, extra: String = "") -> void:
@@ -364,6 +488,6 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 		vb.add_child(sl)
 	if extra != "":
 		vb.add_child(UiTheme.label(extra, 20, UiTheme.ACCENT2))
-	var b := UiTheme.button("Continue", func(): continue_requested.emit())
+	var b := UiTheme.button("Continuar", func(): continue_requested.emit())
 	vb.add_child(b)
 	b.grab_focus()

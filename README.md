@@ -69,3 +69,7 @@ O menu principal apresenta Fut Fight (quadra 6×6) em primeiro lugar e Gozinho (
 ## Menu compacto
 
 Fut Fight e Gozinho aparecem nesta ordem, sem descrições ou subtítulos. A coluna do menu e da configuração da partida se adapta à largura disponível, com botões maiores, margens de área segura no celular, grupos de botões responsivos e navegação por mouse, teclado, controle e toque. A validação do executável inclui abertura e retorno das duas modalidades em proporções 16:9, 20:9 e 4:3. O teste de proporção no desktop não substitui a validação em um aparelho Android real. Os créditos continuam nos arquivos de licença distribuídos com o jogo.
+
+## HUD e comandos de toque
+
+O placar e o cartão do jogador ficam nos cantos, com energia e resistência juntas. O radar fica na área inferior central; avisos de carro têm faixa compacta e contador visual. Dicas longas foram removidas. Os controles de toque respeitam os recortes do aparelho e são redimensionados para a área útil, com detecção pelo botão mais próximo. Pausa, replay, fim da partida e trânsito ocultam o controle e liberam comandos retidos. Os comandos do teclado e as regras dos dois modos não mudaram. A confirmação em aparelho Android real continua pendente.

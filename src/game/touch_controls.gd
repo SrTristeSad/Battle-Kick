@@ -9,10 +9,10 @@ signal pause_pressed
 
 const ACTIONS := [
 	# id, label, anchor offset from the bottom-right corner (in button radii), colour
-	["shoot", "SHOOT", Vector2(-1.35, -1.25), Color("dc2626")],
-	["pass", "PASS", Vector2(-3.55, -0.95), Color("16a34a")],
-	["lob", "LOB", Vector2(-1.15, -3.45), Color("ca8a04")],
-	["aerial", "VOLLEY", Vector2(-3.35, -3.2), Color("2563eb")],
+	["shoot", "CHUTE", Vector2(-1.35, -1.25), Color("dc2626")],
+	["pass", "PASSE", Vector2(-3.55, -0.95), Color("16a34a")],
+	["lob", "ALTO", Vector2(-1.15, -3.45), Color("ca8a04")],
+	["aerial", "VOLEIO", Vector2(-3.35, -3.2), Color("2563eb")],
 ]
 
 var device := "touch"
@@ -32,6 +32,7 @@ var _font: Font
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(queue_redraw)
+	visibility_changed.connect(_visibility_changed)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	opacity = float(Game.settings.get("touch_opacity", 0.55))
 	scale_k = float(Game.settings.get("touch_size", 1.0))
@@ -41,54 +42,104 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	reset_input()
+
+
+func _visibility_changed() -> void:
+	if not is_visible_in_tree():
+		reset_input()
+
+
+func reset_input() -> void:
+	fingers.clear()
+	stick_finger = -1
+	stick_origin = Vector2.ZERO
+	stick_pos = Vector2.ZERO
 	VirtualPads.release_all(device)
+	queue_redraw()
+
+
+static func fitted_radius(area: Rect2, multiplier: float, combat: bool) -> float:
+	# All action buttons remain inside the right thumb zone even with large
+	# touch size settings and narrower 4:3 displays.
+	var base := 62.0 * clampf(multiplier, 0.65, 1.8) * clampf(minf(area.size.x, area.size.y) / 720.0, 0.75, 1.6)
+	return maxf(12.0, minf(base, minf(area.size.x * 0.45 / (6.4 if combat else 5.4), area.size.y * 0.48 / (6.4 if combat else 4.6))))
+
+
+func _safe_area() -> Rect2:
+	var insets := Vector4.ZERO
+	if OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
+		var safe := DisplayServer.get_display_safe_area()
+		var scr := DisplayServer.screen_get_size()
+		if safe.size.x > 0 and safe.size.y > 0 and scr.x > 0 and scr.y > 0:
+			var ratio := size / Vector2(scr)
+			insets = Vector4(safe.position.x * ratio.x, safe.position.y * ratio.y,
+				maxf(0, scr.x - safe.end.x) * ratio.x, maxf(0, scr.y - safe.end.y) * ratio.y)
+	return MatchHud.safe_rect(size, insets)
 
 
 func _r() -> float:
-	var short := minf(size.x, size.y)
-	return radius * scale_k * clampf(short / 720.0, 0.75, 1.6)
+	return fitted_radius(_safe_area(), scale_k, street_combat)
 
 
 func _button_center(i: int) -> Vector2:
 	var r := _r()
 	var off: Vector2 = ACTIONS[i][2]
-	return Vector2(size.x, size.y) + off * r + Vector2(-_safe_right(), -r * 0.2)
-
-
-func _safe_right() -> float:
-	# keep the buttons clear of a display cut-out in landscape
-	var safe := DisplayServer.get_display_safe_area()
-	var scr := DisplayServer.screen_get_size()
-	if safe.size.x <= 0 or scr.x <= 0:
-		return 0.0
-	return float(scr.x - safe.end.x) * size.x / float(scr.x)
+	return _safe_area().end + off * r + Vector2(0, -r * 0.15)
 
 
 func _small_buttons() -> Array:
-	## [id, label, center]: switch player above the stick zone, pause top centre.
 	var r := _r()
-	var buttons := [["switch", "SWITCH", Vector2(size.x - _safe_right() - r * 5.6, size.y - r * 1.0)],
-		["pause", "II", Vector2(size.x * 0.5, r * 0.55)]]
+	var area := _safe_area()
+	var corner := area.end
+	var buttons := [
+		["switch", "TROCAR", corner + Vector2(-5.6, -1.0) * r],
+		["pause", "II", Vector2(area.get_center().x, area.position.y + r * 0.75)]
+	]
 	if street_combat:
-		buttons.append(["attack", "HIT", Vector2(size.x - _safe_right() - r * 5.6, size.y - r * 2.8)])
-		buttons.append(["block", "BLOCK", Vector2(size.x - _safe_right() - r * 5.6, size.y - r * 4.4)])
-		buttons.append(["power", "POWER", Vector2(size.x - _safe_right() - r * 3.35, size.y - r * 5.55)])
+		buttons.append(["attack", "GOLPE", corner + Vector2(-5.6, -2.8) * r])
+		buttons.append(["block", "DEFESA", corner + Vector2(-5.6, -4.4) * r])
+		buttons.append(["power", "PODER", corner + Vector2(-3.35, -5.55) * r])
 	return buttons
 
 
-func _hit(pos: Vector2) -> String:
+func button_regions() -> Array[Dictionary]:
+	var regions: Array[Dictionary] = []
 	var r := _r()
 	for i in ACTIONS.size():
-		if pos.distance_to(_button_center(i)) < r * 1.15:
-			return ACTIONS[i][0]
+		regions.append({"id": ACTIONS[i][0], "at": _button_center(i), "radius": r})
 	for sb: Array in _small_buttons():
-		if pos.distance_to(sb[2]) < r * 0.75:
-			return sb[0]
-	return ""
+		regions.append({"id": sb[0], "at": sb[2], "radius": r * 0.62})
+	return regions
+
+
+func _hit(pos: Vector2) -> String:
+	var best := ""
+	var nearest := INF
+	# Pick the nearest centre rather than letting the larger shoot hit area
+	# mask a nearby combat button. Drawing and hit testing share positions.
+	for region in button_regions():
+		var at: Vector2 = region["at"]
+		var distance := at.distance_to(pos)
+		var rad := float(region["radius"])
+		if distance <= rad * 1.12 and distance < nearest:
+			best = str(region["id"])
+			nearest = distance
+	return best
+
+
+func _stick_radius() -> float:
+	return minf(stick_r * clampf(scale_k, 0.65, 1.8), _safe_area().size.y * 0.18)
+
+
+func _stick_home() -> Vector2:
+	var area := _safe_area()
+	var sr := _stick_radius()
+	return Vector2(area.position.x + sr * 1.45, area.end.y - sr * 1.45)
 
 
 func _input(event: InputEvent) -> void:
-	if not visible:
+	if not is_visible_in_tree():
 		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
@@ -107,7 +158,7 @@ func _input(event: InputEvent) -> void:
 					VirtualPads.set_button(device, a, true)
 				Input.vibrate_handheld(18)
 				get_viewport().set_input_as_handled()
-			elif t.position.x < size.x * 0.5 and stick_finger < 0 and not tilt:
+			elif _safe_area().has_point(t.position) and t.position.x < _safe_area().get_center().x and stick_finger < 0 and not tilt:
 				stick_finger = t.index
 				stick_origin = t.position
 				stick_pos = t.position
@@ -128,7 +179,7 @@ func _input(event: InputEvent) -> void:
 		if d.index == stick_finger:
 			stick_pos = d.position
 			var v := stick_pos - stick_origin
-			var sr := stick_r * scale_k
+			var sr := _stick_radius()
 			if v.length() > sr:
 				# floating stick: the base follows the finger when it runs away
 				stick_origin = stick_pos - v.normalized() * sr
@@ -147,23 +198,23 @@ func _process(_dt: float) -> void:
 
 func _draw() -> void:
 	var r := _r()
-	var a := opacity
+	var a := clampf(opacity, 0.28, 0.85)
 	# stick
 	if tilt:
-		var c := Vector2(r * 2.2, size.y - r * 2.2)
+		var c := _stick_home()
 		draw_arc(c, r * 1.2, 0, TAU, 48, Color(1, 1, 1, a * 0.35), 3.0, true)
 		var mv: Vector2 = VirtualPads.get_pad(device)["move"]
 		draw_circle(c + mv * r * 1.2, r * 0.35, Color(1, 1, 1, a * 0.6))
 		_text(c + Vector2(0, r * 1.75), "TILT", r * 0.3, Color(1, 1, 1, a))
 	elif stick_finger >= 0:
-		var sr := stick_r * scale_k
+		var sr := _stick_radius()
 		draw_circle(stick_origin, sr, Color(1, 1, 1, a * 0.18))
 		draw_arc(stick_origin, sr, 0, TAU, 48, Color(1, 1, 1, a * 0.5), 3.0, true)
 		draw_circle(stick_pos, sr * 0.45, Color(1, 1, 1, a * 0.7))
 	else:
-		var hint := Vector2(r * 2.3, size.y - r * 2.3)
-		draw_arc(hint, stick_r * scale_k, 0, TAU, 48, Color(1, 1, 1, a * 0.22), 2.0, true)
-		_text(hint, "MOVE", r * 0.28, Color(1, 1, 1, a * 0.5))
+		var hint := _stick_home()
+		draw_arc(hint, _stick_radius(), 0, TAU, 48, Color(1, 1, 1, a * 0.22), 2.0, true)
+		_text(hint, "MOVER", r * 0.28, Color(1, 1, 1, a * 0.5))
 	var held := VirtualPads.get_pad(device)
 	for i in ACTIONS.size():
 		var id: String = ACTIONS[i][0]

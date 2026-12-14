@@ -150,16 +150,7 @@ func _ready() -> void:
 		var bot := InputBot.new()
 		bot.view = self
 		add_child(bot)
-	hud.flash("KICK-OFF", "%s  vs  %s" % [sim.teams[0].name, sim.teams[1].name], 1.6)
-	if humans.size() > 0:
-		hud.hint.text = _hint_text(human_device[humans[0]["id"]])
-		if sim.street_combat and human_device[humans[0]["id"]] in ["kb1", "mouse"]:
-			hud.hint.text += " · F hit · G block/shield · R power" if sim.field_type == C.FIELD_STREET else " · F hit · G block · R power"
-		if touch:
-			# keep the bottom edge free for thumbs: show the hint under the scoreboard
-			hud.hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-			hud.hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
-			hud.hint.position.y = 64
+	hud.flash("INÍCIO", "", 1.2)
 
 
 static func color_dist(a: Color, b: Color) -> float:
@@ -280,10 +271,10 @@ func _handle_events() -> void:
 				hud.flash(restart_name, team_name, 1.6)
 				sfx.play("whistle", -8.0)
 			"traffic_begin":
-				hud.flash("CAR PASSING!", "Give way - match paused", C.TRAFFIC_TOTAL_TIME + 0.5)
+				hud.flash("", "", 0.0)
 				sfx.play("car_horn", -12.0)
 			"traffic_end":
-				hud.flash("PLAY ON!", "Match resumed", 1.0)
+				hud.flash("JOGO!", "", 1.0)
 				sfx.play("whistle", -6.0)
 			"power_activate":
 				var p := sim.players[e["by"]] as SimPlayer
@@ -332,11 +323,11 @@ func _handle_events() -> void:
 						sub = "Second yellow, sent off — " + off.data.name
 					"red":
 						sub = "Red card — " + off.data.name
-				hud.flash("PENALTY!" if e["penalty"] else "FOUL", sub, 2.2)
+				hud.flash("PÊNALTI!" if e["penalty"] else "FALTA", sub, 2.2)
 				if e["penalty"]:
 					arena.cheer(0.6)
 			"overtime":
-				hud.flash("GOLDEN GOAL", "Next goal wins", 2.5)
+				hud.flash("GOL DE OURO", "", 2.5)
 				sfx.play("whistle", -2.0)
 			"net":
 				arena.net_hit(sim.ball.pos, clampf(e["speed"] / 20.0, 0.2, 1.0))
@@ -351,7 +342,7 @@ func _handle_events() -> void:
 					who = (sim.players[sc] as SimPlayer).data.name
 					if e["own"]:
 						who += " (own goal)"
-				hud.flash("GOAL!", "%s — %s" % [who, (sim.teams[team] as TeamData).name], 2.6)
+				hud.flash("GOL!", "%s — %s" % [who, (sim.teams[team] as TeamData).name], 2.6)
 				sfx.play("cheer", 0.0)
 				sfx.play("goal_jingle", -3.0)
 				arena.cheer(1.0)
@@ -359,7 +350,7 @@ func _handle_events() -> void:
 				replay_pending = bool(cfg.get("replays", true))
 			"fulltime":
 				sfx.play("whistle_end", -2.0)
-				hud.flash("FULL TIME", "", 1.5)
+				hud.flash("FIM DE JOGO", "", 1.5)
 				_show_fulltime()
 
 
@@ -453,10 +444,10 @@ func _process_body(dt: float) -> void:
 	# Camera-facing decorative barriers must not obscure the field.
 	if arena.near_stand != null:
 		arena.near_stand.hide()
-	if touch:
-		touch.visible = not paused and not done
 	var bp := ball_view.mesh.position
 	var traffic_now := sim.phase == C.PH_TRAFFIC and not in_replay
+	if touch:
+		touch.visible = not paused and not done and not in_replay and not traffic_now
 	if traffic_car != null:
 		traffic_car.present(traffic_now, sim.traffic_car_x(), sim.traffic_direction)
 	if arena.neighborhood_near != null:
@@ -468,6 +459,7 @@ func _process_body(dt: float) -> void:
 		var v := cp.split_floats(",")
 		cam.look_at_from_position(Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]), Vector3.UP)
 	hud.update_hud(sim, dt)
+	hud.update_traffic(sim, not paused and not done and not in_replay)
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
 	hud.update_ability(sim, not in_replay and not paused and not done and not traffic_now)
@@ -611,7 +603,7 @@ func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
 
 
 func _update_power() -> void:
-	if sim.phase == C.PH_TRAFFIC:
+	if sim.phase == C.PH_TRAFFIC or paused or done or in_replay:
 		hud.show_power(Vector2.ZERO, -1.0)
 		return
 	var shown := false

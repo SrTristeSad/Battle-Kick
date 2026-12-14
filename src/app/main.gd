@@ -202,7 +202,7 @@ func _run_startup_smoke(field: int) -> void:
 			if view.model == null or view.skel == null or view.anim == null:
 				_smoke_fail("active player model or animation missing")
 				return
-	if mv.hud.radar == null or mv.ball_view.locator == null or mv.cam.projection != Camera3D.PROJECTION_ORTHOGONAL:
+	if mv.hud.radar == null or mv.hud.ability_card == null or mv.hud.resistance_bar == null or mv.ball_view.locator == null or mv.cam.projection != Camera3D.PROJECTION_ORTHOGONAL:
 		_smoke_fail("new match presentation incomplete")
 		return
 	if field == C.FIELD_STREET and (mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null):

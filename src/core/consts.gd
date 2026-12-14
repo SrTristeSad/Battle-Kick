@@ -31,8 +31,8 @@ enum { SANDALS_LEFT, STONES_LEFT }
 # A neighborhood street, not a full sports court.
 const STREET_HX := 14.0
 const STREET_HZ := 4.0
-const STREET_PLAYERS := 4
-const STREET_FORMATION := [["DEF", -0.64, -0.52], ["DEF", -0.64, 0.52], ["MID", -0.14, 0.0], ["FWD", 0.42, 0.0]]
+const STREET_PLAYERS := 3
+const STREET_FORMATION := [["DEF", -0.60, 0.0], ["MID", -0.18, -0.56], ["FWD", 0.40, 0.56]]
 
 static func field_half_length(field: int) -> float:
 	return HX if field == FIELD_COURT else STREET_HX

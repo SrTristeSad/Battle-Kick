@@ -429,10 +429,9 @@ func _process_body(dt: float) -> void:
 	var bp := ball_view.mesh.position
 	var traffic_now := sim.phase == C.PH_TRAFFIC and not in_replay
 	if traffic_car != null:
-		traffic_car.visible = traffic_now
-		if traffic_now:
-			traffic_car.position = Vector3(sim.traffic_car_x(), 0, 0)
-			traffic_car.rotation.y = 0.0 if sim.traffic_direction > 0.0 else PI
+		traffic_car.present(traffic_now, sim.traffic_car_x(), sim.traffic_direction)
+	if arena.neighborhood_near != null:
+		arena.neighborhood_near.visible = cam.mode == CameraRig.CAM_TOP
 	var camera_focus := Vector3(bp.x, 0, bp.z)
 	if traffic_now and sim.traffic_elapsed() >= C.TRAFFIC_CLEAR_TIME and sim.traffic_elapsed() < C.TRAFFIC_CLEAR_TIME + C.TRAFFIC_DRIVE_TIME:
 		camera_focus = Vector3(clampf(sim.traffic_car_x(), -sim.half_length(), sim.half_length()), 0, 0)

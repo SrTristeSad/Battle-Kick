@@ -17,7 +17,7 @@ func test_no_keeper_in_street_but_court_keeps_both() -> void:
 	var street := _sim(C.FIELD_STREET)
 	var court := _sim(C.FIELD_COURT)
 	for t in 2:
-		runner.check(street.team_players(t).size() == C.STREET_PLAYERS, "four active outfield players")
+		runner.check(street.team_players(t).size() == 3, "three active outfield players")
 		runner.check(not street.keeper(t).active, "keeper slot not fielded")
 		for p in street.team_players(t):
 			runner.check(not p.is_gk(), "no active goalkeeper")

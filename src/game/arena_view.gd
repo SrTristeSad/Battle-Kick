@@ -22,6 +22,8 @@ var hz := C.HZ
 var surface_type := C.SURFACE_ASPHALT
 var marker_types: Array[int] = []
 var goal_markers: Array[Node3D] = []
+var neighborhood_near: Node3D
+var neighborhood_models: Array[Node3D] = []
 var fence_mat: ShaderMaterial
 var city_mat: ShaderMaterial
 const STREET_FENCE_HEIGHT := 2.6
@@ -52,6 +54,7 @@ func build(home: TeamData, away: TeamData, street_court: bool = false, field: in
 			_dirt_surroundings()
 		else:
 			_open_street_surroundings()
+		_build_neighborhood()
 	elif street:
 		_street_surroundings()
 	else:
@@ -535,31 +538,56 @@ func _stone(marker: Node3D, side: float, zside: float) -> void:
 func _open_street_surroundings() -> void:
 	var sidewalk := Looks.mat(Color("83878a"), 0.98)
 	var curb := Looks.mat(Color("b5b0a2"), 0.95)
-	var house := Looks.mat(Color("ac9382"), 0.95)
-	var roof := Looks.mat(Color("573f36"), 0.9)
-	var glass := Looks.mat(Color("405466"), 0.7)
-	var dark := Looks.mat(Color("303940"), 0.8)
-	var yellow := Looks.mat(Color("c9b67b"), 0.9)
 	for side: float in [-1.0, 1.0]:
 		var z := side * (hz + 2.09)
 		_box_at(Vector3(72.0, 0.10, 4.0), Vector3(0, 0.025, z), 0, sidewalk)
 		_box_at(Vector3(72.0, 0.17, 0.18), Vector3(0, 0.08, side * (hz + 0.09)), 0, curb)
-	# Buildings only on the far side so the broadcast camera remains clear.
-	for i in 8:
-		var x := -34.0 + i * 9.7
-		var h := 3.2 + float(i % 3) * 0.55
-		var z := -hz - 7.5
-		var facade := house if i % 2 == 0 else Looks.mat(Color("788e82"), 0.95)
-		_box_at(Vector3(8.4, h, 5.8), Vector3(x, h * 0.5, z), 0, facade)
-		_box_at(Vector3(8.8, 0.25, 6.2), Vector3(x, h + 0.12, z), 0, roof)
-		_box_at(Vector3(1.25, 2.10, 0.08), Vector3(x - 2.0, 1.05, z + 2.94), 0, dark)
-		for off: float in [0.5, 2.65]:
-			_box_at(Vector3(1.55, 1.20, 0.08), Vector3(x + off, h * 0.63, z + 2.94), 0, glass)
-	for i in 4:
-		var x := -27.0 + i * 18.0
-		var z := -hz - 3.7
-		_box_at(Vector3(0.18, 6.1, 0.18), Vector3(x, 3.05, z), 0, dark)
-		_box_at(Vector3(0.7, 0.15, 0.3), Vector3(x, 6.1, z + 0.28), 0, yellow)
+
+
+func _add_neighborhood_model(model: Node3D, parent: Node3D, at: Vector3, yaw: float, id: String) -> void:
+	if model == null:
+		return
+	model.name = id
+	model.position = at
+	model.rotation.y = yaw
+	parent.add_child(model)
+	neighborhood_models.append(model)
+
+
+func _build_neighborhood() -> void:
+	var far := Node3D.new()
+	far.name = "NeighborhoodFar"
+	add_child(far)
+	neighborhood_near = Node3D.new()
+	neighborhood_near.name = "NeighborhoodNear"
+	add_child(neighborhood_near)
+	# Keep the sidewalks free for players during the traffic interruption.
+	# Near-side houses can be hidden by the match camera, not by the simulation.
+	var count := 8 if not _low else 6
+	for side: float in [-1.0, 1.0]:
+		var parent := far if side < 0.0 else neighborhood_near
+		for i in count:
+			var x := (float(i) - float(count - 1) * 0.5) * 8.5
+			var index := (i + (0 if side < 0.0 else 2)) % NeighborhoodModels.HOUSES.size()
+			var house := NeighborhoodModels.house(index, 6.3 + float(i % 3) * 0.35)
+			if house == null:
+				continue
+			var depth := NeighborhoodModels.bounds(house).size.z
+			_add_neighborhood_model(house, parent, Vector3(x, 0.07, side * (hz + 4.35 + depth * 0.5)), 0.0 if side < 0.0 else PI, "House_%d" % i)
+		for i in 3:
+			var light := NeighborhoodModels.prop(1, 5.4, 1)
+			_add_neighborhood_model(light, parent, Vector3(-17.0 + i * 17.0, 0.075, side * (hz + 3.65)), 0.0 if side < 0.0 else PI, "Lamp_%d" % i)
+		var bin := NeighborhoodModels.prop(2, 1.0, 1)
+		_add_neighborhood_model(bin, parent, Vector3(8.1 if side < 0.0 else -8.1, 0.075, side * (hz + 3.75)), 0.0, "TrashContainer")
+		var wall := NeighborhoodModels.prop(0, 2.4, 0)
+		_add_neighborhood_model(wall, parent, Vector3(-4.25, 0.075, side * (hz + 4.1)), 0.0, "BrickWall")
+		var fence := NeighborhoodModels.prop(3, 2.8, 0)
+		_add_neighborhood_model(fence, parent, Vector3(12.75, 0.075, side * (hz + 4.1)), 0.0, "MetalFence")
+	# Parked cars outside both goal lines, never in the active road or traffic lane.
+	for i in 2:
+		var car := NeighborhoodModels.car(i + 1, 4.0 if i == 0 else 4.3)
+		_add_neighborhood_model(car, far, Vector3((-1.0 if i == 0 else 1.0) * (hx + 9.0), 0.02, -hz + 1.15), PI * 0.5, "ParkedCar_%d" % i)
+	neighborhood_near.hide()
 
 
 func _dirt_surroundings() -> void:
@@ -572,7 +600,7 @@ func _dirt_surroundings() -> void:
 		_box_at(Vector3(74.0, 0.035, 9.0), Vector3(0, 0.0, side * (hz + 5.1)), 0, grass)
 	for i in 12:
 		var x := -42.0 + i * 7.6
-		var z := -hz - rng.randf_range(5.5, 10.0)
+		var z := -hz - rng.randf_range(16.0, 20.0)
 		var h := rng.randf_range(2.2, 3.6)
 		_box_at(Vector3(0.26, h, 0.26), Vector3(x, h * 0.5, z), 0, wood)
 		var crown := SphereMesh.new()
@@ -585,8 +613,8 @@ func _dirt_surroundings() -> void:
 	# Low fence in the distance, outside the playable boundary.
 	for i in 19:
 		var x := -36.0 + i * 4.0
-		_box_at(Vector3(0.14, 1.0, 0.14), Vector3(x, 0.5, -hz - 4.8), 0, wood)
-	_box_at(Vector3(72.0, 0.10, 0.10), Vector3(0, 0.85, -hz - 4.8), 0, wood)
+		_box_at(Vector3(0.14, 1.0, 0.14), Vector3(x, 0.5, -hz - 15.5), 0, wood)
+	_box_at(Vector3(72.0, 0.10, 0.10), Vector3(0, 0.85, -hz - 15.5), 0, wood)
 
 
 # ------------------------------------------------------------------ goals

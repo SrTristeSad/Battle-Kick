@@ -18,10 +18,14 @@ Combate, energia e três poderes iniciais estão implementados, com testes autom
 ## Modos selecionáveis
 
 - **Sports court:** quadra esportiva com traves, redes, rebotes e goleiros (6 contra 6).
-- **Street - improvised goals:** futebol de rua sem goleiros (4 contra 4). Um gol é marcado por duas sandálias e o outro por duas pedras; os lados são sorteados. A diferença é visual e não altera as regras. Asfalto e terra são variações de cenário e atrito, independentes dos marcadores.
+- **Street - improvised goals:** futebol de rua sem goleiros (3 contra 3). Um gol é marcado por duas sandálias e o outro por duas pedras; os lados são sorteados. A diferença é visual e não altera as regras. Asfalto e terra são variações de cenário e atrito, independentes dos marcadores.
 
 No futebol de rua, a bola fora retorna à equipe adversária após uma reposição rápida. Campo de 28 × 8 m delimitado pela largura da rua, com gol de 1,5 m e altura virtual de 0,8 m. Os poderes são moderados apenas no modo de rua: força +35% por 3 s, velocidade +25% por 2 s e chute flamejante de 25 m/s. Não há redes nem paredes invisíveis. Os dois modos mantêm combate e poderes. A configuração antiga de campo de pedras é migrada para o mesmo modo de rua.
 
 ## Carros no futebol de rua
 
 Durante partidas de rua, carros passam periodicamente. A pausa só inicia durante posse estável, não durante um chute ou gol. O cronômetro, bola, jogadores, resistência, recargas e placar ficam congelados; o deslocamento para dar passagem é visual. Depois da passagem, a partida retoma exatamente do estado anterior. Intervalos iniciais de 28 a 48 segundos de jogo, com interrupção de 8,25 segundos. Quadra esportiva e treino não recebem carros. Valores provisórios.
+
+## Bairro e veículos
+
+Os modelos CC0 de Quaternius (Ultimate Textured Building Pack e Toon Shooter Game Kit) e Kenney (Car Kit 3.1) substituem as fachadas e carros provisórios no futebol de rua. Consulte `assets/neighborhood/LICENSES.md` e `manifest.json` para procedência e hashes. Casas e comércios variam em ambos os lados; as construções mais próximas são ocultadas nas câmeras baixas/laterais para preservar a visão do jogo. Os carros estacionados ficam além dos gols. O sedã em movimento usa rodas separadas com rotação visual. Não foram alteradas as dimensões, a lógica dos gols ou os poderes.

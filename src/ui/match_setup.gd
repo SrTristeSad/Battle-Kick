@@ -18,13 +18,12 @@ var away_info: Label
 
 const LENGTHS := [120.0, 180.0, 300.0, 600.0]
 const LENGTH_NAMES := ["2 min", "3 min", "5 min", "10 min"]
-const DIFFS := ["Easy", "Normal", "Hard", "Pro"]
+const DIFFS := ["Fácil", "Normal", "Difícil", "Pro"]
 
 
 func _ready() -> void:
 	var title := "Treino" if practice else ("Gozinho" if selected_field == C.FIELD_STREET else "Fut Fight")
-	var subtitle := "3 × 3 • Sem goleiros" if selected_field == C.FIELD_STREET else ("6 × 6 • Com goleiros" if selected_field == C.FIELD_COURT else "Escolha o cenário")
-	base(title, subtitle, 760.0)
+	base(title, "", 760.0, true)
 	teams = Game.world_teams().duplicate()
 	if Game.career:
 		teams.insert(0, Game.career.user())
@@ -36,8 +35,12 @@ func _ready() -> void:
 	var names: Array = []
 	for t in teams:
 		names.append((t as TeamData).name)
-	var row := Screen.hbox(30)
+	var row := GridContainer.new()
+	row.columns = 1 if practice else 2
+	row.add_theme_constant_override("h_separation", 16)
+	row.add_theme_constant_override("v_separation", 10)
 	content.add_child(row)
+	content.resized.connect(func(): row.columns = 1 if practice or content.size.x < 620.0 else 2)
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(left)
@@ -61,20 +64,20 @@ func _ready() -> void:
 	var devs := InputRouter.connected_devices()
 	for dev in devs:
 		assign[dev] = 1 if dev == InputRouter.default_device() else 0
-		var sides := ["CPU", "Home"] if practice else ["CPU", "Home", "Away"]
+		var sides := ["CPU", "Casa"] if practice else ["CPU", "Casa", "Visitante"]
 		content.add_child(Screen.cycler(InputRouter.device_label(dev), sides, assign[dev], func(i): assign[dev] = i))
 	content.add_child(Screen.section("Partida"))
 	if selected_field < 0:
-		content.add_child(Screen.cycler("Campo", ["Fut Fight 6 x 6", "Gozinho 3 x 3"], field_i, func(i):
+		content.add_child(Screen.cycler("Campo", C.FIELD_NAMES, field_i, func(i):
 			field_i = i
 			_refresh()))
 	if not practice:
 		content.add_child(Screen.cycler("Duração", LENGTH_NAMES, length_i, func(i): length_i = i))
 		content.add_child(Screen.cycler("Dificuldade", DIFFS, diff_i, func(i): diff_i = i))
-	content.add_child(Screen.cycler("Camera", CameraRig.NAMES, cam_i, func(i): cam_i = i))
-	content.add_child(Screen.cycler("Modo", ["Equipe (trocar jogador)", "Individual (um jogador)"], 0, func(i): roleplay = i == 1))
-	footer.add_child(UiTheme.primary(UiTheme.button("Jogar", _start, 260)))
-	footer.add_child(UiTheme.button("Back", back, 200))
+	content.add_child(Screen.cycler("Câmera", CameraRig.NAMES, cam_i, func(i): cam_i = i))
+	content.add_child(Screen.cycler("Modo", ["Equipe", "Individual"], 0, func(i): roleplay = i == 1))
+	footer.add_child(UiTheme.primary(UiTheme.button("Jogar", _start, 200)))
+	footer.add_child(UiTheme.button("Voltar", back, 160))
 	_refresh()
 	focus_first()
 

@@ -4,18 +4,19 @@ extends Screen
 
 
 func _ready() -> void:
-	base("BATTLE KICK", "FUTEBOL ARCADE  •  PODERES  •  DISPUTAS", 700.0)
-	var court_button := UiTheme.primary(UiTheme.button("FUT FIGHT  |  6 x 6", func(): open_mode(C.FIELD_COURT), 600))
-	court_button.custom_minimum_size.y = 70
+	base("BATTLE KICK", "", 560.0, true)
+	var court_button := UiTheme.primary(UiTheme.button("FUT FIGHT", func(): open_mode(C.FIELD_COURT), 0))
+	court_button.custom_minimum_size.y = 76
 	content.add_child(court_button)
-	content.add_child(UiTheme.label("Quadra, traves, redes e goleiros.", 18, UiTheme.MUTED))
-	var street_button := UiTheme.button("GOZINHO  |  3 x 3", func(): open_mode(C.FIELD_STREET), 600)
-	street_button.custom_minimum_size.y = 70
+	var street_button := UiTheme.button("GOZINHO", func(): open_mode(C.FIELD_STREET), 0)
+	street_button.custom_minimum_size.y = 76
 	content.add_child(street_button)
-	content.add_child(UiTheme.label("Futebol de rua com sandálias e pedras, sem goleiros.", 18, UiTheme.MUTED))
-	content.add_child(Screen.section("Outros modos"))
-	var row := Screen.hbox(12)
+	var row := GridContainer.new()
+	row.columns = 3
+	row.add_theme_constant_override("h_separation", 10)
+	row.add_theme_constant_override("v_separation", 10)
 	content.add_child(row)
+	content.resized.connect(func(): row.columns = 3 if content.size.x >= 420.0 else 1)
 	var career := UiTheme.button("Carreira", func(): Game.show_menu(CareerSlots.new()), 0)
 	career.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(career)
@@ -26,9 +27,8 @@ func _ready() -> void:
 	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(options)
 	if VirtualPads.touch_available():
-		content.add_child(UiTheme.button("Usar celular como controle", func(): Game.show_menu(ControllerScreen.new())))
+		content.add_child(UiTheme.button("Controle remoto", func(): Game.show_menu(ControllerScreen.new()), 0))
 	footer.add_child(UiTheme.button("Sair", func(): get_tree().quit(), 180))
-	content.add_child(UiTheme.label("Battle Kick  •  Base OpenPitchbox (MIT)", 15, UiTheme.MUTED))
 	focus_first()
 
 

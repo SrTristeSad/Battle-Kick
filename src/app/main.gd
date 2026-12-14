@@ -6,6 +6,9 @@ extends Node
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
+	if args.has("--bk-smoke-menu"):
+		_run_menu_smoke()
+		return
 	if args.has("--bk-smoke-street") or args.has("--bk-smoke-court"):
 		_run_startup_smoke(C.FIELD_STREET if args.has("--bk-smoke-street") else C.FIELD_COURT)
 		return
@@ -223,3 +226,48 @@ func _run_startup_smoke(field: int) -> void:
 func _smoke_fail(reason: String) -> void:
 	push_error("BK_SMOKE_FAILED: " + reason)
 	get_tree().quit(1)
+
+
+func _run_menu_smoke() -> void:
+	Game.show_menu()
+	for i in 8:
+		await get_tree().process_frame
+	var menu := Game._current as MainMenu
+	if menu == null or menu.content == null:
+		_smoke_fail("compact main menu missing")
+		return
+	var first := menu.content.get_child(0) as Button
+	var second := menu.content.get_child(1) as Button
+	if first == null or second == null or first.text != "FUT FIGHT" or second.text != "GOZINHO":
+		_smoke_fail("primary menu order or names incorrect")
+		return
+	var viewport_rect := get_viewport().get_visible_rect()
+	for button in [first, second]:
+		if button.size.y < 58.0 or not viewport_rect.encloses(button.get_global_rect()):
+			_smoke_fail("primary menu button clipped or too small")
+			return
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		menu.open_mode(field)
+		for i in 8:
+			await get_tree().process_frame
+		var setup_screen := Game._current as MatchSetup
+		if setup_screen == null or setup_screen.field_i != field:
+			_smoke_fail("mode selection failed")
+			return
+		var back_button := setup_screen.footer.get_child(0) as Button
+		var play_button := setup_screen.footer.get_child(1) as Button
+		if back_button == null or play_button == null or back_button.text != "Voltar" or play_button.text != "Jogar":
+			_smoke_fail("setup footer incorrect")
+			return
+		if not viewport_rect.encloses(play_button.get_global_rect()) or not viewport_rect.encloses(back_button.get_global_rect()):
+			_smoke_fail("setup footer clipped")
+			return
+		setup_screen.back()
+		for i in 8:
+			await get_tree().process_frame
+		menu = Game._current as MainMenu
+		if menu == null:
+			_smoke_fail("back navigation failed")
+			return
+	print("BK_SMOKE_COMPACT_MENU_OK")
+	get_tree().quit(0)

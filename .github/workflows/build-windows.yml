@@ -61,6 +61,15 @@ jobs:
             if grep -E 'SCRIPT ERROR|Parse Error|BK_SMOKE_FAILED|Shader compilation failed' "smoke/$field.log"; then exit 1; fi
             test -s "smoke/$field.png"
           done
+      - name: Check compact menus at desktop and mobile landscape aspect ratios
+        shell: bash
+        run: |
+          set -euo pipefail
+          for resolution in 1024x576 1440x648 960x720; do
+            xvfb-run -a -s "-screen 0 1600x900x24" timeout 60s build/linux/BattleKick.x86_64 --rendering-method gl_compatibility --resolution "$resolution" -- --bk-smoke-menu 2>&1 | tee "smoke/menu-$resolution.log"
+            grep -F BK_SMOKE_COMPACT_MENU_OK "smoke/menu-$resolution.log"
+            if grep -E 'SCRIPT ERROR|Parse Error|BK_SMOKE_FAILED' "smoke/menu-$resolution.log"; then exit 1; fi
+          done
       - name: Package Windows build
         shell: bash
         run: |

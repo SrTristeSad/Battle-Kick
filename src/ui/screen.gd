@@ -12,7 +12,7 @@ func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 
 
-func base(title_text: String, subtitle: String = "", column_w: float = 720.0) -> void:
+func base(title_text: String, subtitle: String = "", column_w: float = 720.0, responsive: bool = false) -> void:
 	## Layout: centred title block on top, one centred content column (fixed reading width,
 	## vertically centred when it is short, scrolls when it is long) and a centred action bar
 	## pinned to the bottom: Back on the left, the primary action on the right.
@@ -64,6 +64,30 @@ func base(title_text: String, subtitle: String = "", column_w: float = 720.0) ->
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
 	footer.add_theme_constant_override("separation", 16)
 	outer.add_child(footer)
+	if responsive:
+		# Insets are measured in logical viewport units, not the phone's pixels.
+		var fit_margins := func():
+			var insets := Vector4(24, 16, 24, 16)
+			if OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
+				var safe := DisplayServer.get_display_safe_area()
+				var screen_px := DisplayServer.screen_get_size()
+				if safe.size.x > 0 and safe.size.y > 0 and screen_px.x > 0 and screen_px.y > 0:
+					var ratio := get_viewport_rect().size / Vector2(screen_px)
+					insets.x += maxf(0.0, safe.position.x * ratio.x)
+					insets.y += maxf(0.0, safe.position.y * ratio.y)
+					insets.z += maxf(0.0, (screen_px.x - safe.end.x) * ratio.x)
+					insets.w += maxf(0.0, (screen_px.y - safe.end.y) * ratio.y)
+			margin.add_theme_constant_override("margin_left", roundi(insets.x))
+			margin.add_theme_constant_override("margin_top", roundi(insets.y))
+			margin.add_theme_constant_override("margin_right", roundi(insets.z))
+			margin.add_theme_constant_override("margin_bottom", roundi(insets.w))
+		var fit_column := func():
+			if scroll.size.x > 0.0:
+				content.custom_minimum_size.x = maxf(1.0, minf(column_w, scroll.size.x - 24.0))
+		resized.connect(fit_margins)
+		scroll.resized.connect(fit_column)
+		fit_margins.call()
+		fit_column.call_deferred()
 	_tidy.call_deferred()
 
 
@@ -75,7 +99,7 @@ func _tidy() -> void:
 			(c as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# Back always sits on the left of the action bar, the primary action on the right
 	for c in footer.get_children():
-		if c is Button and (c as Button).text in ["Back", "Cancel"]:
+		if c is Button and (c as Button).text in ["Back", "Cancel", "Voltar"]:
 			footer.move_child(c, 0)
 
 
@@ -143,6 +167,8 @@ static func cycler(label: String, values: Array, index: int, on_change: Callable
 	var val_l := UiTheme.label("", 21, UiTheme.TEXT)
 	val_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	val_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	val_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	val_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	for l: Label in [name_l, val_l]:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(l)

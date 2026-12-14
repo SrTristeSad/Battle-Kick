@@ -16,6 +16,7 @@ const ACTIONS := [
 ]
 
 var device := "touch"
+var street_combat := false
 var opacity := 0.55
 var scale_k := 1.0
 var tilt := false
@@ -66,8 +67,12 @@ func _safe_right() -> float:
 func _small_buttons() -> Array:
 	## [id, label, center]: switch player above the stick zone, pause top centre.
 	var r := _r()
-	return [["switch", "SWITCH", Vector2(size.x - _safe_right() - r * 5.6, size.y - r * 1.0)],
+	var buttons := [["switch", "SWITCH", Vector2(size.x - _safe_right() - r * 5.6, size.y - r * 1.0)],
 		["pause", "II", Vector2(size.x * 0.5, r * 0.55)]]
+	if street_combat:
+		buttons.append(["attack", "HIT", Vector2(size.x - _safe_right() - r * 5.6, size.y - r * 2.8)])
+		buttons.append(["block", "BLOCK", Vector2(size.x - _safe_right() - r * 5.6, size.y - r * 4.4)])
+	return buttons
 
 
 func _hit(pos: Vector2) -> String:

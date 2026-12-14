@@ -55,7 +55,7 @@ static func device_label(dev: String) -> String:
 
 
 func _held(dev: String) -> Dictionary:
-	var h := {"pass": false, "shoot": false, "lob": false, "aerial": false, "switch": false, "pause": false}
+	var h := {"pass": false, "shoot": false, "lob": false, "aerial": false, "switch": false, "pause": false, "attack": false, "block": false}
 	var mv := Vector2.ZERO
 	if KB.has(dev):
 		var k: Dictionary = KB[dev]
@@ -72,11 +72,15 @@ func _held(dev: String) -> Dictionary:
 				if Input.is_physical_key_pressed(key):
 					h[b] = true
 		h["pause"] = Input.is_physical_key_pressed(KEY_ESCAPE) if dev == "kb1" else false
+		h["attack"] = Input.is_physical_key_pressed(KEY_F if dev == "kb1" else KEY_KP_4)
+		h["block"] = Input.is_physical_key_pressed(KEY_G if dev == "kb1" else KEY_KP_6)
 	elif dev == "touch" or dev.begins_with("remote"):
 		var pad := VirtualPads.get_pad(dev)
 		mv = pad["move"]
 		for b in ["pass", "shoot", "lob", "aerial", "switch", "pause"]:
 			h[b] = pad[b]
+		h["attack"] = pad.get("attack", false)
+		h["block"] = pad.get("block", false)
 	elif dev == "mouse":
 		# run towards the cursor; LMB pass, RMB shoot (hold for power), wheel click lob,
 		# side buttons volley / switch
@@ -92,6 +96,8 @@ func _held(dev: String) -> Dictionary:
 		h["lob"] = Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)
 		h["aerial"] = Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1) or Input.is_physical_key_pressed(KEY_SHIFT)
 		h["switch"] = Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON2) or Input.is_physical_key_pressed(KEY_TAB)
+		h["attack"] = Input.is_physical_key_pressed(KEY_F)
+		h["block"] = Input.is_physical_key_pressed(KEY_G)
 	elif dev.begins_with("joy"):
 		var id := int(dev.substr(3))
 		mv = Vector2(Input.get_joy_axis(id, JOY_AXIS_LEFT_X), Input.get_joy_axis(id, JOY_AXIS_LEFT_Y))
@@ -112,6 +118,8 @@ func _held(dev: String) -> Dictionary:
 		h["switch"] = Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_SHOULDER) or Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_SHOULDER) \
 			or Input.is_joy_button_pressed(id, JOY_BUTTON_TOUCHPAD)
 		h["pause"] = Input.is_joy_button_pressed(id, JOY_BUTTON_START)
+		h["attack"] = Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_STICK)
+		h["block"] = Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT) > 0.5
 		# motion sensors (DualSense, DualShock 4, Switch Pro, Joy-Con): optional tilt steering
 		if Game.settings.get("pad_tilt", false) and mv == Vector2.ZERO:
 			mv = _joy_tilt(id)
@@ -125,7 +133,7 @@ func poll(devices: Array) -> void:
 		var h := _held(dev)
 		var prev: Dictionary = _prev.get(dev, {})
 		var pend: Dictionary = _pending.get(dev, {})
-		for b in ["pass", "shoot", "lob", "aerial", "switch", "pause"]:
+		for b in ["pass", "shoot", "lob", "aerial", "switch", "pause", "attack", "block"]:
 			if h[b] and not prev.get(b, false):
 				pend[b + "_p"] = true
 			if not h[b] and prev.get(b, false):
@@ -157,6 +165,8 @@ func consume(dev: String, to_world: Callable) -> InputFrame:
 	f.aerial_pressed = pend.get("aerial_p", false)
 	f.switch_pressed = pend.get("switch_p", false)
 	f.shoot_released = pend.get("shoot_r", false)
+	f.attack_pressed = pend.get("attack_p", false)
+	f.block_held = h.get("block", false)
 	f.any_pressed = f.pass_pressed or f.shoot_pressed or f.lob_pressed or f.aerial_pressed
 	_pending[dev] = {"held": h}
 	return f

@@ -98,6 +98,7 @@ func set_state(s: int, t: float, sub: int = 0) -> void:
 
 
 func knock_down() -> void:
+	combat_guard_t = C.COMBAT_GRACE
 	blocking = false
 	set_state(C.ST_DOWN, C.DOWN_TIME)
 	vel *= 0.3

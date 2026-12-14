@@ -64,6 +64,7 @@ func _ready() -> void:
 		"roleplay": cfg.get("roleplay", false),
 		"auto_switch": Game.settings.get("auto_switch", true),
 		"fouls": Game.settings.get("fouls", true),
+		"street_combat": cfg.get("street_combat", true),
 		"humans": humans,
 		"kickoff": cfg.get("kickoff", 0),
 	})
@@ -111,6 +112,7 @@ func _ready() -> void:
 		add_child(layer)
 		touch = TouchControls.new()
 		touch.device = "touch"
+		touch.street_combat = sim.street_combat
 		layer.add_child(touch)
 		touch.pause_pressed.connect(func():
 			if in_replay:
@@ -132,6 +134,8 @@ func _ready() -> void:
 	hud.flash("KICK-OFF", "%s  vs  %s" % [sim.teams[0].name, sim.teams[1].name], 1.6)
 	if humans.size() > 0:
 		hud.hint.text = _hint_text(human_device[humans[0]["id"]])
+		if sim.street_combat and human_device[humans[0]["id"]] in ["kb1", "mouse"]:
+			hud.hint.text += " · F hit · G block"
 		if touch:
 			# keep the bottom edge free for thumbs: show the hint under the scoreboard
 			hud.hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)

@@ -11,7 +11,7 @@ static var mouse_anchor := Vector2(-1, -1)   # screen position of the mouse play
 
 
 static func blank() -> Dictionary:
-	return {"move": Vector2.ZERO, "pass": false, "shoot": false, "lob": false, "aerial": false, "switch": false, "pause": false}
+	return {"move": Vector2.ZERO, "pass": false, "shoot": false, "lob": false, "aerial": false, "switch": false, "pause": false, "attack": false, "block": false}
 
 
 static func get_pad(dev: String) -> Dictionary:

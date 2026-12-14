@@ -321,7 +321,7 @@ static func _carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) ->
 		var open := sim.lane_open(p.pos, q.pos, p.team)
 		var gain := (q.pos.x - p.pos.x) * dirx
 		var wide := absf(p.pos.y) > C.HZ * 0.45 and (p.pos.x * dirx) > C.HX * 0.45
-		if wide and absf(q.pos.y) < C.GOAL_HW * 2.0 and (q.pos.x * dirx) > C.HX * 0.5 and rng.randf() < 0.3:
+		if wide and absf(q.pos.y) < C.goal_half_width(sim.field_type) * 2.0 and (q.pos.x * dirx) > C.HX * 0.5 and rng.randf() < 0.3:
 			sim.lob_to(p, q.pos + q.vel * 0.7, t)
 			return
 		if pressure < 3.0 and rng.randf() < 0.8:

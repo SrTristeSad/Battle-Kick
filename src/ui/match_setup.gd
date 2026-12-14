@@ -21,7 +21,7 @@ const DIFFS := ["Easy", "Normal", "Hard", "Pro"]
 
 
 func _ready() -> void:
-	base("Practice" if practice else "Exhibition", "the opposition only fields a keeper" if practice else "", 760.0)
+	base("Practice" if practice else "Exhibition", "Sports court: keeper / Street: open goals" if practice else "", 760.0)
 	teams = Game.world_teams().duplicate()
 	if Game.career:
 		teams.insert(0, Game.career.user())
@@ -29,7 +29,7 @@ func _ready() -> void:
 	length_i = maxi(0, LENGTHS.find(float(Game.settings.get("length", 180))))
 	diff_i = int(Game.settings.get("difficulty", 1))
 	cam_i = int(Game.settings.get("camera", 0))
-	field_i = clampi(int(Game.settings.get("field_type", C.FIELD_COURT)), C.FIELD_COURT, C.FIELD_STONES)
+	field_i = C.normalize_field(int(Game.settings.get("field_type", C.FIELD_COURT)))
 	var names: Array = []
 	for t in teams:
 		names.append((t as TeamData).name)

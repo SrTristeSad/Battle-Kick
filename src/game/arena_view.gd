@@ -17,14 +17,18 @@ const LINE_PX_PER_M := 20.0
 var _low := false     # phone graphics profile
 var street := false
 var field_type := C.FIELD_COURT
+var surface_type := C.SURFACE_ASPHALT
+var marker_types: Array[int] = []
 var goal_markers: Array[Node3D] = []
 var fence_mat: ShaderMaterial
 var city_mat: ShaderMaterial
 const STREET_FENCE_HEIGHT := 2.6
 
 
-func build(home: TeamData, away: TeamData, street_court: bool = false, field: int = C.FIELD_COURT) -> void:
-	field_type = clampi(field, C.FIELD_COURT, C.FIELD_STONES)
+func build(home: TeamData, away: TeamData, street_court: bool = false, field: int = C.FIELD_COURT, surface: int = -1, markers: Array[int] = []) -> void:
+	field_type = C.normalize_field(field)
+	surface_type = (C.SURFACE_DIRT if field == C.FIELD_STONES else C.SURFACE_ASPHALT) if surface < 0 else clampi(surface, C.SURFACE_ASPHALT, C.SURFACE_DIRT)
+	marker_types = markers.duplicate() if markers.size() == 4 else C.marker_layout(42)
 	street = street_court or field_type != C.FIELD_COURT
 	var game := get_node_or_null("/root/Game") if is_inside_tree() else null
 	_low = game != null and game.low_graphics()
@@ -39,10 +43,11 @@ func build(home: TeamData, away: TeamData, street_court: bool = false, field: in
 		_goal(-1.0)
 	else:
 		_improvised_goals()
-	if field_type == C.FIELD_SANDALS:
-		_open_street_surroundings()
-	elif field_type == C.FIELD_STONES:
-		_dirt_surroundings()
+	if field_type == C.FIELD_STREET:
+		if surface_type == C.SURFACE_DIRT:
+			_dirt_surroundings()
+		else:
+			_open_street_surroundings()
 	elif street:
 		_street_surroundings()
 	else:
@@ -166,7 +171,7 @@ void fragment() {
 	m.shader = sh
 	m.set_shader_parameter("lines", _line_texture())
 	m.set_shader_parameter("street", street)
-	m.set_shader_parameter("field_type", field_type)
+	m.set_shader_parameter("field_type", 0 if field_type == C.FIELD_COURT else (2 if surface_type == C.SURFACE_DIRT else 1))
 	m.set_shader_parameter("size", Vector2(C.HX * 2.0, C.HZ * 2.0))
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(C.HX * 2.0 + C.GOAL_DEPTH * 2.0 + 0.4, C.HZ * 2.0 + 0.4)
@@ -181,7 +186,7 @@ void fragment() {
 	fm.mesh = floor_m
 	fm.position.y = -0.02
 	var outer_color := Color("333b41") if street else Color("202326")
-	if field_type == C.FIELD_STONES:
+	if field_type == C.FIELD_STREET and surface_type == C.SURFACE_DIRT:
 		outer_color = Color("80613b")
 	fm.material_override = Looks.mat(outer_color, 1.0)
 	add_child(fm)
@@ -458,11 +463,13 @@ func _improvised_goals() -> void:
 	for side: float in [-1.0, 1.0]:
 		for zside: float in [-1.0, 1.0]:
 			var marker := Node3D.new()
-			marker.name = "SandalGoalMarker" if field_type == C.FIELD_SANDALS else "StoneGoalMarker"
+			var marker_kind := marker_types[goal_markers.size()]
+			marker.name = "SandalGoalMarker" if marker_kind == C.MARKER_SANDAL else "StoneGoalMarker"
+			marker.set_meta("marker_kind", marker_kind)
 			marker.position = Vector3(side * C.HX, 0.0, zside * C.goal_half_width(field_type))
 			add_child(marker)
 			goal_markers.append(marker)
-			if field_type == C.FIELD_SANDALS:
+			if marker_kind == C.MARKER_SANDAL:
 				_sandal(marker, side, zside)
 			else:
 				_stone(marker, side, zside)

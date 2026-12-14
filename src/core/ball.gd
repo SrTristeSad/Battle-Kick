@@ -9,6 +9,7 @@ var last_touch: int = -1
 var in_goal: int = 0         # 0 = no, +1 = ball inside the +x goal, -1 = inside the -x goal
 var spin: float = 0.0        # visual only
 var field_type := C.FIELD_COURT
+var surface_type := C.SURFACE_ASPHALT
 var out_of_play := false
 var in_box := false          # entered a goal through the mouth (only then can it be a goal)
 
@@ -23,21 +24,15 @@ func reset(at: Vector2) -> void:
 
 
 func roll_decel() -> float:
-	match field_type:
-		C.FIELD_SANDALS:
-			return C.ASPHALT_ROLL_DECEL
-		C.FIELD_STONES:
-			return C.DIRT_ROLL_DECEL
-	return C.BALL_ROLL_DECEL
+	if field_type == C.FIELD_COURT:
+		return C.BALL_ROLL_DECEL
+	return C.DIRT_ROLL_DECEL if surface_type == C.SURFACE_DIRT or field_type == C.FIELD_STONES else C.ASPHALT_ROLL_DECEL
 
 
 func floor_restitution() -> float:
-	match field_type:
-		C.FIELD_SANDALS:
-			return C.ASPHALT_FLOOR_REST
-		C.FIELD_STONES:
-			return C.DIRT_FLOOR_REST
-	return C.BALL_FLOOR_REST
+	if field_type == C.FIELD_COURT:
+		return C.BALL_FLOOR_REST
+	return C.DIRT_FLOOR_REST if surface_type == C.SURFACE_DIRT or field_type == C.FIELD_STONES else C.ASPHALT_FLOOR_REST
 
 
 func on_ground() -> bool:

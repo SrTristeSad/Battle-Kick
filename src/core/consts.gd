@@ -19,8 +19,33 @@ const BOX_DEPTH := 7.0      # penalty box depth from the goal line
 const BOX_HW := 7.5         # penalty box half width
 
 # Field type is independent of combat rules.
-enum { FIELD_COURT, FIELD_SANDALS, FIELD_STONES }
-const FIELD_NAMES := ["Sports court", "Street - sandals", "Dirt field - stones"]
+enum { FIELD_COURT, FIELD_STREET }
+const FIELD_NAMES := ["Sports court", "Street - improvised goals"]
+# Legacy saved field IDs (1/2) both migrate to the same street rules.
+const FIELD_SANDALS := FIELD_STREET
+const FIELD_STONES := 2
+enum { SURFACE_ASPHALT, SURFACE_DIRT }
+enum { MARKER_SANDAL, MARKER_STONE }
+enum { LAYOUT_SANDALS, LAYOUT_STONES, LAYOUT_MIXED }
+
+static func normalize_field(field: int) -> int:
+	return FIELD_STREET if field == FIELD_STREET or field == FIELD_STONES else FIELD_COURT
+
+
+static func marker_layout(seed_value: int, layout: int = -1) -> Array[int]:
+	var local_rng := RandomNumberGenerator.new()
+	local_rng.seed = seed_value ^ 87421
+	var choice := local_rng.randi_range(LAYOUT_SANDALS, LAYOUT_MIXED) if layout < 0 else clampi(layout, LAYOUT_SANDALS, LAYOUT_MIXED)
+	var markers: Array[int] = []
+	for goal in 2:
+		if choice == LAYOUT_SANDALS:
+			markers.append_array([MARKER_SANDAL, MARKER_SANDAL])
+		elif choice == LAYOUT_STONES:
+			markers.append_array([MARKER_STONE, MARKER_STONE])
+		else:
+			var first := local_rng.randi_range(MARKER_SANDAL, MARKER_STONE)
+			markers.append_array([first, 1 - first])
+	return markers
 const IMPROVISED_GOAL_HW := 1.8
 const IMPROVISED_GOAL_H := 1.25
 const FIELD_RESTART_DELAY := 0.85

@@ -27,6 +27,8 @@ var auto_switch := true
 var fouls_on := true
 var street_combat := false
 var field_type := C.FIELD_COURT
+var surface_type := C.SURFACE_ASPHALT
+var goal_marker_types: Array[int] = []
 var traffic_enabled := false
 var traffic_until := INF
 var traffic_direction := 1.0
@@ -84,8 +86,17 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	roleplay = bool(opts.get("roleplay", false))
 	auto_switch = bool(opts.get("auto_switch", true))
 	street_combat = bool(opts.get("street_combat", false))
-	field_type = clampi(int(opts.get("field_type", C.FIELD_COURT)), C.FIELD_COURT, C.FIELD_STONES)
+	var raw_field := int(opts.get("field_type", C.FIELD_COURT))
+	field_type = C.normalize_field(raw_field)
+	var map_rng := RandomNumberGenerator.new()
+	map_rng.seed = int(opts.get("seed", 12345)) ^ 98267
+	var default_surface := C.SURFACE_DIRT if raw_field == C.FIELD_STONES else map_rng.randi_range(C.SURFACE_ASPHALT, C.SURFACE_DIRT)
+	surface_type = clampi(int(opts.get("surface_type", default_surface)), C.SURFACE_ASPHALT, C.SURFACE_DIRT)
+	goal_marker_types.clear()
+	if field_type == C.FIELD_STREET:
+		goal_marker_types = C.marker_layout(int(opts.get("seed", 12345)), int(opts.get("marker_layout", -1)))
 	ball.field_type = field_type
+	ball.surface_type = surface_type
 	traffic_enabled = field_type != C.FIELD_COURT and not practice and bool(opts.get("traffic", true))
 	traffic_rng.seed = int(opts.get("seed", 12345)) ^ 71913
 	traffic_until = traffic_rng.randf_range(C.TRAFFIC_MIN_INTERVAL, C.TRAFFIC_MAX_INTERVAL) if traffic_enabled else INF
@@ -103,7 +114,8 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 			p.power_kind = s % C.POWER_NAMES.size()
 			p.data = teams[t].players[s]
 			p.role = teams[t].role_of(s)
-			if practice and t == 1 and s != 0:
+			# Keep stable roster/replay indices; open street fields never field a keeper.
+			if (field_type == C.FIELD_STREET and s == 0) or (practice and t == 1 and (field_type == C.FIELD_STREET or s != 0)):
 				p.active = false
 				p.pos = Vector2(0, 99)
 			players.append(p)
@@ -752,6 +764,8 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 	if aim_z > 100.0:
 		if hint.length() > 0.3 and absf(hint.normalized().y) > 0.3:
 			aim_z = clampf(hint.normalized().y * 1.5, -1.0, 1.0) * (C.goal_half_width(field_type) - 0.4)
+		elif field_type == C.FIELD_STREET:
+			aim_z = 0.0
 		else:
 			var gk := keeper(1 - p.team)
 			var side := -signf(gk.pos.y - from.y * 0.3)
@@ -1528,6 +1542,8 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 
 
 func _keeper_saves() -> void:
+	if field_type == C.FIELD_STREET:
+		return
 	## A keeper gets one try per touch, decided when the ball first comes within reach.
 	## The decision uses the ball's closest approach to his body over the next moment,
 	## not its current distance: a ball flying at the keeper's body is always stopped

@@ -75,7 +75,7 @@ func _ready() -> void:
 	t0 = _mark("load_sim", t0)
 	arena = ArenaView.new()
 	add_child(arena)
-	arena.build(cfg["teams"][0], cfg["teams"][1], true, sim.field_type)
+	arena.build(cfg["teams"][0], cfg["teams"][1], true, sim.field_type, sim.surface_type, sim.goal_marker_types)
 	if sim.traffic_enabled:
 		traffic_car = TrafficCar.new()
 		add_child(traffic_car)
@@ -526,6 +526,11 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 	var i := 5
 	for k in sim.players.size():
 		var v := views[k] as PlayerView
+		if sim.field_type == C.FIELD_STREET:
+			v.visible = (sim.players[k] as SimPlayer).active
+			if not v.visible:
+				i += 7
+				continue
 		v.combat_blocking = false
 		v.combat_swing_t = 0.0
 		v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt * 0.6)

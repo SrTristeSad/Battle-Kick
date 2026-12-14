@@ -77,3 +77,7 @@ O placar e o cartão do jogador ficam nos cantos, com energia e resistência jun
 ## Português brasileiro
 
 Menus, controles, partida, carreira, editor de equipe, atributos, opções, mensagens e estatísticas em português brasileiro. Nomes de clubes e jogadores, marcas e identificadores de dados permanecem intactos. Textos de temporadas anteriores em inglês são convertidos na apresentação, sem reescrever os arquivos de carreira.
+
+## Identidade visual dos cenários
+
+Fut Fight recebe piso esportivo azul, áreas de goleiro em tom escuro, contorno dourado, linhas que seguem as curvas da quadra e passarela lateral. A mureta frontal foi reduzida visualmente a 20 cm, sem alterar as colisões de rebote simuladas. Gozinho preserva as ruas de asfalto e terra, os modelos de bairro existentes, os gols de sandálias e pedras e a interrupção dos carros. Calçadas recebem material de pavimento, detalhes baixos de drenagem e sinalização fora da área jogável. Iluminação mais neutra. Nenhuma regra física, tamanho de gol ou dimensão de campo mudou. A direção de cores é provisória até avaliação visual pelo jogador.

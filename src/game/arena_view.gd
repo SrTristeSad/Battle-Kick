@@ -26,6 +26,13 @@ var neighborhood_near: Node3D
 var neighborhood_models: Array[Node3D] = []
 var fence_mat: ShaderMaterial
 var city_mat: ShaderMaterial
+var surface_detail: Node3D
+var court_trim: Node3D
+var front_wall_sections: Array[MeshInstance3D] = []
+const COURT_BLUE := Color("347a9b")
+const COURT_ZONE := Color("24536b")
+const COURT_EDGE := Color("d99b48")
+const FRONT_WALL_H := 0.20
 const STREET_FENCE_HEIGHT := 2.6
 
 
@@ -47,6 +54,8 @@ func build(home: TeamData, away: TeamData, street_court: bool = false, field: in
 		_boards()
 		_goal(1.0)
 		_goal(-1.0)
+		if street:
+			_build_court_trim()
 	else:
 		_improvised_goals()
 	if field_type == C.FIELD_STREET:
@@ -55,6 +64,7 @@ func build(home: TeamData, away: TeamData, street_court: bool = false, field: in
 		else:
 			_open_street_surroundings()
 		_build_neighborhood()
+		_build_street_detail()
 	elif street:
 		_street_surroundings()
 	else:
@@ -99,6 +109,25 @@ func _line_texture() -> ImageTexture:
 			img.fill_rect(Rect2i(sx, h / 2 - gw, 3, gw * 2), line)
 		img.generate_mipmaps()
 		return ImageTexture.create_from_image(img)
+	# Boundary follows the rounded physics perimeter instead of square corners.
+	var corner := roundi(C.CORNER_R * LINE_PX_PER_M)
+	img.fill_rect(Rect2i(corner, 0, w - corner * 2, lw), line)
+	img.fill_rect(Rect2i(corner, h - lw, w - corner * 2, lw), line)
+	img.fill_rect(Rect2i(0, corner, lw, h - corner * 2), line)
+	img.fill_rect(Rect2i(w - lw, corner, lw, h - corner * 2), line)
+	for sx in [0, 1]:
+		for sy in [0, 1]:
+			var cx := corner if sx == 0 else w - corner - 1
+			var cy := corner if sy == 0 else h - corner - 1
+			for ox in range(-corner, corner + 1):
+				if (sx == 0 and ox > 0) or (sx == 1 and ox < 0):
+					continue
+				for oy in range(-corner, corner + 1):
+					if (sy == 0 and oy > 0) or (sy == 1 and oy < 0):
+						continue
+					var d := Vector2(ox, oy).length()
+					if d >= corner - lw and d <= corner:
+						img.set_pixel(clampi(cx + ox, 0, w - 1), clampi(cy + oy, 0, h - 1), line)
 	img.fill_rect(Rect2i(w / 2 - 1, 0, lw, h), line)
 	_circle(img, Vector2(w / 2.0, h / 2.0), 3.0 * LINE_PX_PER_M, lw, line)
 	_disc(img, Vector2(w / 2.0, h / 2.0), 3, line)
@@ -127,6 +156,12 @@ uniform vec3 grass_b : source_color = vec3(0.15, 0.29, 0.13);
 uniform vec2 size = vec2(40.0, 24.0);
 uniform bool street = false;
 uniform int field_type = 0;
+uniform vec3 court_main : source_color = vec3(0.20, 0.48, 0.61);
+uniform vec3 court_zone : source_color = vec3(0.14, 0.33, 0.42);
+uniform vec3 court_edge : source_color = vec3(0.85, 0.61, 0.28);
+uniform float corner_radius = 3.5;
+uniform float box_depth = 7.0;
+uniform float box_half_width = 7.5;
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -145,19 +180,21 @@ void fragment() {
 	g = mix(g, vec3(0.3, 0.33, 0.2), wear);
 	vec2 uv = (w + size * 0.5) / size;
 	float l = texture(lines, clamp(uv, vec2(0.001), vec2(0.999))).a;
-	if (street) {
-		// Worn painted concrete; the perimeter stays desaturated teal.
-		vec2 edge = size * 0.5 - abs(w);
-		float border = 1.0 - smoothstep(0.35, 0.48, min(edge.x, edge.y));
-		g = mix(vec3(0.12, 0.32, 0.30), vec3(0.20, 0.235, 0.26), border);
-		float patches = vnoise(w * 0.37) * 0.12 + vnoise(w * 2.1) * 0.045;
-		g += patches * 0.50 - 0.0325;
-		vec2 joints = abs(fract(w / 4.0 + 0.5) - 0.5);
-		float seam = 1.0 - smoothstep(0.003, 0.008, min(joints.x, joints.y));
-		g *= 1.0 - seam * 0.08;
-		g += (hash(floor(w * 45.0)) - 0.5) * 0.045;
-		l *= 0.88 + vnoise(w * 8.0) * 0.12;
+	if (street && field_type == 0) {
+		// Painted sports surface: one clear playing area, contrasting penalty
+		// boxes and a warm trim outside the rounded rebound boundary.
+		vec2 q = abs(w) - (size * 0.5 - vec2(corner_radius));
+		float signed_dist = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - corner_radius;
+		float zone = smoothstep(-0.07, 0.07, abs(w.x) - (size.x * 0.5 - box_depth)) *
+			(1.0 - smoothstep(-0.07, 0.07, abs(w.y) - box_half_width));
+		g = mix(court_main, court_zone, zone);
+		g *= 0.96 + n * 0.10;
+		float edge = smoothstep(-0.32, -0.18, signed_dist) * (1.0 - smoothstep(0.16, 0.30, signed_dist));
+		g = mix(g, court_edge, edge);
+		g = mix(g, vec3(0.13, 0.17, 0.20), smoothstep(0.25, 0.48, signed_dist));
+		l *= 1.0 - smoothstep(0.07, 0.23, signed_dist);
 	}
+
 	if (field_type == 1) {
 		g = vec3(0.255, 0.275, 0.29) + (vnoise(w * 0.5) - 0.5) * 0.06;
 		g += (hash(floor(w * 55.0)) - 0.5) * 0.08;
@@ -178,6 +215,12 @@ void fragment() {
 	m.shader = sh
 	m.set_shader_parameter("lines", _line_texture())
 	m.set_shader_parameter("street", street)
+	m.set_shader_parameter("court_main", COURT_BLUE)
+	m.set_shader_parameter("court_zone", COURT_ZONE)
+	m.set_shader_parameter("court_edge", COURT_EDGE)
+	m.set_shader_parameter("corner_radius", C.CORNER_R)
+	m.set_shader_parameter("box_depth", C.BOX_DEPTH)
+	m.set_shader_parameter("box_half_width", C.BOX_HW)
 	m.set_shader_parameter("field_type", 0 if field_type == C.FIELD_COURT else (2 if surface_type == C.SURFACE_DIRT else 1))
 	m.set_shader_parameter("size", Vector2(hx * 2.0, hz * 2.0))
 	var pm := PlaneMesh.new()
@@ -336,11 +379,19 @@ void fragment() {
 func _street_board(mid: Vector2, normal: Vector2, yaw: float, length: float, ad: String, tint: Color) -> void:
 	var outer := mid + normal * 0.1
 	var p := Vector3(outer.x, 0, outer.y)
-	var parent: Node3D = near_stand if mid.y > hz - 0.25 else self
-	var concrete := Looks.mat(Color("535b5e"), 0.98)
-	var base := _box_at(Vector3(length + 0.04, BOARD_H, 0.2), p + Vector3.UP * BOARD_H * 0.5, yaw, concrete)
+	# The near half of the rebound wall is only a low visual edge.
+	# The independent SimBall collision boundary remains full height.
+	var front := mid.y > hz - C.CORNER_R - 0.15
+	var parent: Node3D = near_stand if front else self
+	var wall_h := FRONT_WALL_H if front else BOARD_H
+	var concrete := Looks.mat(Color("334953"), 0.98)
+	var base := _box_at(Vector3(length + 0.04, wall_h, 0.20), p + Vector3.UP * wall_h * 0.5, yaw, concrete)
 	base.name = "ReboundWall"
-	_box_at(Vector3(length + 0.04, 0.12, 0.24), p + Vector3.UP * 0.12, yaw, Looks.mat(Color("303a3d")))
+	if front:
+		front_wall_sections.append(base)
+	var cap := _box_at(Vector3(length + 0.04, 0.065, 0.24), p + Vector3.UP * (wall_h + 0.02), yaw, Looks.mat(COURT_EDGE, 0.8))
+	cap.name = "ReboundWallTrim"
+	_box_at(Vector3(length + 0.04, 0.06, 0.24), p + Vector3.UP * 0.035, yaw, Looks.mat(Color("202f36")))
 	var fence := MeshInstance3D.new()
 	fence.name = "ChainLink"
 	var mesh := QuadMesh.new()
@@ -359,7 +410,7 @@ func _street_board(mid: Vector2, normal: Vector2, yaw: float, length: float, ad:
 	var post := _box_at(Vector3(0.085, STREET_FENCE_HEIGHT, 0.085), p - tangent * (length * 0.5) + Vector3.UP * (BOARD_H + STREET_FENCE_HEIGHT * 0.5), yaw, steel)
 	if parent != self:
 		post.reparent(parent, false)
-	if ad != "" and length > 4.0:
+	if ad != "" and length > 4.0 and not front:
 		var label := Label3D.new()
 		label.name = "CourtMural"
 		label.text = ad
@@ -373,6 +424,33 @@ func _street_board(mid: Vector2, normal: Vector2, yaw: float, length: float, ad:
 		label.position = Vector3(inside.x, 0.56, inside.y)
 		label.rotation.y = atan2(-normal.x, -normal.y)
 		add_child(label)
+
+
+func _build_court_trim() -> void:
+	court_trim = Node3D.new()
+	court_trim.name = "FutFightArchitecture"
+	add_child(court_trim)
+	# Low platforms and a painted walkway frame the court from the high camera.
+	var walkway := Looks.mat(Color("44545b"), 0.95)
+	var rim := Looks.mat(Color("293941"), 0.90)
+	for side: float in [-1.0, 1.0]:
+		var strip := _box_at(Vector3(hx * 2.0 + 3.8, 0.08, 2.4), Vector3(0, -0.045, side * (hz + 1.43)), 0.0, walkway)
+		strip.name = "CourtWalkway"
+		strip.reparent(court_trim, false)
+		var outer := _box_at(Vector3(hx * 2.0 + 3.8, 0.14, 0.22), Vector3(0, 0.035, side * (hz + 2.72)), 0.0, rim)
+		outer.reparent(court_trim, false)
+	# Name painted on the ground behind the far touchline, not over players.
+	var sign := Label3D.new()
+	sign.name = "FutFightFloorSign"
+	sign.text = "FUT FIGHT"
+	sign.font_size = 128
+	sign.pixel_size = 0.014
+	sign.rotation.x = -PI * 0.5
+	sign.position = Vector3(0, 0.025, -hz - 1.35)
+	sign.modulate = Color("e1b56c")
+	sign.outline_size = 0
+	sign.shaded = false
+	court_trim.add_child(sign)
 
 
 func _city_facade() -> ShaderMaterial:
@@ -539,13 +617,74 @@ func _stone(marker: Node3D, side: float, zside: float) -> void:
 	marker.rotation.y = side * zside * 0.75
 
 
+func _sidewalk_material() -> ShaderMaterial:
+	# One tiled surface per side, rather than hundreds of individual bricks.
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+varying vec3 world_at;
+void vertex() { world_at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 uv = world_at.xz / vec2(0.92, 0.58);
+	uv.x += floor(uv.y) * 0.5;
+	vec2 tile = floor(uv);
+	vec2 f = fract(uv);
+	float gap = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+	float seam = smoothstep(0.015, 0.045, gap);
+	float variation = fract(sin(dot(tile, vec2(19.7, 37.1))) * 43758.54);
+	vec3 stone = vec3(0.46, 0.47, 0.45) * (0.90 + variation * 0.18);
+	ALBEDO = mix(vec3(0.28, 0.30, 0.29), stone, seam);
+	ROUGHNESS = 0.98;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	return material
+
+
 func _open_street_surroundings() -> void:
-	var sidewalk := Looks.mat(Color("83878a"), 0.98)
-	var curb := Looks.mat(Color("b5b0a2"), 0.95)
+	var sidewalk := _sidewalk_material()
+	var curb := Looks.mat(Color("c0bcb0"), 0.95)
 	for side: float in [-1.0, 1.0]:
 		var z := side * (hz + 2.09)
 		_box_at(Vector3(72.0, 0.10, 4.0), Vector3(0, 0.025, z), 0, sidewalk)
 		_box_at(Vector3(72.0, 0.17, 0.18), Vector3(0, 0.08, side * (hz + 0.09)), 0, curb)
+
+
+func _build_street_detail() -> void:
+	surface_detail = Node3D.new()
+	surface_detail.name = "StreetGroundDetail"
+	add_child(surface_detail)
+	# Flat gutter / shoulder textures remain outside the road and evacuation
+	# area. There are no extra physics bodies or obstacles.
+	for side: float in [-1.0, 1.0]:
+		var color := Color("3d474c") if surface_type == C.SURFACE_ASPHALT else Color("8b7554")
+		var strip := _box_at(Vector3(72.0, 0.012, 0.28), Vector3(0, 0.012, side * (hz + 0.38)), 0.0, Looks.mat(color, 1.0))
+		strip.name = "StreetShoulder"
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		strip.reparent(surface_detail, false)
+		# Short drainage grates on asphalt, farther from the ball and feet.
+		if surface_type == C.SURFACE_ASPHALT:
+			for x: float in [-11.0, -3.5, 4.0, 11.0]:
+				var grate := _box_at(Vector3(0.70, 0.012, 0.26), Vector3(x, 0.084, side * (hz + 0.65)), 0.0, Looks.mat(Color("42494a"), 0.85))
+				grate.name = "DrainCover"
+				grate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				grate.reparent(surface_detail, false)
+	# Small, flat painted road warnings beyond the goals. No nets, goal posts
+	# or decorative objects are introduced into the improvised playing area.
+	if surface_type == C.SURFACE_ASPHALT:
+		for side: float in [-1.0, 1.0]:
+			var warning := Label3D.new()
+			warning.name = "SlowRoadMark"
+			warning.text = "DEVAGAR"
+			warning.font_size = 96
+			warning.pixel_size = 0.012
+			warning.rotation = Vector3(-PI * 0.5, 0.0, side * PI * 0.5)
+			warning.position = Vector3(side * (hx + 4.5), 0.018, 0)
+			warning.modulate = Color("d7cdb4")
+			warning.outline_size = 0
+			warning.shaded = false
+			surface_detail.add_child(warning)
 
 
 func _add_neighborhood_model(model: Node3D, parent: Node3D, at: Vector3, yaw: float, id: String) -> void:
@@ -969,8 +1108,8 @@ func _roof() -> void:
 func _lights() -> void:
 	var key := DirectionalLight3D.new()
 	key.rotation = Vector3(deg_to_rad(-62), deg_to_rad(22), 0)
-	key.light_energy = 0.85
-	key.light_color = Color("ffe3b5") if street else Color(1.0, 0.97, 0.92)
+	key.light_energy = 0.95 if field_type == C.FIELD_STREET else 0.87
+	key.light_color = Color("ffeed4") if street else Color(1.0, 0.97, 0.92)
 	key.shadow_enabled = true
 	key.shadow_blur = 1.5
 	key.directional_shadow_max_distance = 80.0
@@ -986,7 +1125,7 @@ func _lights() -> void:
 	env.background_color = Color("263b52") if street else Color("07090c")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("aab4c0")
-	env.ambient_light_energy = 0.48 if street else 0.32
+	env.ambient_light_energy = 0.63 if street else 0.40
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.95
 	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -1003,8 +1142,8 @@ func _lights() -> void:
 		env.glow_enabled = false
 		key.shadow_enabled = false
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 0.92
+	env.adjustment_contrast = 1.02
+	env.adjustment_saturation = 1.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)

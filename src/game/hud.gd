@@ -33,6 +33,8 @@ var combat_block: StyleBoxFlat
 var ability_panel: VBoxContainer
 var ability_label: Label
 var ability_energy: ProgressBar
+var ability_status: Label
+var ability_fills: Array[StyleBoxFlat] = []
 
 
 func build(sim: MatchSim, title: String, shirt: Array) -> void:
@@ -166,7 +168,7 @@ func _build_ability_panel() -> void:
 	ability_panel.offset_left = -270.0
 	ability_panel.offset_right = -18.0
 	ability_panel.offset_top = 16.0
-	ability_panel.offset_bottom = 64.0
+	ability_panel.offset_bottom = 88.0
 	ability_label = UiTheme.label("", 16, Color("e9d5ff"))
 	ability_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ability_panel.add_child(ability_label)
@@ -176,8 +178,13 @@ func _build_ability_panel() -> void:
 	ability_energy.custom_minimum_size = Vector2(240, 12)
 	ability_energy.max_value = C.POWER_MAX
 	ability_energy.add_theme_stylebox_override("background", _bar_style(Color("24213a")))
-	ability_energy.add_theme_stylebox_override("fill", _bar_style(Color("a78bfa")))
+	for color in Looks.POWER_COLORS:
+		ability_fills.append(_bar_style(color))
+	ability_energy.add_theme_stylebox_override("fill", ability_fills[0])
 	ability_panel.add_child(ability_energy)
+	ability_status = UiTheme.label("", 13, UiTheme.MUTED)
+	ability_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ability_panel.add_child(ability_status)
 	ability_panel.hide()
 
 
@@ -192,13 +199,18 @@ func update_ability(sim: MatchSim, show_panel: bool) -> void:
 		return
 	var p := sim.players[idx] as SimPlayer
 	var status := "READY"
-	if p.power_cd > 0.0:
-		status = "%.1fs" % p.power_cd
+	if p.power_t > 0.0:
+		status = "ACTIVE %.1fs" % p.power_t
+	elif p.power_cd > 0.0:
+		status = "COOLDOWN %.1fs" % p.power_cd
 	elif p.power_energy < C.POWER_COST:
 		status = "CHARGING"
 	elif p.power_kind == C.POWER_FIRE and sim.ball.owner != idx:
 		status = "NEED BALL"
-	ability_label.text = "%s · %d/100 · %s" % [C.POWER_NAMES[p.power_kind], roundi(p.power_energy), status]
+	ability_label.text = "%s · %d/100" % [C.POWER_NAMES[p.power_kind], roundi(p.power_energy)]
+	ability_label.add_theme_color_override("font_color", Looks.power_color(p.power_kind))
+	ability_status.text = status
+	ability_energy.add_theme_stylebox_override("fill", ability_fills[p.power_kind])
 	ability_energy.value = p.power_energy
 	ability_panel.show()
 

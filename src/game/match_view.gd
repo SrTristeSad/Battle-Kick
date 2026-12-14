@@ -89,8 +89,15 @@ func _ready() -> void:
 		var p := sp as SimPlayer
 		var v := PlayerView.new()
 		add_child(v)
+		# Preserve roster indices without loading unused street bench/keeper rigs.
+		if sim.field_type == C.FIELD_STREET and not p.active:
+			v.hide()
+			views.append(v)
+			prev_pos.append(p.pos)
+			continue
 		var k: Array = kits[p.team]
-		v.build(k[0], k[1], p.data, k[2] if p.is_gk() else Color(0, 0, 0, 0))
+		var style := p.power_kind if sim.field_type == C.FIELD_STREET else -1
+		v.build(k[0], k[1], p.data, k[2] if p.is_gk() else Color(0, 0, 0, 0), style)
 		v.team_marker = Game.settings.get("markers", "all") == "all"
 		if Game.dbg("no_players"):
 			v.model.visible = false
@@ -267,7 +274,7 @@ func _handle_events() -> void:
 				sfx.play("whistle", -6.0)
 			"power_activate":
 				var p := sim.players[e["by"]] as SimPlayer
-				_combat_popup(p.pos, C.POWER_NAMES[p.power_kind], Color("a78bfa"))
+				_combat_popup(p.pos, C.POWER_NAMES[p.power_kind], Looks.power_color(p.power_kind))
 			"fire_shot":
 				fire_touch = sim.touch_id
 				cam.shake = maxf(cam.shake, 0.20)
@@ -476,6 +483,8 @@ func _pose_from_sim(f: float, dt: float) -> void:
 			continue
 		var pos: Vector2 = (prev_pos[i] as Vector2).lerp(p.pos, f)
 		v.combat_blocking = sim.street_combat and p.blocking
+		var ability_on := p.power_t > 0.0 or (p.power_kind == C.POWER_FIRE and p.power_cd > C.POWER_CD - 0.40)
+		v.set_power_visual(sim.street_combat and sim.phase == C.PH_PLAY and ability_on)
 		v.pose(pos, p.facing.angle(), p.state, p.anim, p.vel.length(), p.state_t, 0.0 if paused or done else dt)
 		var slot := -1
 		if p.human >= 0:
@@ -506,6 +515,7 @@ func _pose_traffic(dt: float) -> void:
 		var face := Vector2(0.0, -side if coming_back else side).angle() if walking else p.facing.angle()
 		v.combat_blocking = false
 		v.combat_swing_t = 0.0
+		v.set_power_visual(false)
 		v.pose(display_pos, face, C.ST_RUN, 0, 2.5 if walking else 0.0, 0.0, 0.0 if paused else dt)
 		v.set_controller(_human_slot(p.human) if p.human >= 0 else -1)
 	var bp := sim.ball.pos
@@ -533,6 +543,7 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 				continue
 		v.combat_blocking = false
 		v.combat_swing_t = 0.0
+		v.set_power_visual(false)
 		v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt * 0.6)
 		v.set_controller(-1)
 		i += 7

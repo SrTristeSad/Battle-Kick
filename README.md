@@ -29,3 +29,7 @@ Durante partidas de rua, carros passam periodicamente. A pausa só inicia durant
 ## Bairro e veículos
 
 Os modelos CC0 de Quaternius (Ultimate Textured Building Pack e Toon Shooter Game Kit) e Kenney (Car Kit 3.1) substituem as fachadas e carros provisórios no futebol de rua. Consulte `assets/neighborhood/LICENSES.md` e `manifest.json` para procedência e hashes. Casas e comércios variam em ambos os lados; as construções mais próximas são ocultadas nas câmeras baixas/laterais para preservar a visão do jogo. Os carros estacionados ficam além dos gols. O sedã em movimento usa rodas separadas com rotação visual. Não foram alteradas as dimensões, a lógica dos gols ou os poderes.
+
+## Identidade dos jogadores de rua
+
+Os três poderes têm detalhes de roupa próprios (força: dourado, velocidade: ciano, chute flamejante: laranja), com cores predominantes do time preservadas. O material usa a geometria e as animações originais para variar as camisetas, tênis, meias e munhequeiras. Os detalhes acendem durante a ativação e voltam ao normal no replay ou na passagem dos carros. A interface distingue energia, duração ativa e recarga. A quadra mantém seus uniformes esportivos. O modo de rua cria somente os modelos dos atletas ativos, preservando os índices do elenco para a simulação.

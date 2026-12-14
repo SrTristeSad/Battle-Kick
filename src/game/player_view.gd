@@ -25,6 +25,9 @@ var oneshot_min := 0.0
 var tilt := 0.0                 # sideways body tilt (keeper dive), reset every frame
 var combat_swing_t := 0.0
 var combat_blocking := false
+var street_style := -1
+var kit_materials: Array[ShaderMaterial] = []
+var ability_glowing := false
 const COMBAT_SWING_TIME := 0.32
 
 var catch_low := false          # set by the match view before a keeper catch
@@ -34,8 +37,9 @@ const JOG_SPEED := 3.3
 const SPRINT_SPEED := 6.0
 
 
-func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0, 0, 0)) -> void:
+func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0, 0, 0), style_index: int = -1) -> void:
 	var is_gk := gk_kit.a > 0.0
+	street_style = -1 if is_gk else style_index
 	var shirt := gk_kit if is_gk else kit1
 	var shorts := Color("1f2937") if is_gk else kit2
 	var socks := shorts if is_gk else kit1
@@ -50,7 +54,9 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 			var mi := c as MeshInstance3D
 			if mi.name.begins_with("SuperHero"):
 				mi.mesh = CharacterLib.body_mesh(mi.mesh)
-				mi.material_override = CharacterLib.body_material(shirt, shorts, socks, skin, is_gk)
+				var kit := CharacterLib.body_material(shirt, shorts, socks, skin, is_gk, street_style, Looks.power_color(street_style))
+				mi.material_override = kit
+				kit_materials.append(kit)
 			elif mi.name.begins_with("Eyebrows"):
 				_tint(mi, hair_c)
 	var styles := ["parted", "", "buzzed", "long"]
@@ -174,6 +180,16 @@ func set_controller(human_slot: int) -> void:
 	tag.text = "P%d" % (human_slot + 1)
 	tag.modulate = c
 	tag.outline_modulate = Color(0, 0, 0, 0.8)
+
+
+func set_power_visual(active: bool) -> void:
+	# Never leave a live-match glow visible during a replay or traffic break.
+	var enabled := active and street_style >= 0
+	if enabled == ability_glowing:
+		return
+	ability_glowing = enabled
+	for mat in kit_materials:
+		mat.set_shader_parameter("ability_active", 1.0 if enabled else 0.0)
 
 
 func begin_combat_swing() -> void:

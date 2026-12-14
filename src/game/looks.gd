@@ -7,6 +7,12 @@ const HAIR_COLOR := [Color("161412"), Color("3b2a1e"), Color("6b4a2f"), Color("b
 const HAIR_NAMES := ["Parted", "Bald", "Buzzed", "Long"]
 const BEARD_NAMES := ["None", "Beard"]
 const HUMAN_COLORS := [Color("38bdf8"), Color("f43f5e"), Color("a3e635"), Color("fbbf24")]
+# Ability colours are independent of the team kit.
+const POWER_COLORS := [Color("f5c451"), Color("42d9ef"), Color("ff7548")]
+
+
+static func power_color(kind: int) -> Color:
+	return POWER_COLORS[clampi(kind, 0, POWER_COLORS.size() - 1)]
 
 static var _cache := {}
 

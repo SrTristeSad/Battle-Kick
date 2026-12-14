@@ -5,14 +5,14 @@ extends Screen
 
 func _ready() -> void:
 	base("BATTLE KICK", "FUTEBOL ARCADE  •  PODERES  •  DISPUTAS", 700.0)
-	var street_button := UiTheme.primary(UiTheme.button("FUTEBOL DE RUA  |  3 x 3", func(): open_mode(C.FIELD_STREET), 600))
-	street_button.custom_minimum_size.y = 70
-	content.add_child(street_button)
-	content.add_child(UiTheme.label("Golzinho de sandálias e pedras, sem goleiros.", 18, UiTheme.MUTED))
-	var court_button := UiTheme.button("FUTEBOL DE QUADRA  |  6 x 6", func(): open_mode(C.FIELD_COURT), 600)
+	var court_button := UiTheme.primary(UiTheme.button("FUT FIGHT  |  6 x 6", func(): open_mode(C.FIELD_COURT), 600))
 	court_button.custom_minimum_size.y = 70
 	content.add_child(court_button)
 	content.add_child(UiTheme.label("Quadra, traves, redes e goleiros.", 18, UiTheme.MUTED))
+	var street_button := UiTheme.button("GOZINHO  |  3 x 3", func(): open_mode(C.FIELD_STREET), 600)
+	street_button.custom_minimum_size.y = 70
+	content.add_child(street_button)
+	content.add_child(UiTheme.label("Futebol de rua com sandálias e pedras, sem goleiros.", 18, UiTheme.MUTED))
 	content.add_child(Screen.section("Outros modos"))
 	var row := Screen.hbox(12)
 	content.add_child(row)

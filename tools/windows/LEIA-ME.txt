@@ -4,4 +4,4 @@ Extraia todos os arquivos antes de jogar. Execute Iniciar.bat ou BattleKick.exe.
 Nao e preciso instalar o Godot. O jogo usa OpenGL (Compatibilidade).
 Caso nao abra, envie BattleKick.log e a mensagem de erro do Windows.
 WASD: mover | J: passe | K/Espaco: chute | F: golpe | G: defesa | R: poder
-Exhibition > Street - improvised goals: golzinho 3 x 3.
+Fut Fight: quadra 6 x 6. Gozinho: futebol de rua 3 x 3.

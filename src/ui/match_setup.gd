@@ -22,7 +22,7 @@ const DIFFS := ["Easy", "Normal", "Hard", "Pro"]
 
 
 func _ready() -> void:
-	var title := "Treino" if practice else ("Futebol de rua" if selected_field == C.FIELD_STREET else "Futebol de quadra")
+	var title := "Treino" if practice else ("Gozinho" if selected_field == C.FIELD_STREET else "Fut Fight")
 	var subtitle := "3 × 3 • Sem goleiros" if selected_field == C.FIELD_STREET else ("6 × 6 • Com goleiros" if selected_field == C.FIELD_COURT else "Escolha o cenário")
 	base(title, subtitle, 760.0)
 	teams = Game.world_teams().duplicate()
@@ -65,7 +65,7 @@ func _ready() -> void:
 		content.add_child(Screen.cycler(InputRouter.device_label(dev), sides, assign[dev], func(i): assign[dev] = i))
 	content.add_child(Screen.section("Partida"))
 	if selected_field < 0:
-		content.add_child(Screen.cycler("Campo", ["Quadra 6 x 6", "Rua 3 x 3"], field_i, func(i):
+		content.add_child(Screen.cycler("Campo", ["Fut Fight 6 x 6", "Gozinho 3 x 3"], field_i, func(i):
 			field_i = i
 			_refresh()))
 	if not practice:
@@ -112,7 +112,7 @@ func _start() -> void:
 	var cfg := {
 		"teams": [home, away], "humans": humans, "length": 0.0 if practice else LENGTHS[length_i],
 		"difficulty": d, "practice": practice, "roleplay": roleplay, "camera": cam_i, "seed": randi(),
-		"replays": Game.settings.get("replays", true), "title": "Practice" if practice else "Exhibition",
+		"replays": Game.settings.get("replays", true), "title": "Treino" if practice else C.FIELD_NAMES[field_i],
 		"field_type": field_i, "street_combat": true,
 	}
 	var again := func(_r): Game.show_menu(_repeat_screen())

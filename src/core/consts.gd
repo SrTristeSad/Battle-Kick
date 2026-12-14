@@ -20,7 +20,7 @@ const BOX_HW := 7.5         # penalty box half width
 
 # Field type is independent of combat rules.
 enum { FIELD_COURT, FIELD_STREET }
-const FIELD_NAMES := ["Sports court", "Street - improvised goals"]
+const FIELD_NAMES := ["Fut Fight", "Gozinho"]
 # Legacy saved field IDs (1/2) both migrate to the same street rules.
 const FIELD_SANDALS := FIELD_STREET
 const FIELD_STONES := 2

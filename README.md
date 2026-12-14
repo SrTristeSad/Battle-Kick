@@ -13,20 +13,15 @@ Futebol de rua 3D com combate e poderes sobrenaturais, para PC e Android, em God
 3. Integrar combate, resistência, atordoamento e poderes com recarga.
 4. Testar IA, controles PC/Android e equilíbrio de jogo.
 
-As regras de combate são propostas de desenvolvimento; ainda não estão implementadas.
+Combate, energia e três poderes iniciais estão implementados, com testes automatizados.
 
-## Quadra urbana
+## Modos selecionáveis
 
-O modo de rua utiliza concreto pintado, paredes de rebote, alambrados, bancos, iluminação e cenário urbano procedurais. A arena clássica permanece disponível pela configuração `street_combat: false`. A superfície e as decorações não alteram o motor de física. Arte e iluminação ainda precisam de revisão visual em partida.
+- **Sports court:** quadra esportiva com traves, redes, rebotes e goleiros (6 contra 6).
+- **Street - improvised goals:** futebol de rua sem goleiros (5 contra 5 inicialmente). A cada partida, os gols são marcados por sandálias, pedras ou uma de cada por gol. A combinação é visual e não altera as regras. Asfalto e terra são variações de cenário e atrito, independentes dos marcadores.
 
-## Campos selecionáveis
+No futebol de rua, a bola fora retorna à equipe adversária após uma reposição rápida. A abertura inicial é de 3,6 m, com altura virtual de 1,25 m. Não há redes nem paredes invisíveis. Os dois modos mantêm combate e poderes. A configuração antiga de campo de pedras é migrada para o mesmo modo de rua.
 
-- **Sports court:** quadra esportiva com traves, redes e rebotes.
-- **Street - sandals:** rua asfaltada com duas sandálias por gol.
-- **Dirt field - stones:** terreno de terra batida com duas pedras por gol.
+## Carros no futebol de rua
 
-Os dois campos improvisados não têm redes nem paredes invisíveis: a bola fora retorna à equipe adversária após uma reposição rápida. A abertura inicial é de 3,6 m, com altura virtual de 1,25 m. As dimensões do campo e equipes de seis permanecem iguais enquanto se avalia o equilíbrio. Todos os campos de exibição e treino mantêm combate e poderes.
-
-## Carros nos campos improvisados
-
-Em partidas de rua e terreno, um carro atravessa o campo periodicamente. A pausa só inicia durante posse estável, não durante um chute ou gol. O cronômetro, bola, jogadores, resistência, recargas e placar ficam congelados; o deslocamento para dar passagem é visual. Depois da passagem, a partida retoma exatamente do estado anterior. Intervalos iniciais de 28 a 48 segundos de jogo, com interrupção de 8,25 segundos. Quadra esportiva e treino não recebem carros. Valores provisórios.
+Durante partidas de rua, carros passam periodicamente. A pausa só inicia durante posse estável, não durante um chute ou gol. O cronômetro, bola, jogadores, resistência, recargas e placar ficam congelados; o deslocamento para dar passagem é visual. Depois da passagem, a partida retoma exatamente do estado anterior. Intervalos iniciais de 28 a 48 segundos de jogo, com interrupção de 8,25 segundos. Quadra esportiva e treino não recebem carros. Valores provisórios.

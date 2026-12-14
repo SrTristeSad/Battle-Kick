@@ -10,12 +10,12 @@ func _sim(field: int, practice: bool = false, enabled: bool = true) -> MatchSim:
 	return sim
 
 func test_traffic_excluded_from_court_practice_and_disabled() -> void:
-	for sim in [_sim(C.FIELD_COURT), _sim(C.FIELD_SANDALS, true), _sim(C.FIELD_STONES, false, false)]:
+	for sim in [_sim(C.FIELD_COURT), _sim(C.FIELD_STREET, true), _sim(C.FIELD_STONES, false, false)]:
 		sim.tick()
 		runner.check(not sim.traffic_enabled and sim.phase != C.PH_TRAFFIC, "traffic excluded")
 
 func test_traffic_freezes_and_resumes_exact_match_state() -> void:
-	for field in [C.FIELD_SANDALS, C.FIELD_STONES]:
+	for field in [C.FIELD_STREET, C.FIELD_STONES]:
 		var sim := _sim(field)
 		var p := sim.players[sim.ball.owner] as SimPlayer
 		p.power_cd = 6.0
@@ -40,7 +40,7 @@ func test_traffic_freezes_and_resumes_exact_match_state() -> void:
 		runner.check(sim.replay_buf.size() == snapshots, "traffic omitted from match replays")
 
 func test_car_waits_until_ball_is_controlled() -> void:
-	var sim := _sim(C.FIELD_SANDALS)
+	var sim := _sim(C.FIELD_STREET)
 	sim.ball.owner = -1
 	sim.ball.pos = Vector3(0, 2.5, 0)
 	sim.ball.vel = Vector3(15, 0, 0)

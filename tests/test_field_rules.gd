@@ -14,13 +14,13 @@ func _shot(field: int, z: float, y: float, dir: float = 1.0) -> SimBall:
 	return b
 
 func test_improvised_goals_both_ends() -> void:
-	for field in [C.FIELD_SANDALS, C.FIELD_STONES]:
+	for field in [C.FIELD_STREET, C.FIELD_STONES]:
 		for direction in [-1.0, 1.0]:
 			var b := _shot(field, 0.0, C.BALL_R, direction)
 			runner.check(b.in_goal == int(direction) and not b.out_of_play, "low shot between markers scores")
 
 func test_high_and_wide_shots_are_out() -> void:
-	for field in [C.FIELD_SANDALS, C.FIELD_STONES]:
+	for field in [C.FIELD_STREET, C.FIELD_STONES]:
 		var wide := _shot(field, C.IMPROVISED_GOAL_HW + 0.4, C.BALL_R)
 		var high := _shot(field, 0.0, C.IMPROVISED_GOAL_H + 0.45)
 		runner.check(wide.in_goal == 0 and wide.out_of_play, "wide shot out")
@@ -28,7 +28,7 @@ func test_high_and_wide_shots_are_out() -> void:
 
 func test_open_sideline_and_surface_friction() -> void:
 	var b := SimBall.new()
-	b.field_type = C.FIELD_SANDALS
+	b.field_type = C.FIELD_STREET
 	b.reset(Vector2(0, C.HZ - 0.2))
 	b.vel = Vector3(0, 0, 15.0)
 	for i in 30:
@@ -36,8 +36,9 @@ func test_open_sideline_and_surface_friction() -> void:
 	runner.check(b.out_of_play and b.in_goal == 0, "street side has no invisible rebound")
 	var asphalt := SimBall.new()
 	var dirt := SimBall.new()
-	asphalt.field_type = C.FIELD_SANDALS
-	dirt.field_type = C.FIELD_STONES
+	asphalt.field_type = C.FIELD_STREET
+	dirt.field_type = C.FIELD_STREET
+	dirt.surface_type = C.SURFACE_DIRT
 	asphalt.vel = Vector3(8, 0, 0)
 	dirt.vel = asphalt.vel
 	for i in 120:
@@ -56,4 +57,4 @@ func test_restart_after_exit_preserves_mode_and_combat() -> void:
 	sim.ball.vel = Vector3(0, 0, 30)
 	sim.tick()
 	runner.check(sim.phase == C.PH_SETPIECE and sim.sp_team == 1, "other team restarts")
-	runner.check(sim.ball.field_type == C.FIELD_STONES and not sim.ball.out_of_play and sim.street_combat, "field and combat preserved")
+	runner.check(sim.ball.field_type == C.FIELD_STREET and sim.ball.surface_type == C.SURFACE_DIRT and not sim.ball.out_of_play and sim.street_combat, "field and combat preserved")

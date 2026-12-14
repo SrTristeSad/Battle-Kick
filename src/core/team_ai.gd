@@ -248,8 +248,8 @@ static func _street_position(sim: MatchSim, at: Vector2) -> Vector2:
 static func _street_options(sim: MatchSim, anchor: SimPlayer, p: SimPlayer, advance: bool) -> Array[Dictionary]:
 	var options: Array[Dictionary] = []
 	var dirx := sim.attack_dir(p.team)
-	var depths: Array[float] = [2.2, 3.6, 5.0] if advance else [-2.0, -3.2, -4.5]
-	for dx in depths:
+	var depths: Array = [2.2, 3.6, 5.0] if advance else [-2.0, -3.2, -4.5]
+	for dx: float in depths:
 		for lane: float in [-2.4, 0.0, 2.4]:
 			var spot := _street_position(sim, anchor.pos + Vector2(dirx * dx, lane))
 			var offset := spot - anchor.pos

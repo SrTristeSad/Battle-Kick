@@ -1,0 +1,36 @@
+name: Validate Battle Kick
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GODOT_VERSION: "4.7.2"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Godot and verify checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          file="Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl --fail --retry 3 -sSL "$base/$file" -o "$file"
+          curl --fail --retry 3 -sSL "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          grep -F "$file" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$file" -d "$RUNNER_TEMP/godot"
+          mv "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Import resources
+        run: godot --headless --import
+      - name: Run original regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --script res://tests/run_tests.gd 2>&1 | tee tests.log
+          grep -Eq '^[1-9][0-9]* tests, 0 failures' tests.log
+          if grep -E 'SCRIPT ERROR|Parse Error' tests.log; then exit 1; fi

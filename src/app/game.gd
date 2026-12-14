@@ -139,8 +139,12 @@ func play_match(cfg: Dictionary, on_done: Callable) -> void:
 	_current = null
 	var card := _loading_card()
 	get_tree().root.add_child.call_deferred(card)
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
+	if DisplayServer.get_name() == "headless":
+		await get_tree().process_frame
+		await get_tree().process_frame
+	else:
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
 	var mv := MatchView.new()
 	mv.setup(cfg)
 	mv.finished.connect(func(result):
@@ -210,10 +214,11 @@ func apply_graphics() -> void:
 	if dbg("no_apply_graphics"):
 		return
 	var vp := get_viewport()
-	vp.msaa_3d = Viewport.MSAA_DISABLED if low else Viewport.MSAA_2X
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if low else Viewport.SCREEN_SPACE_AA_FXAA
-	vp.scaling_3d_scale = 0.67 if low else 1.0
-	RenderingServer.directional_shadow_atlas_set_size(2048 if low else 4096, true)
+	var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	vp.msaa_3d = Viewport.MSAA_DISABLED if low or compat else Viewport.MSAA_2X
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if low or compat else Viewport.SCREEN_SPACE_AA_FXAA
+	vp.scaling_3d_scale = 1.0 if compat else (0.67 if low else 1.0)
+	RenderingServer.directional_shadow_atlas_set_size(2048 if low or compat else 4096, true)
 
 
 func low_graphics() -> bool:

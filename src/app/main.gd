@@ -5,6 +5,10 @@ extends Node
 
 
 func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.has("--bk-smoke-street") or args.has("--bk-smoke-court"):
+		_run_startup_smoke(C.FIELD_STREET if args.has("--bk-smoke-street") else C.FIELD_COURT)
+		return
 	if OS.get_environment("OP_AUTOPLAY") != "":
 		var pair := TeamFactory.quick_pair(int(OS.get_environment("OP_SEED")) if OS.get_environment("OP_SEED") != "" else 3)
 		var cam := int(OS.get_environment("OP_CAMERA")) if OS.get_environment("OP_CAMERA") != "" else 0
@@ -146,3 +150,73 @@ func _dur(st: int) -> float:
 		C.ST_AERIAL:
 			return C.AERIAL_TIME
 	return C.DOWN_TIME
+
+
+func _run_startup_smoke(field: int) -> void:
+	# Launch the real menu and use the actual exhibition transition. This also
+	# runs from exported binaries, catching dependencies missing from the PCK.
+	Game.show_menu()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not Game._current is MainMenu or not Game._current.is_inside_tree():
+		_smoke_fail("main menu did not initialize")
+		return
+	print("BK_SMOKE_MENU_OK")
+	var setup_screen := MatchSetup.new()
+	Game.show_menu(setup_screen)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not setup_screen.is_inside_tree() or setup_screen.teams.size() < 2:
+		_smoke_fail("exhibition menu did not initialize")
+		return
+	setup_screen.field_i = field
+	# Use the same keyboard input path as the desktop player.
+	setup_screen.assign.clear()
+	setup_screen.assign["kb1"] = 1
+	setup_screen._start()
+	var deadline := Time.get_ticks_msec() + 100000
+	var mv: MatchView = null
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		if Game._current is MatchView:
+			mv = Game._current as MatchView
+			if mv.is_inside_tree() and mv.sim != null and mv._frame_no >= 8 and mv.sim.tick_n >= 90:
+				break
+	if mv == null or mv.sim == null or mv._frame_no < 8 or mv.sim.tick_n < 90:
+		_smoke_fail("match failed to start or simulate")
+		return
+	if mv.sim.field_type != field or mv.hud == null or mv.ball_view == null or mv.cam == null:
+		_smoke_fail("match scene is incomplete")
+		return
+	var expected := 3 if field == C.FIELD_STREET else 6
+	for team in 2:
+		if mv.sim.team_players(team).size() != expected:
+			_smoke_fail("wrong active roster")
+			return
+		for obj in mv.sim.team_players(team):
+			var p := obj as SimPlayer
+			var view := mv.views[p.index] as PlayerView
+			if view.model == null or view.skel == null or view.anim == null:
+				_smoke_fail("active player model or animation missing")
+				return
+	if field == C.FIELD_STREET and (mv.hud.radar == null or mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null):
+		_smoke_fail("street presentation incomplete")
+		return
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		if img == null or img.is_empty():
+			_smoke_fail("rendered viewport unavailable")
+			return
+		var shot := OS.get_environment("BK_SMOKE_SCREENSHOT")
+		if shot != "":
+			if img.save_png(shot) != OK:
+				_smoke_fail("cannot save smoke screenshot")
+				return
+	print("BK_SMOKE_MATCH_OK field=%d ticks=%d frames=%d" % [field, mv.sim.tick_n, mv._frame_no])
+	get_tree().quit(0)
+
+
+func _smoke_fail(reason: String) -> void:
+	push_error("BK_SMOKE_FAILED: " + reason)
+	get_tree().quit(1)

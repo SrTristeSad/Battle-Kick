@@ -1,0 +1,113 @@
+name: Build playable Windows alpha
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GODOT_VERSION: "4.7.2"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Godot and export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          engine="Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          templates="Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          for file in "$engine" "$templates" SHA512-SUMS.txt; do
+            curl --fail --retry 3 -sSL "$base/$file" -o "$RUNNER_TEMP/$file"
+          done
+          cd "$RUNNER_TEMP"
+          grep -F "$engine" SHA512-SUMS.txt | sha512sum -c -
+          grep -F "$templates" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$engine" -d "$RUNNER_TEMP/godot"
+          mv "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          unzip -q "$templates" -d "$RUNNER_TEMP/export_templates"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv "$RUNNER_TEMP/export_templates/templates" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+      - name: Install software graphics and virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libegl1 mesa-utils
+      - name: Import and export actual binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows build/linux smoke
+          godot --headless --import 2>&1 | tee smoke/import.log
+          if grep -E 'SCRIPT ERROR|Parse Error' smoke/import.log; then exit 1; fi
+          godot --headless --export-release "Windows Desktop" build/windows/BattleKick.exe 2>&1 | tee smoke/export-windows.log
+          godot --headless --export-release "Linux" build/linux/BattleKick.x86_64 2>&1 | tee smoke/export-linux.log
+          test -s build/windows/BattleKick.exe
+          test -s build/linux/BattleKick.x86_64
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:.*(export|template)|Failed to export' smoke/export-*.log; then exit 1; fi
+      - name: Launch exported game and render both match modes
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x build/linux/BattleKick.x86_64
+          for field in street court; do
+            BK_SMOKE_SCREENSHOT="$PWD/smoke/$field.png" xvfb-run -a -s "-screen 0 1280x720x24" timeout 150s build/linux/BattleKick.x86_64 --rendering-method gl_compatibility -- --bk-smoke-$field 2>&1 | tee "smoke/$field.log"
+            grep -F BK_SMOKE_MENU_OK "smoke/$field.log"
+            grep -F BK_SMOKE_MATCH_OK "smoke/$field.log"
+            if grep -E 'SCRIPT ERROR|Parse Error|BK_SMOKE_FAILED|Shader compilation failed' "smoke/$field.log"; then exit 1; fi
+            test -s "smoke/$field.png"
+          done
+      - name: Package Windows build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp LICENSE UPSTREAM.md assets/neighborhood/LICENSES.md build/windows/
+          cp tools/windows/Iniciar.bat build/windows/
+          cp tools/windows/LEIA-ME.txt build/windows/
+          (cd build/windows && sha256sum BattleKick.exe > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BattleKick-Windows-x86_64
+          path: build/windows/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BattleKick-startup-validation
+          path: smoke/
+          if-no-files-found: warn
+  windows-smoke:
+    needs: export
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BattleKick-Windows-x86_64
+          path: game
+      - name: Run native Windows executable headless
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'game\BattleKick.exe'
+          foreach ($field in @('street','court')) {
+            $log = Join-Path $PWD "windows-$field.log"
+            $p = Start-Process -FilePath $exe -ArgumentList @('--headless','--log-file',$log,'--',"--bk-smoke-$field") -PassThru
+            if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "Startup timeout: $field" }
+            if ($p.ExitCode -ne 0) { throw "Startup failed: $field ($($p.ExitCode))" }
+            $text = Get-Content $log -Raw
+            if ($text -notmatch 'BK_SMOKE_MENU_OK' -or $text -notmatch 'BK_SMOKE_MATCH_OK' -or $text -match 'SCRIPT ERROR|Parse Error|BK_SMOKE_FAILED') {
+              Get-Content $log
+              throw "Incomplete startup: $field"
+            }
+            Get-Content $log
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BattleKick-windows-startup-logs
+          path: windows-*.log
+          if-no-files-found: warn

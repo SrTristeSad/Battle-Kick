@@ -985,10 +985,11 @@ func _lights() -> void:
 	env.ambient_light_energy = 0.48 if street else 0.32
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.95
-	env.ssao_enabled = true
+	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"
+	env.ssao_enabled = forward
 	env.ssao_radius = 0.8
 	env.ssao_intensity = 1.4
-	env.glow_enabled = true
+	env.glow_enabled = forward
 	env.glow_intensity = 0.35
 	env.glow_bloom = 0.02
 	env.glow_hdr_threshold = 1.2

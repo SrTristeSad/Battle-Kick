@@ -57,3 +57,7 @@ A cada 0,24 s (ou imediatamente após mudança do portador/recebedor ou dos joga
 ## Radar do golzinho
 
 O radar 2D acompanha as posições reais da bola e dos atletas ativos, sem exibir os pontos-alvo internos da IA. Círculos e losangos diferenciam as equipes mesmo quando as cores dos uniformes são semelhantes; um contorno branco identifica atletas controlados. Jogadores indisponíveis aparecem escurecidos. Os gols de sandálias e pedras são marcados nas extremidades. O radar é atualizado a 20 Hz, não usa uma segunda câmera 3D e fica oculto em pausas, replays e durante o trânsito. No celular, fica no centro inferior, separado dos botões de ação. A quadra normal não recebe esse radar nesta etapa.
+
+## Teste e exportação para Windows
+
+O renderizador padrão do PC agora é Compatibilidade (OpenGL), com janela inicial de 1024 × 576 e resolução lógica de 1280 × 720. O renderizador móvel permanece como antes. Quem desejar experimentar Vulkan pode executar o editor com `--rendering-method forward_plus`. A validação de exportação baixa os templates oficiais da mesma versão do Godot, confere seu SHA-512, gera os executáveis Windows e Linux e testa o menu, a abertura de uma partida de rua e uma partida de quadra no executável Linux exportado com renderização OpenGL. O artefato Windows é disponibilizado no GitHub Actions após essas verificações; não exige instalar o Godot. Teste de Windows nativo e desempenho em GPU real ainda são necessários. Para exportar localmente instale os templates correspondentes à versão 4.7.2 e crie a pasta `build/windows` antes de exportar.

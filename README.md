@@ -14,3 +14,7 @@ Futebol de rua 3D com combate e poderes sobrenaturais, para PC e Android, em God
 4. Testar IA, controles PC/Android e equilíbrio de jogo.
 
 As regras de combate são propostas de desenvolvimento; ainda não estão implementadas.
+
+## Quadra urbana
+
+O modo de rua utiliza concreto pintado, paredes de rebote, alambrados, bancos, iluminação e cenário urbano procedurais. A arena clássica permanece disponível pela configuração `street_combat: false`. A superfície e as decorações não alteram o motor de física. Arte e iluminação ainda precisam de revisão visual em partida.

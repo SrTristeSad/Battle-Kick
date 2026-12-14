@@ -72,7 +72,7 @@ func _ready() -> void:
 	t0 = _mark("load_sim", t0)
 	arena = ArenaView.new()
 	add_child(arena)
-	arena.build(cfg["teams"][0], cfg["teams"][1])
+	arena.build(cfg["teams"][0], cfg["teams"][1], sim.street_combat)
 	t0 = _mark("load_arena", t0)
 	ball_view = BallView.new()
 	add_child(ball_view)

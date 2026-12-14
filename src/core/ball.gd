@@ -8,6 +8,8 @@ var owner: int = -1          # index of the player in possession, -1 = loose
 var last_touch: int = -1
 var in_goal: int = 0         # 0 = no, +1 = ball inside the +x goal, -1 = inside the -x goal
 var spin: float = 0.0        # visual only
+var field_type := C.FIELD_COURT
+var out_of_play := false
 var in_box := false          # entered a goal through the mouth (only then can it be a goal)
 
 
@@ -16,7 +18,26 @@ func reset(at: Vector2) -> void:
 	vel = Vector3.ZERO
 	owner = -1
 	in_goal = 0
+	out_of_play = false
 	in_box = false
+
+
+func roll_decel() -> float:
+	match field_type:
+		C.FIELD_SANDALS:
+			return C.ASPHALT_ROLL_DECEL
+		C.FIELD_STONES:
+			return C.DIRT_ROLL_DECEL
+	return C.BALL_ROLL_DECEL
+
+
+func floor_restitution() -> float:
+	match field_type:
+		C.FIELD_SANDALS:
+			return C.ASPHALT_FLOOR_REST
+		C.FIELD_STONES:
+			return C.DIRT_FLOOR_REST
+	return C.BALL_FLOOR_REST
 
 
 func on_ground() -> bool:
@@ -35,7 +56,7 @@ const MAX_STEP := 0.1
 
 func step(dt: float) -> Array:
 	var ev: Array = []
-	if owner >= 0:
+	if owner >= 0 or (field_type != C.FIELD_COURT and (out_of_play or in_goal != 0)):
 		return ev
 	var sp := vel.length()
 	if sp > C.BALL_MAX_SPEED:
@@ -45,12 +66,13 @@ func step(dt: float) -> Array:
 	var h := dt / n
 	for i in n:
 		_sub_step(h, ev)
-		if in_goal != 0:
+		if in_goal != 0 or out_of_play:
 			break
 	return ev
 
 
 func _sub_step(dt: float, ev: Array) -> void:
+	var before := pos
 	vel.y -= C.GRAVITY * dt
 	vel *= 1.0 - C.BALL_AIR_DRAG * dt
 	pos += vel * dt
@@ -58,7 +80,7 @@ func _sub_step(dt: float, ev: Array) -> void:
 	if pos.y < C.BALL_R:
 		pos.y = C.BALL_R
 		if vel.y < -1.5:
-			vel.y = -vel.y * C.BALL_FLOOR_REST
+			vel.y = -vel.y * floor_restitution()
 			vel.x *= 0.92
 			vel.z *= 0.92
 			if not ev.has("bounce"):
@@ -69,12 +91,40 @@ func _sub_step(dt: float, ev: Array) -> void:
 		var hv := Vector2(vel.x, vel.z)
 		var s := hv.length()
 		if s > 0.0:
-			var ns := maxf(0.0, s - C.BALL_ROLL_DECEL * dt)
+			var ns := maxf(0.0, s - roll_decel() * dt)
 			hv = hv / s * ns
 			vel.x = hv.x
 			vel.z = hv.y
 	spin += ground_speed() * dt / C.BALL_R
-	_collide_arena(ev)
+	if field_type == C.FIELD_COURT:
+		_collide_arena(ev)
+	else:
+		_open_boundary(before, ev)
+
+
+func _open_boundary(before: Vector3, ev: Array) -> void:
+	# An improvised goal has no physical crossbar, net or rebound wall.
+	# Evaluate the first fully crossed boundary, including diagonal corner exits.
+	var tx := INF
+	var tz := INF
+	var delta := pos - before
+	var end_x := signf(pos.x) * (C.HX + C.BALL_R)
+	var end_z := signf(pos.z) * (C.HZ + C.BALL_R)
+	if absf(pos.x) >= C.HX + C.BALL_R and absf(delta.x) > 0.00001:
+		tx = clampf((end_x - before.x) / delta.x, 0.0, 1.0)
+	if absf(pos.z) >= C.HZ + C.BALL_R and absf(delta.z) > 0.00001:
+		tz = clampf((end_z - before.z) / delta.z, 0.0, 1.0)
+	if tx == INF and tz == INF:
+		return
+	var crossing := before.lerp(pos, minf(tx, tz))
+	var goal := tx <= tz and absf(crossing.z) <= C.goal_half_width(field_type) - C.BALL_R and crossing.y <= C.goal_height(field_type) - C.BALL_R
+	pos = crossing
+	vel = Vector3.ZERO
+	if goal:
+		in_goal = int(signf(end_x))
+	else:
+		out_of_play = true
+		ev.append("ball_out")
 
 
 func _reflect(n: Vector3, rest: float) -> void:
@@ -187,14 +237,14 @@ func predict(n: int, dt: float) -> PackedVector3Array:
 		if p.y < C.BALL_R:
 			p.y = C.BALL_R
 			if v.y < -1.5:
-				v.y = -v.y * C.BALL_FLOOR_REST
+				v.y = -v.y * floor_restitution()
 			else:
 				v.y = 0.0
 		if p.y <= C.BALL_R + 0.001 and v.y == 0.0:
 			var h := Vector2(v.x, v.z)
 			var s := h.length()
 			if s > 0.0:
-				var ns := maxf(0.0, s - C.BALL_ROLL_DECEL * dt)
+				var ns := maxf(0.0, s - roll_decel() * dt)
 				h = h / s * ns
 				v.x = h.x
 				v.z = h.y

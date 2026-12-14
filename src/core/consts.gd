@@ -18,6 +18,26 @@ const POST_R := 0.08
 const BOX_DEPTH := 7.0      # penalty box depth from the goal line
 const BOX_HW := 7.5         # penalty box half width
 
+# Field type is independent of combat rules.
+enum { FIELD_COURT, FIELD_SANDALS, FIELD_STONES }
+const FIELD_NAMES := ["Sports court", "Street - sandals", "Dirt field - stones"]
+const IMPROVISED_GOAL_HW := 1.8
+const IMPROVISED_GOAL_H := 1.25
+const FIELD_RESTART_DELAY := 0.85
+const ASPHALT_ROLL_DECEL := 3.5
+const DIRT_ROLL_DECEL := 5.6
+const ASPHALT_FLOOR_REST := 0.60
+const DIRT_FLOOR_REST := 0.42
+
+
+static func goal_half_width(field: int) -> float:
+	return GOAL_HW if field == FIELD_COURT else IMPROVISED_GOAL_HW
+
+
+static func goal_height(field: int) -> float:
+	return GOAL_H if field == FIELD_COURT else IMPROVISED_GOAL_H
+
+
 # Ball
 const BALL_R := 0.15
 const GRAVITY := 13.0

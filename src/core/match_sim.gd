@@ -26,6 +26,7 @@ var roleplay := false
 var auto_switch := true
 var fouls_on := true
 var street_combat := false
+var field_type := C.FIELD_COURT
 var cards := {}                # player index -> yellow cards
 var sp_team := -1              # set piece: team taking it
 var sp_penalty := false
@@ -79,6 +80,8 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	roleplay = bool(opts.get("roleplay", false))
 	auto_switch = bool(opts.get("auto_switch", true))
 	street_combat = bool(opts.get("street_combat", false))
+	field_type = clampi(int(opts.get("field_type", C.FIELD_COURT)), C.FIELD_COURT, C.FIELD_STONES)
+	ball.field_type = field_type
 	fouls_on = bool(opts.get("fouls", true)) and not practice and not street_combat
 	cards.clear()
 	penalty_lock = false
@@ -385,6 +388,14 @@ func _play_tick(dt: float) -> void:
 	if ball.in_goal != 0:
 		_goal_scored(0 if ball.in_goal > 0 else 1)
 		return
+	if ball.out_of_play:
+		var restart_team := 0
+		if not practice and ball.last_touch >= 0:
+			restart_team = 1 - (players[ball.last_touch] as SimPlayer).team
+		var spot := ball_flat()
+		start_setpiece(restart_team, spot, false)
+		phase_t = C.FIELD_RESTART_DELAY
+		return
 	_aerials()
 	_slides()
 	_keeper_saves()
@@ -671,13 +682,13 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 	var from := ball_flat()
 	if aim_z > 100.0:
 		if hint.length() > 0.3 and absf(hint.normalized().y) > 0.3:
-			aim_z = clampf(hint.normalized().y * 1.5, -1.0, 1.0) * (C.GOAL_HW - 0.4)
+			aim_z = clampf(hint.normalized().y * 1.5, -1.0, 1.0) * (C.goal_half_width(field_type) - 0.4)
 		else:
 			var gk := keeper(1 - p.team)
 			var side := -signf(gk.pos.y - from.y * 0.3)
 			if side == 0.0:
 				side = 1.0 if rng.randf() < 0.5 else -1.0
-			aim_z = side * (C.GOAL_HW - 0.55)
+			aim_z = side * (C.goal_half_width(field_type) - 0.55)
 	var target := Vector2(g.x, aim_z)
 	var d := target - from
 	var dist := d.length()
@@ -694,9 +705,9 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 		sigma *= 0.55
 	var dir := _noise_dir(d.normalized(), sigma)
 	var t := dist / speed
-	var h := rng.randf_range(0.25, 1.9)
+	var h := rng.randf_range(0.25, 1.9) if field_type == C.FIELD_COURT else rng.randf_range(0.22, 0.65)
 	var vy := (h - ball.pos.y + 0.5 * C.GRAVITY * t * t) / maxf(t, 0.05)
-	vy += rng.randfn(0.0, lerpf(1.2, 0.3, s01))
+	vy += rng.randfn(0.0, lerpf(1.2, 0.3, s01) * (1.0 if field_type == C.FIELD_COURT else 0.45))
 	kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "fire_shot" if fire else "shot")
 	_register_shot(p)
 
@@ -910,9 +921,12 @@ func _keep_ball_with_owner() -> void:
 		return
 	var target := p.pos + p.facing * C.DRIBBLE_OFFSET
 	# dribbling into the goal mouth releases the ball so it can roll in
-	if absf(target.x) > C.HX - 0.25 and absf(target.y) < C.GOAL_HW - 0.2:
+	if absf(target.x) > C.HX - 0.25 and absf(target.y) < C.goal_half_width(field_type) - 0.2:
 		ball.owner = -1
 		ball.vel = Vector3(p.vel.x * 1.2 + signf(target.x) * 2.0, 0.0, p.vel.y)
+		if field_type != C.FIELD_COURT:
+			ball.pos = Vector3(signf(target.x) * (C.HX - C.BALL_R), C.BALL_R, target.y)
+			ball.vel.x = signf(target.x) * maxf(absf(ball.vel.x), 3.0)
 		p.touch_cd = 0.3
 		return
 	target.x = clampf(target.x, -C.HX + C.BALL_R, C.HX - C.BALL_R)
@@ -1322,7 +1336,7 @@ func _aerials() -> void:
 		var s01 := C.stat01(p.data.stat("sht"))
 		var speed: float
 		var vy: float
-		var aim_z := clampf(p.buf_dir.y, -1.0, 1.0) * (C.GOAL_HW - 0.4) if absf(p.buf_dir.y) > 0.3 else rng.randf_range(-1.0, 1.0) * (C.GOAL_HW - 0.6)
+		var aim_z := clampf(p.buf_dir.y, -1.0, 1.0) * (C.goal_half_width(field_type) - 0.4) if absf(p.buf_dir.y) > 0.3 else rng.randf_range(-1.0, 1.0) * (C.goal_half_width(field_type) - 0.6)
 		var d := Vector2(g.x, aim_z) - bf
 		var sigma := lerpf(16.0, 6.0, s01) * (1.0 + d.length() / 18.0)
 		if p.human < 0:
@@ -1368,7 +1382,7 @@ func _shot_threat(gk: SimPlayer) -> Dictionary:
 		return {}
 	var z := ball.pos.z + ball.vel.z * t
 	var y := ball.pos.y + ball.vel.y * t - 0.5 * C.GRAVITY * t * t
-	if absf(z) > C.GOAL_HW + 0.8 or y > C.GOAL_H + 0.6:
+	if absf(z) > C.goal_half_width(field_type) + 0.8 or y > C.goal_height(field_type) + 0.6:
 		return {}
 	return {"t": t, "z": z, "y": maxf(y, 0.0)}
 
@@ -1411,7 +1425,7 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 			var lvl_gk: float = float(lvl.get("gk", 0.0)) if p.human < 0 else 0.0
 			var on_body := absf(threat["z"] - p.pos.y) < 0.45
 			p.gk_read_err = (0.25 if on_body else 1.0) * rng.randfn(0.0, lerpf(1.6, 0.55, k01) * clampf(sp / 22.0, 0.5, 1.4) * (1.0 - lvl_gk))
-		target = Vector2(home.x, clampf(threat["z"] + p.gk_read_err, -C.GOAL_HW + 0.25, C.GOAL_HW - 0.25))
+		target = Vector2(home.x, clampf(threat["z"] + p.gk_read_err, -C.goal_half_width(field_type) + 0.25, C.goal_half_width(field_type) - 0.25))
 		mul = 1.35
 		var gap := target.distance_to(p.pos)
 		if gap > 0.5 and threat["t"] < 0.55 and p.gk_tried_shot != touch_id:
@@ -1432,7 +1446,7 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 			var to := bf - g
 			var off := clampf(to.length() * 0.1, C.GK_LINE_OFFSET, 2.3)
 			target = g + to.normalized() * off
-			target.y = clampf(target.y, -C.GOAL_HW + 0.2, C.GOAL_HW - 0.2)
+			target.y = clampf(target.y, -C.goal_half_width(field_type) + 0.2, C.goal_half_width(field_type) - 0.2)
 		# stay in the box
 		target.x = g.x + dirx * clampf((target.x - g.x) * dirx, C.PLAYER_R, C.BOX_DEPTH - 0.5)
 		target.y = clampf(target.y, -C.BOX_HW + 0.5, C.BOX_HW - 0.5)

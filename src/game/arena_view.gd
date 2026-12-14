@@ -399,7 +399,7 @@ func _street_surroundings() -> void:
 			var light := SpotLight3D.new()
 			light.position = Vector3(x, 7.6, z + 0.85)
 			add_child(light)
-			light.look_at(Vector3(x * 0.75, 0, -5.0))
+			light.basis = Basis.looking_at(Vector3(x * 0.75, 0, -5.0) - light.position)
 			light.light_color = Color("ffe4b5")
 			light.light_energy = 1.25
 			light.spot_range = 24.0

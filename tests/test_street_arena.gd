@@ -18,11 +18,11 @@ func test_street_arena_geometry_and_materials() -> void:
 	runner.check(arena.fence_mat != null and arena.city_mat != null, "urban shader materials created")
 	var fence_count := 0
 	for child in arena.get_children():
-		if str(child.name).begins_with("ChainLink"):
+		if child is MeshInstance3D and (child as MeshInstance3D).material_override == arena.fence_mat:
 			fence_count += 1
 	for child in arena.near_stand.get_children():
-		if child is MeshInstance3D and child.material_override == arena.fence_mat:
+		if child is MeshInstance3D and (child as MeshInstance3D).material_override == arena.fence_mat:
 			fence_count += 1
-	runner.check(fence_count > 0 or arena.near_stand.get_child_count() > 0, "fence segments exist")
+	runner.check(fence_count == 36, "all 36 fence segments exist")
 	runner.check(arena.get_node_or_null("MuralWall") != null, "original mural wall exists")
 	arena.free()

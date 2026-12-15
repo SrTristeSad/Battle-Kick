@@ -18,6 +18,7 @@ var hud: MatchHud
 var sfx: Sfx
 var commentary: MatchCommentary
 var practice_coach: PracticeCoach
+var match_intro: MatchIntro
 var _commentary_started := false
 var router := InputRouter.new()
 var rumble := PadRumble.new()
@@ -233,12 +234,95 @@ func _ready() -> void:
 		var bot := InputBot.new()
 		bot.view = self
 		add_child(bot)
-	hud.flash("INÍCIO", "", 1.2)
+	if MatchIntroPlan.enabled(sim, Game.settings, cfg):
+		_begin_match_intro()
+	else:
+		hud.flash("INÍCIO", "", 1.2)
 	loading_complete = true
 	loading_progress.emit("Finalizando…", 1.0)
 	set_process_input(true)
 	set_physics_process(true)
 	set_process(true)
+
+
+func _begin_match_intro() -> void:
+	match_intro = MatchIntro.new()
+	match_intro.saved_camera = cam.mode
+	add_child(match_intro)
+	match_intro.build(sim, cfg, [kits[0][0], kits[1][0]])
+	match_intro.skip_requested.connect(_finish_match_intro)
+	cam.mode = CameraRig.CAM_BROADCAST
+	hud.root.hide()
+	if touch != null:
+		touch.hide()
+	_clear_gameplay_inputs()
+	var amount := 0.85 if MatchIntroPlan.feature(cfg) != "PARTIDA" else 0.38
+	arena.cheer(amount)
+	sfx.intro_reaction(amount)
+	_present_match_intro(0.0)
+
+
+func _present_match_intro(dt: float) -> void:
+	if match_intro == null:
+		return
+	if match_intro.step(dt):
+		_finish_match_intro()
+		return
+	match_intro.layout(hud._safe_area())
+	var shot := MatchIntroPlan.shot_team(match_intro.elapsed, match_intro.duration)
+	var points := PackedVector3Array()
+	ball_view.show_at(sim.ball.pos, Vector3.ZERO, 0.0)
+	for obj in sim.players:
+		var p := obj as SimPlayer
+		var view := views[p.index] as PlayerView
+		if not p.active or view.model == null:
+			continue
+		var offset := MatchIntroPlan.entry_offset(p.pos, sim.attack_dir(p.team), sim.half_length())
+		var sample := MatchIntroPlan.entry_sample(p.pos, offset, match_intro.elapsed, match_intro.duration)
+		var angle := Vector2(sim.attack_dir(p.team), 0.0).angle() if sample.z > 0.1 else p.facing.angle()
+		view.pose(Vector2(sample.x, sample.y), angle, C.ST_RUN, 0, sample.z, 0.0, clampf(dt, 0.0, 0.1))
+		view.team_marker = false
+		view.set_controller(-1)
+		if shot == p.team and not p.is_gk() and p.pos.x * sim.attack_dir(p.team) >= -sim.half_length() * 0.48:
+			points.append(view.position)
+			points.append(view.position + Vector3.UP * CameraRig.PLAYER_HEIGHT)
+	if shot < 0 or points.is_empty():
+		points = CameraRig.field_points(sim.field_type)
+		cam.mode = CameraRig.CAM_BROADCAST
+	else:
+		cam.mode = CameraRig.CAM_LOW
+	cam.frame_action(points, dt, shot != match_intro.last_shot)
+	match_intro.last_shot = shot
+	if arena.near_stand != null:
+		arena.near_stand.hide()
+	if arena.neighborhood_near != null:
+		arena.neighborhood_near.hide()
+	sfx.update_environment(sim, dt, false, false, false)
+	router.discard_actions(devices)
+
+
+func _finish_match_intro() -> void:
+	if match_intro == null:
+		return
+	var previous_camera := match_intro.saved_camera
+	match_intro.hide()
+	match_intro.queue_free()
+	match_intro = null
+	cam.mode = previous_camera
+	_clear_gameplay_inputs()
+	# Restore the real kickoff exactly. No intro position entered MatchSim.
+	for obj in views:
+		var view := obj as PlayerView
+		if view.model != null:
+			view.team_marker = Game.settings.get("markers", "all") == "all"
+			view.reset_presentation()
+	_pose_from_sim(1.0, 0.0)
+	cam.frame_action(_camera_points(sim.ball.pos, false), 0.0, true)
+	_update_mouse_anchor()
+	hud.root.show()
+	hud.flash("INÍCIO", "", 1.2)
+	if touch != null:
+		touch.visible = human_device.values().has("touch") and not paused
 
 
 static func color_dist(a: Color, b: Color) -> float:
@@ -288,7 +372,7 @@ func _hint_text(dev: String) -> String:
 
 
 func _physics_process(_delta: float) -> void:
-	if not loading_complete or paused or in_replay or done:
+	if not loading_complete or paused or in_replay or done or match_intro != null:
 		return
 	var pt0 := Time.get_ticks_usec() if _profiling else 0
 	_physics_body()
@@ -591,7 +675,7 @@ func _refresh_devices() -> void:
 func _input(event: InputEvent) -> void:
 	if not loading_complete:
 		return
-	var gameplay := not paused and not done and not in_replay and sim != null and sim.phase != C.PH_TRAFFIC
+	var gameplay := not paused and not done and not in_replay and sim != null and sim.phase != C.PH_TRAFFIC and match_intro == null
 	if event is InputEventJoypadButton:
 		var joy := event as InputEventJoypadButton
 		var dev := "joy%d" % joy.device
@@ -615,6 +699,13 @@ func _process_body(dt: float) -> void:
 	for dev in devices:
 		if router.pause_pressed(dev):
 			pause_edge = true
+	if match_intro != null:
+		# Do not route a skip into the first kick or a pause command.
+		if pause_edge or Input.is_action_just_pressed("ui_cancel") or router.any_button_pressed(devices):
+			_finish_match_intro()
+		else:
+			_present_match_intro(dt)
+		return
 	# Escape can also be ui_cancel. Resolve both as a single pause request.
 	if not done and (pause_edge or (paused and Input.is_action_just_pressed("ui_cancel"))):
 		if in_replay:
@@ -988,6 +1079,9 @@ func _clear_gameplay_inputs() -> void:
 
 
 func _toggle_pause() -> void:
+	if match_intro != null:
+		_finish_match_intro()
+		return
 	if done:
 		return
 	if in_replay:
@@ -1070,6 +1164,8 @@ func pause_from_app() -> void:
 	# If a replay is running, stop it and remain paused on the real match.
 	if done or sim == null or hud == null:
 		return
+	if match_intro != null:
+		_finish_match_intro()
 	if in_replay:
 		_end_replay()
 	_clear_gameplay_inputs()
@@ -1085,6 +1181,9 @@ func pause_from_app() -> void:
 
 
 func handle_back_request() -> void:
+	if match_intro != null:
+		_finish_match_intro()
+		return
 	if done:
 		if hud.ft_panel != null and hud.ft_panel.is_visible_in_tree():
 			_continue()

@@ -341,6 +341,12 @@ func pause_audio(value: bool) -> void:
 		_foot_gap = 0.0
 
 
+func intro_reaction(amount: float) -> void:
+	# Use the existing crowd mix and decay, honoring all volume settings.
+	_reaction = maxf(_reaction, clampf(amount, 0.0, 1.0))
+	_apply_crowd_volume()
+
+
 func crowd_level(db: float) -> void:
 	_crowd_base_db = db
 	_apply_crowd_volume()

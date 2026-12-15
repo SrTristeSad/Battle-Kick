@@ -160,6 +160,7 @@ func _dur(st: int) -> float:
 
 
 func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
+	Game.settings["match_intro"] = true
 	if use_touch:
 		Game.settings["graphics"] = "low"
 		Game.settings["steering"] = "stick"
@@ -187,14 +188,34 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 	setup_screen._start()
 	var deadline := Time.get_ticks_msec() + 100000
 	var mv: MatchView = null
+	var checked_intro := false
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 		if Game._current is MatchView:
 			mv = Game._current as MatchView
+			if not checked_intro and mv.loading_complete and mv._frame_no >= 8 and mv.match_intro != null:
+				if mv.sim.tick_n != 0 or mv.sim.phase != C.PH_KICKOFF or mv.hud.root.visible or (mv.touch != null and mv.touch.visible):
+					_smoke_fail("intro advanced simulation or exposed gameplay controls")
+					return
+				var saved_mode := mv.match_intro.saved_camera
+				mv.handle_back_request()
+				if mv.match_intro != null or mv.cam.mode != saved_mode or not mv.hud.root.visible or mv.sim.tick_n != 0:
+					_smoke_fail("intro skip did not restore real kickoff")
+					return
+				for obj in mv.sim.players:
+					var athlete := obj as SimPlayer
+					if athlete.active and not (mv.views[athlete.index] as PlayerView).position.is_equal_approx(Vector3(athlete.pos.x, 0.0, athlete.pos.y)):
+						_smoke_fail("intro pose leaked into match")
+						return
+				checked_intro = true
+				print("BK_SMOKE_INTRO_OK")
 			if mv.is_inside_tree() and mv.sim != null and mv._frame_no >= 8 and mv.sim.tick_n >= 90:
 				break
 	if mv == null or mv.sim == null or mv._frame_no < 8 or mv.sim.tick_n < 90:
 		_smoke_fail("match failed to start or simulate")
+		return
+	if not checked_intro:
+		_smoke_fail("intro not exercised")
 		return
 	if not mv.loading_complete or Game._loading_match:
 		_smoke_fail("staged loading did not finish before gameplay")

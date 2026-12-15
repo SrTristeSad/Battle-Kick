@@ -728,7 +728,7 @@ static func from_dict(d: Dictionary) -> Career:
 	var raw_archive: Variant = d.get("rivalry_archive", {})
 	var since: Variant = d.get("rivalry_since", c.season)
 	if int(d.get("version", 1)) >= 4 and CareerRivalries.valid_archive(raw_archive, since, c.season, c.user_team):
-		c.rivalry_archive = raw_archive.duplicate(true)
+		c.rivalry_archive = CareerRivalries.normalized_archive(raw_archive)
 		c.rivalry_since = int(since)
 	return c
 

@@ -24,6 +24,7 @@ func _ready() -> void:
 		_setv("camera_court", i)
 		_setv("camera", i)))
 	content.add_child(Screen.cycler("Câmera — Gozinho", CameraRig.NAMES, int(st.get("camera_street", 0)), func(i): _setv("camera_street", i)))
+	content.add_child(Screen.cycler("Apresentação das equipes", ["Ativada", "Desativada"], 0 if st.get("match_intro", true) else 1, func(i): _setv("match_intro", i == 0)))
 	content.add_child(Screen.cycler("Reprises de gols", ["Ativado", "Desativado"], 0 if st.get("replays", true) else 1, func(i): _setv("replays", i == 0)))
 	content.add_child(Screen.cycler("Troca automática na defesa", ["Ativado", "Desativado"], 0 if st.get("auto_switch", true) else 1, func(i): _setv("auto_switch", i == 0)))
 	content.add_child(Screen.cycler("Marcadores dos jogadores", ["Todos", "Apenas controlados"], 0 if st.get("markers", "all") == "all" else 1, func(i): _setv("markers", "all" if i == 0 else "human")))

@@ -1,0 +1,7 @@
+# Abertura das partidas
+
+A abertura opcional dura 4,4 segundos em partidas normais e 5,4 em finais, mata-matas e rivalidades registradas. Apresenta escudos, nomes, cores dos uniformes efetivos e formações (ou piso no Gozinho), sobre a cena real. Há uma visão geral e enquadramentos das equipes, com pequenos deslocamentos de entrada até as posições de saída. São as animações existentes dos atletas, não novos modelos, túnel ou captura de movimento. A reação da torcida utiliza a mixagem e animação existentes, com intensidade maior nos jogos destacados; não altera as preferências de volume.
+
+Durante a abertura, nenhuma simulação avança: cronômetro, bola, energia, IA e estado dos jogadores permanecem na saída inicial. Os deslocamentos são puramente visuais. Ao finalizar, as posições e câmera selecionada são restauradas, comandos transitórios descartados e a saída segue pelo pipeline normal. Não há abertura após cada gol, no treino ou em CPU contra CPU. Pausar pelo sistema durante a abertura encerra a apresentação e pausa o jogo. Pular pelo botão, Voltar/Esc ou comandos principais do dispositivo encerra sem executar uma jogada. Opções > Apresentação das equipes desativa a abertura.
+
+Os testes verificam elegibilidade, duração, posições e sequência de câmera; o smoke de Windows/Linux exercita a abertura real, verifica que o tick continua zero e confirma o retorno à formação/câmera ao pular. A sequência e o enquadramento ainda precisam de avaliação visual e em aparelhos físicos.

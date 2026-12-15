@@ -71,6 +71,8 @@ func test_retro_season_transition_preserves_records_without_double_count() -> vo
 	runner.check(_total(CareerRivalries.records(c)) == total + 1, "new season adds only new result")
 	var restored := Career.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
 	runner.check(CareerRivalries.records(restored) == CareerRivalries.records(c) and restored.rivalry_since == 1, "archive and current games round trip")
+	for row in restored.rivalry_archive.values():
+		runner.check(row["played"] is int and row["gf"] is int and row["recent"][0]["season"] is int and row["recent"][0]["gf"] is int, "archive JSON counters normalized")
 	runner.check(not CareerStore.encode(c.to_dict()).is_empty(), "version four archive passes save validation")
 
 

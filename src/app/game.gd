@@ -17,6 +17,7 @@ var settings := {
 	"length": 180,
 	"difficulty": 1,
 	"replays": true,
+	"match_intro": true,
 	"auto_switch": true,
 	"fullscreen": false,
 	"fouls": true,

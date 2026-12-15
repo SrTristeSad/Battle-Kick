@@ -137,3 +137,20 @@ static func valid_archive(archive: Variant, since: Variant, season: int, user_te
 		if recent_gf > int(row["gf"]) or recent_ga > int(row["ga"]):
 			return false
 	return total <= maximum
+
+
+static func normalized_archive(raw: Dictionary) -> Dictionary:
+	# JSON stores numbers as floats. Normalize every nested counter and
+	# match record so reopening a career produces the exact original model.
+	var archive := {}
+	for key in raw:
+		var source: Dictionary = raw[key]
+		var row := empty_record()
+		for counter in COUNTERS:
+			row[counter] = int(source[counter])
+		for game in source["recent"]:
+			row["recent"].append({"season": int(game["season"]), "label": str(game["label"]),
+				"home": bool(game["home"]), "gf": int(game["gf"]), "ga": int(game["ga"]),
+				"knockout": bool(game["knockout"])})
+		archive[str(key)] = row
+	return archive

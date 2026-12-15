@@ -50,6 +50,7 @@ var traffic_car: TrafficCar
 var second_traffic_car: TrafficCar
 var prev_pos: Array = []
 var prev_pose: Array[Vector4] = [] # angle, speed, state timer, state
+var prev_phase := -1
 
 
 func setup(config: Dictionary) -> void:
@@ -391,6 +392,7 @@ func _physics_body() -> void:
 	if practice_coach != null and practice_coach.take_reset_request():
 		_reset_training_ball()
 	prev_ball = sim.ball.pos
+	prev_phase = sim.phase
 	for i in sim.players.size():
 		var p := sim.players[i] as SimPlayer
 		prev_pos[i] = p.pos
@@ -939,7 +941,8 @@ func _pose_from_sim(f: float, dt: float) -> void:
 	if sim.phase == C.PH_TRAFFIC:
 		_pose_traffic(dt)
 		return
-	var bp := sim.ball.pos if prev_ball.distance_to(sim.ball.pos) > KickPresentation.MAX_CONTINUOUS_DISTANCE else prev_ball.lerp(sim.ball.pos, f)
+	var continuous := prev_phase == sim.phase
+	var bp := KickPresentation.live_ball_position(prev_ball, sim.ball.pos, f, continuous)
 	var held := false
 	for i in sim.players.size():
 		var p := sim.players[i] as SimPlayer
@@ -947,7 +950,9 @@ func _pose_from_sim(f: float, dt: float) -> void:
 		v.visible = p.active
 		if not p.active:
 			continue
-		var pos: Vector2 = (prev_pos[i] as Vector2).lerp(p.pos, f)
+		var old_position: Vector2 = prev_pos[i]
+		var blend := KickPresentation.player_blend(old_position, p.pos, f, continuous)
+		var pos := old_position.lerp(p.pos, blend)
 		if sim.phase != C.PH_PLAY:
 			v.clear_transient_pose()
 		v.combat_blocking = sim.phase == C.PH_PLAY and sim.street_combat and p.blocking
@@ -955,11 +960,11 @@ func _pose_from_sim(f: float, dt: float) -> void:
 		var winding_fire := p.power_kind == C.POWER_FIRE and p.state == C.ST_KICK and p.kick_t > 0.0 and p.pending_kind == "fire_shot" and sim.ball.owner == p.index
 		var ability_on := p.power_t > 0.0 or winding_fire
 		var before: Vector4 = prev_pose[i]
-		var facing := lerp_angle(before.x, p.facing.angle(), f)
-		var speed := lerpf(before.y, p.vel.length(), f)
-		var state_time := KickPresentation.state_time(before, p.state, p.state_t, f)
+		var facing := lerp_angle(before.x, p.facing.angle(), blend)
+		var speed := lerpf(before.y, p.vel.length(), blend)
+		var state_time := KickPresentation.state_time(before, p.state, p.state_t, blend)
 		v.pose(pos, facing, p.state, p.anim, speed, state_time, 0.0 if paused or done else dt)
-		v.set_power_visual(sim.street_combat and sim.phase == C.PH_PLAY and ability_on and not paused and not done, p.vel.length(), dt)
+		v.set_power_visual(sim.street_combat and sim.phase == C.PH_PLAY and ability_on and not paused and not done, speed, dt)
 		var slot := -1
 		if p.human >= 0:
 			slot = _human_slot(p.human)

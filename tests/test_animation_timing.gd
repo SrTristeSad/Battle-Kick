@@ -53,3 +53,26 @@ func test_keeper_recovery_pose_is_bounded_and_mirrored() -> void:
 	runner.check(is_equal_approx(PlayerView.keeper_recovery_weight(C.GK_RECOVER_TIME * 0.5), 0.5), "continuous recovery")
 	runner.check(PlayerView.keeper_dive_roll(1.0, 0.0) == -PlayerView.keeper_dive_roll(1.0, PI), "opposite goals mirror the roll")
 	runner.check(PlayerView.keeper_dive_roll(-1.0, 0.0) == -PlayerView.keeper_dive_roll(1.0, 0.0), "both sides mirror correctly")
+
+
+func test_compact_idle_samples_preserve_elapsed_time() -> void:
+	var view := PlayerView.new()
+	view.compact_animation = true
+	runner.check(is_equal_approx(view.animation_delta(C.TICK, true), C.TICK), "first idle sample immediate")
+	runner.check(view.animation_delta(C.TICK, true) < 0.0, "skip alternate idle sample")
+	runner.check(is_equal_approx(view.animation_delta(C.TICK, true), C.TICK * 2.0), "idle cadence accumulates elapsed time")
+	runner.check(view.animation_delta(0.0, true) < 0.0, "frozen idle requires no animation evaluation")
+	view.animation_delta(C.TICK, true)
+	runner.check(is_equal_approx(view.animation_delta(C.TICK, false), C.TICK) and view.idle_animation_elapsed == 0.0, "action bypasses idle budget")
+	view.compact_animation = false
+	runner.check(is_equal_approx(view.animation_delta(C.TICK, true), C.TICK), "full graphics preserve every sample")
+	view.reset_presentation()
+	runner.check(not view.idle_sample_ready and view.marker_clock == 0.0, "replay cut resets clocks")
+	view.free()
+
+
+func test_locomotion_rate_eases_without_delaying_new_clips() -> void:
+	var next := PlayerView.smooth_locomotion_rate(0.5, 1.3, C.TICK, false)
+	runner.check(next > 0.5 and next < 1.3, "smooth cadence inside a clip")
+	runner.check(PlayerView.smooth_locomotion_rate(0.5, 1.3, C.TICK, true) == 1.3, "new clip immediately uses target")
+	runner.check(is_equal_approx(PlayerView.smooth_locomotion_rate(1.3, 0.5, 1.0, false), 0.5), "settles after speed change")

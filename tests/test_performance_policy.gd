@@ -114,3 +114,14 @@ func test_empty_guide_and_idle_effects() -> void:
 	ball.set_fire(false)
 	runner.check(not ball.ball_material.emission_enabled, "active effect still clears")
 	ball.free()
+
+
+func test_live_interpolation_respects_restarts_and_teleports() -> void:
+	var start := Vector3(0, C.BALL_R, 0)
+	var next := Vector3(0.4, C.BALL_R, 0)
+	runner.check(KickPresentation.live_ball_position(start, next, 0.5, true).is_equal_approx(start.lerp(next, 0.5)), "continuous ball motion")
+	runner.check(KickPresentation.live_ball_position(start, next, 0.5, false) == next, "phase change cuts even small movement")
+	runner.check(KickPresentation.live_ball_position(start, Vector3(8, C.BALL_R, 0), 0.5, true).x == 8.0, "ball teleport cuts")
+	runner.check(KickPresentation.player_blend(Vector2.ZERO, Vector2(0.1, 0), 0.4, true) == 0.4, "normal player interpolation")
+	runner.check(KickPresentation.player_blend(Vector2.ZERO, Vector2(8, 0), 0.4, true) == 1.0, "athlete teleport cuts")
+	runner.check(KickPresentation.player_blend(Vector2.ZERO, Vector2(0.1, 0), 0.4, false) == 1.0, "restart cuts angle and state timer too")

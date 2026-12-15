@@ -52,3 +52,15 @@ static func ball_rotation(from: Vector3, to: Vector3, dt: float, held: bool = fa
 	var airborne := maxf(from.y, to.y) > C.BALL_R + 0.045
 	var factor := AIR_SPIN_FACTOR if airborne else 1.0
 	return Quaternion(axis, distance / VISUAL_BALL_RADIUS * factor)
+
+
+# Live presentation cuts immediately to a restart/teleport, just as replay
+# sampling avoids blending discontinuous positions. Physics is untouched.
+static func live_ball_position(previous: Vector3, current: Vector3, fraction: float, continuous: bool) -> Vector3:
+	if not continuous or previous.distance_to(current) > MAX_CONTINUOUS_DISTANCE:
+		return current
+	return previous.lerp(current, clampf(fraction, 0.0, 1.0))
+
+
+static func player_blend(previous: Vector2, current: Vector2, fraction: float, continuous: bool) -> float:
+	return clampf(fraction, 0.0, 1.0) if continuous and previous.distance_to(current) <= 2.5 else 1.0

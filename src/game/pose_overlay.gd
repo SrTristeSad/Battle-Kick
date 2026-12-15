@@ -23,6 +23,8 @@ func _process_modification() -> void:
 			continue
 		var axis: Vector3 = r[1]
 		var ang: float = r[2] * weight
+		if absf(ang) <= 0.00001:
+			continue
 		var parent := sk.get_bone_parent(b)
 		var pg := sk.get_bone_global_pose(parent).basis.get_rotation_quaternion() if parent >= 0 else Quaternion.IDENTITY
 		var q_model := Quaternion(axis.normalized(), ang)

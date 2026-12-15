@@ -63,11 +63,18 @@ const KICK_CONTACT := {"Kick_Pass": 0.125, "Kick_Shot": 0.125, "Kick_Shot2": 0.1
 const KICK_CLIP_RATE := 1.25
 var shot_clip := "Kick_Shot"
 var locomotion_clip := "Idle"
+var compact_animation := false
+var idle_animation_elapsed := 0.0
+var idle_sample_ready := false
+var locomotion_speed := 1.0
+var marker_clock := 0.0
+const IDLE_SAMPLE_INTERVAL := 1.0 / 30.0
 
 
 func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0, 0, 0), style_index: int = -1, outfit_index: int = Looks.OUTFIT_LEGACY) -> void:
 	var game := get_node_or_null("/root/Game") if is_inside_tree() else null
 	var low_detail: bool = game != null and game.low_graphics()
+	compact_animation = low_detail
 	var is_gk := gk_kit.a > 0.0
 	street_style = -1 if is_gk else style_index
 	outfit = outfit_index
@@ -110,6 +117,8 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 	skel.add_child(overlay)
 	for n in ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head", "thigh_l", "thigh_r", "calf_l", "calf_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r"]:
 		b[n] = skel.find_bone(n)
+	b["hand_l"] = skel.find_bone("hand_l")
+	b["hand_r"] = skel.find_bone("hand_r")
 	for n in ["upperarm_l", "upperarm_r", "thigh_l", "thigh_r"]:
 		var gp := skel.get_bone_global_rest(b[n]).origin
 		arm_side[n] = 1.0 if gp.x >= 0.0 else -1.0
@@ -337,6 +346,10 @@ func reset_presentation() -> void:
 	last_anim = -1
 	cur = ""
 	locomotion_clip = "Idle"
+	idle_animation_elapsed = 0.0
+	idle_sample_ready = false
+	locomotion_speed = 1.0
+	marker_clock = 0.0
 	if overlay != null:
 		overlay.set_rot([], 0.0)
 	if anim != null:
@@ -345,17 +358,41 @@ func reset_presentation() -> void:
 		_play("Idle", 0.0)
 
 
+# Throttle only quiet idle clips on the compact graphics profile. Preserve
+# elapsed animation time and never defer a new action, replay cut or blend.
+func animation_delta(dt: float, quiet_idle: bool) -> float:
+	if not compact_animation or not quiet_idle:
+		idle_animation_elapsed = 0.0
+		idle_sample_ready = false
+		return maxf(dt, 0.0)
+	if not idle_sample_ready:
+		idle_sample_ready = true
+		return maxf(dt, 0.0)
+	if dt <= 0.0:
+		return -1.0
+	idle_animation_elapsed += dt
+	if idle_animation_elapsed + 0.000001 < IDLE_SAMPLE_INTERVAL:
+		return -1.0
+	var elapsed := idle_animation_elapsed
+	idle_animation_elapsed = 0.0
+	return elapsed
+
+
 ## Applies a pose. state/anim/state_t come from SimPlayer (or a replay snapshot).
 ## Motion-capture one-shots are started on state changes; locomotion loops fill the rest.
 func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: float, state_t: float, dt: float) -> void:
-	position = Vector3(pos.x, 0, pos.y)
+	var next_position := Vector3(pos.x, 0, pos.y)
+	var moved := not position.is_equal_approx(next_position)
+	position = next_position
 	var f := Vector2.from_angle(facing_angle)
 	var yaw := atan2(f.x, f.y)
 	var X := Vector3.RIGHT
 	var rots: Array = []
 	var want_w := 0.0
 	var y_off := 0.0
-	if state != last_state or anim_id != last_anim:
+	var changed := state != last_state or anim_id != last_anim
+	var previous_clip := cur
+	if changed:
 		if state == C.ST_RUN and (last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN, C.ST_STAGGER, C.ST_KICK] or (last_state == C.ST_RECOVER and last_anim != 0)):
 			# leaving a held pose: never stay frozen on it (e.g. a keeper mid-dive when a goal goes in)
 			oneshot = ""
@@ -431,18 +468,18 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				want_w = 1.0
 			elif oneshot == "" or (oneshot_t > oneshot_min and speed > 2.5) or not anim.is_playing():
 				oneshot = ""
-				_locomotion(speed)
+				_locomotion(speed, dt)
 		C.ST_RUN, C.ST_HOLD:
 			if oneshot == "" or (oneshot_t > oneshot_min and speed > 2.5) or not anim.is_playing():
 				oneshot = ""
 				if state != C.ST_HOLD:
-					_locomotion(speed)
+					_locomotion(speed, dt)
 		C.ST_CELEBRATE:
 			if anim_id >= C.CELEBRATE_SUPPORT:
 				# Reuse the locomotion rig when joining the celebration; the
 				# reaction overlay below fades in as the athlete slows.
 				oneshot = ""
-				_locomotion(speed)
+				_locomotion(speed, dt)
 		C.ST_STAGGER:
 			# A short, non-falling recoil on the original motion-capture skeleton.
 			var recoil := clampf(state_t / C.COMBAT_STRONG_STAGGER_TIME, 0.0, 1.0)
@@ -450,8 +487,16 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			want_w = 1.0
 	# Every other animation advances with exactly the supplied presentation dt.
 	# Timed kicks were already sampled above; advancing again would lead the ball.
+	var sampled := true
 	if state != C.ST_KICK or not KICK_CONTACT.has(oneshot):
-		anim.advance(maxf(dt, 0.0))
+		var quiet := not changed and previous_clip == "Idle" and cur == "Idle" and state == C.ST_RUN and speed <= 0.35 and oneshot == "" and receive_t <= 0.0 and skill_visual <= 0.0 and combat_swing_t <= 0.0 and not combat_blocking and ov_w <= 0.001
+		var step := animation_delta(dt, quiet)
+		sampled = step >= 0.0
+		if sampled:
+			anim.advance(step)
+	else:
+		idle_sample_ready = false
+		idle_animation_elapsed = 0.0
 	# Procedural boxing overlay; uses the same rig as the football animations.
 	if state == C.ST_CELEBRATE and anim_id >= C.CELEBRATE_SUPPORT:
 		var strength := MatchCelebration.reaction_strength(state_t)
@@ -564,10 +609,14 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 		combat_swing_t = maxf(0.0, combat_swing_t - dt)
 	if combat_swing_t <= 0.0:
 		combat_contact = false
+	var turned := absf(angle_difference(rotation.y, yaw)) > 0.0001
 	rotation.y = yaw
 	if dt > 0.0:
 		ov_w = move_toward(ov_w, want_w, dt * 10.0)
-	overlay.set_rot(rots if not rots.is_empty() else overlay.rotations, ov_w)
+	if ov_w <= 0.001 and want_w == 0.0:
+		overlay.set_rot([], 0.0)
+	else:
+		overlay.set_rot(rots if not rots.is_empty() else overlay.rotations, ov_w)
 	# A small, bounded body bank follows the actual rendered turn, not
 	# controller input. Replays therefore use the same presentation.
 	if state == C.ST_RUN and not combat_blocking and combat_swing_t <= 0.0 and skill_visual <= 0.0:
@@ -582,11 +631,13 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	model.rotation.z = tilt
 	tilt = 0.0
 	model.position.y = y_off
-	_place_number()
-	ring.rotation.y += dt * 2.0
+	if sampled or moved or turned or changed:
+		_place_number()
+	if ring.visible:
+		ring.rotation.y += dt * 2.0
+	marker_clock += maxf(dt, 0.0)
 	if marker.visible:
-		var t := Time.get_ticks_msec() / 1000.0
-		marker.position.y = (2.2 if marker.scale.x > 0.9 else 2.1) + (sin(t * 5.0) * 0.06 if marker.scale.x > 0.9 else 0.0)
+		marker.position.y = (2.2 if marker.scale.x > 0.9 else 2.1) + (sin(marker_clock * 5.0) * 0.06 if marker.scale.x > 0.9 else 0.0)
 		marker.rotation.y += dt * 2.5
 		tag.position.y = marker.position.y + 0.45
 
@@ -623,10 +674,20 @@ static func locomotion_rate(speed: float, clip: String) -> float:
 	return 1.0
 
 
-func _locomotion(speed: float) -> void:
+static func smooth_locomotion_rate(previous: float, target: float, dt: float, changed: bool) -> float:
+	# A clip change starts at its native target cadence; within a clip,
+	# ease minor speed fluctuations instead of visibly jerking the feet.
+	if changed or dt <= 0.0:
+		return target
+	return lerpf(previous, target, 1.0 - exp(-maxf(dt, 0.0) * 18.0))
+
+
+func _locomotion(speed: float, dt: float = 0.0) -> void:
 	locomotion_clip = choose_locomotion(speed, locomotion_clip)
+	var changed := cur != locomotion_clip
 	_play(locomotion_clip, 0.18)
-	anim.speed_scale = locomotion_rate(speed, locomotion_clip)
+	locomotion_speed = smooth_locomotion_rate(locomotion_speed, locomotion_rate(speed, locomotion_clip), dt, changed)
+	anim.speed_scale = locomotion_speed
 
 
 func _shot(clip: String, blend: float, min_t: float, spd: float = 1.0) -> void:
@@ -722,8 +783,8 @@ static func _marker_mat(c: Color) -> StandardMaterial3D:
 
 
 func hands_pos() -> Vector3:
-	var hl := skel.find_bone("hand_l")
-	var hr := skel.find_bone("hand_r")
+	var hl: int = b["hand_l"]
+	var hr: int = b["hand_r"]
 	var a := skel.global_transform * skel.get_bone_global_pose(hl).origin
 	var c := skel.global_transform * skel.get_bone_global_pose(hr).origin
 	return (a + c) * 0.5 + global_basis.z * 0.1

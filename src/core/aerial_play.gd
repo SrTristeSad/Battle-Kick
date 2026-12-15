@@ -14,26 +14,44 @@ static func interactive(sim: MatchSim) -> bool:
 	return not sim.humans.is_empty()
 
 
+static func wide_origin(sim: MatchSim, passer: SimPlayer) -> bool:
+	return absf(passer.pos.y) >= sim.half_width() * 0.55 and passer.pos.x * sim.attack_dir(passer.team) >= sim.half_length() * 0.15
+
+
+static func arrival_space(sim: MatchSim, team: int, spot: Vector2, flight: float) -> float:
+	var space := 4.0
+	# Conservative short prediction, including the active court keeper.
+	# No teleporting defenders or perfect knowledge of future input.
+	var horizon := clampf(flight, 0.0, 0.85)
+	for obj in sim.team_players(1 - team):
+		var rival := obj as SimPlayer
+		if rival.can_act() or rival.can_touch():
+			var future := rival.pos + (rival.vel * horizon).limit_length(2.2)
+			space = minf(space, future.distance_to(spot))
+	return space
+
+
 static func cross_plan(sim: MatchSim, passer: SimPlayer, receiver: SimPlayer) -> Dictionary:
 	if not interactive(sim) or sim.phase != C.PH_PLAY or sim.penalty_lock or sim.ball.owner != passer.index:
 		return {}
 	if receiver.team != passer.team or receiver.index == passer.index or not receiver.can_act() or receiver.is_gk():
 		return {}
 	var street := sim.field_type == C.FIELD_STREET
-	var direction := sim.attack_dir(passer.team)
-	if absf(passer.pos.y) < sim.half_width() * 0.55 or passer.pos.x * direction < sim.half_length() * 0.15:
+	if not wide_origin(sim, passer):
 		return {}
 	var distance := passer.pos.distance_to(receiver.pos)
 	if distance < (3.0 if street else 4.5) or distance > (13.0 if street else 19.0):
 		return {}
 	var t := clampf(distance / C.LOB_SPEED_H, 0.75, 1.6)
 	var lead := (receiver.vel * (t * 0.65 + C.KICK_WINDUP)).limit_length(1.5 if street else 2.5)
-	var spot := receiver.pos + lead
+	var spot := OffensiveCombination.limit_receiver_lead(sim, receiver, receiver.pos + lead)
 	spot.x = clampf(spot.x, -sim.half_length() + 1.0, sim.half_length() - 1.0)
 	spot.y = clampf(spot.y, -sim.half_width() + 1.0, sim.half_width() - 1.0)
 	if absf(spot.y) > absf(passer.pos.y) - 1.0 or spot.distance_to(sim.goal_pos(passer.team)) > (9.0 if street else 12.0):
 		return {}
 	var space := TeamAI.receiving_space(sim, spot, passer.team)
+	if OffensiveCombination.enabled(sim):
+		space = minf(space, arrival_space(sim, passer.team, spot, t))
 	if space < 1.1:
 		return {}
 	return {"index": receiver.index, "spot": spot, "score": space * 1.3 - spot.distance_to(sim.goal_pos(passer.team)) * 0.25 - distance * 0.07}

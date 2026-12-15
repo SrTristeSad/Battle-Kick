@@ -103,13 +103,14 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 	if spread:
 		target = _spread(sim, p, target)
 	# aerial chance: high loose ball dropping near this player
-	if owner < 0 and sim.ball.pos.y > 0.7 and p.buf_action == C.ACT_NONE:
+	var aerial_responsible := not coordinated or (p.index == pass_receiver if incoming_team_pass else is_presser)
+	if owner < 0 and sim.ball.pos.y > 0.7 and p.buf_action == C.ACT_NONE and aerial_responsible:
 		var d2 := p.pos.distance_to(bf)
 		if d2 < 2.2 and sim.ball.vel.y < 1.0 and sim.rng.randf() < 0.08:
 			var near_goal := p.pos.distance_to(sim.goal_pos(p.team)) < 14.0
 			var near_own := p.pos.distance_to(sim.own_goal(p.team)) < 12.0
 			if near_goal or near_own:
-				p.buffer(C.ACT_AERIAL, Vector2.ZERO)
+				p.buffer(C.ACT_AERIAL, Vector2.ZERO, sim.touch_id if coordinated else -1)
 	_move_to(p, target, dt, mul * (0.55 if sim.street_combat and p.blocking else 1.0))
 
 
@@ -216,12 +217,12 @@ static func _maybe_first_time(sim: MatchSim, p: SimPlayer, lvl: Dictionary) -> v
 		# Buffer a real header/volley only within the existing input window.
 		# A low or unreachable cross remains an ordinary receiving chance.
 		if AerialPlay.can_buffer(sim, p) and p.pos.distance_to(sim.goal_pos(p.team)) < (9.0 if sim.field_type == C.FIELD_STREET else 12.0):
-			p.buffer(C.ACT_AERIAL, Vector2.ZERO)
+			p.buffer(C.ACT_AERIAL, Vector2.ZERO, sim.touch_id if OffensiveCombination.enabled(sim) else -1)
 		return
 	var dg := p.pos.distance_to(sim.goal_pos(p.team))
 	var db := p.pos.distance_to(sim.ball_flat())
 	if dg < 11.0 and db < 4.0 and sim.rng.randf() < float(lvl["onetouch"]) * 0.2:
-		p.buffer(C.ACT_SHOOT, Vector2.ZERO)
+		p.buffer(C.ACT_SHOOT, Vector2.ZERO, sim.touch_id if OffensiveCombination.enabled(sim) else -1)
 
 
 static func _spread(sim: MatchSim, p: SimPlayer, spot: Vector2) -> Vector2:
@@ -310,7 +311,7 @@ static func _street_options(sim: MatchSim, anchor: SimPlayer, p: SimPlayer, adva
 	var depths: Array = [2.2, 3.6, 5.0] if advance else [-2.0, -3.2, -4.5]
 	var origin := OffensiveCombination.support_origin(sim, anchor) if advance else anchor.pos
 	for dx: float in depths:
-		for lane: float in [-2.4, 0.0, 2.4]:
+		for lane: float in OffensiveCombination.support_lanes(sim, anchor, origin, advance):
 			var spot := _street_position(sim, origin + Vector2(dirx * dx, lane))
 			var offset := spot - anchor.pos
 			if offset.length() < 1.8:
@@ -324,6 +325,7 @@ static func _street_options(sim: MatchSim, anchor: SimPlayer, p: SimPlayer, adva
 			var score := lane_open * 1.35 + clear * 0.9 - p.pos.distance_to(spot) * 0.22
 			score += OffensiveCombination.support_adjustment(sim, p, anchor, spot, lane_open)
 			score += OffensiveCombination.movement_bonus(sim, p, anchor, spot, advance)
+			score += OffensiveCombination.cross_support_bonus(sim, p, anchor, spot, advance)
 			score -= absf(offset.length() - (4.0 if advance else 3.2)) * 0.32
 			score += clampf(offset.x * dirx * (1.0 if advance else -1.0), 0.0, 4.0) * 0.24
 			if advance and sim.counterattacking(p.team):
@@ -600,7 +602,7 @@ static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPla
 	var rivals := sim.team_players(1 - carrier.team)
 	for p in mates:
 		for dx: float in depths:
-			for lane: float in [-5.0, 0.0, 5.0]:
+			for lane: float in OffensiveCombination.support_lanes(sim, carrier, origin, ahead):
 				var spot := court_position(sim, origin + Vector2(direction * dx, lane))
 				if spot.distance_to(carrier.pos) < 3.0:
 					continue
@@ -615,6 +617,7 @@ static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPla
 				var score := lane_clear * 1.4 + clearance * 0.8
 				score += OffensiveCombination.support_adjustment(sim, p, carrier, spot, lane_clear)
 				score += OffensiveCombination.movement_bonus(sim, p, carrier, spot, ahead)
+				score += OffensiveCombination.cross_support_bonus(sim, p, carrier, spot, ahead)
 				if ahead and sim.counterattacking(p.team):
 					score += DefensiveTransition.counter_bonus((spot.x - carrier.pos.x) * direction, lane_clear, clearance, C.FIELD_COURT)
 				score -= p.pos.distance_to(spot) * 0.34

@@ -180,3 +180,68 @@ func test_support_predicts_closing_defender_and_limits_sprint() -> void:
 		runner.check(OffensiveCombination.support_pace(sim, p, c, spot) == 0.8, "no sprint into a closing defender")
 		sim.practice = true
 		runner.check(OffensiveCombination.support_pace(sim, p, c, spot) == 0.8, "training retains existing pace")
+
+
+func test_combination_replans_once_with_original_time_and_origin() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var passer := sim.players[1] as SimPlayer
+		var receiver := sim.players[2] as SimPlayer
+		_release(sim, passer, receiver)
+		_receive(sim, receiver)
+		passer.set_state(C.ST_RUN, 0.0)
+		runner.check(sim.attack_run_active(passer.index), "initial verified run")
+		var original := sim.combination_origin
+		# Use a known reachable alternative, then block the old destination.
+		var alternative := OffensiveCombination.choose_run(sim, passer, receiver)
+		runner.check(not alternative.is_empty(), "initial open alternative")
+		if alternative.is_empty():
+			continue
+		sim.combination_spot = Vector2(2.0, -2.1 if field == C.FIELD_STREET else -3.5)
+		var rival := sim.players[7] as SimPlayer
+		rival.pos = sim.combination_spot
+		var closed := sim.combination_spot
+		sim._update_attack_combination(C.TICK)
+		runner.check(sim.attack_run_active(passer.index) and sim.combination_replans == 0, "one safe alternative instead of abandoning")
+		runner.check(sim.combination_spot.distance_to(closed) >= 0.75 and sim.combination_origin == original and sim.combination_remaining < OffensiveCombination.WINDOW, "same original run and remaining clock")
+		rival.pos = sim.combination_spot
+		sim._update_attack_combination(OffensiveCombination.RUN_RECHECK + C.TICK)
+		runner.check(sim.combination_runner == -1, "second blocked destination ends combination")
+
+
+func test_run_replan_respects_remaining_travel_budget() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var q := sim.players[2] as SimPlayer
+		runner.check(not OffensiveCombination.choose_run(sim, p, q).is_empty(), "normal run possible")
+		runner.check(OffensiveCombination.choose_run(sim, p, q, 0.1).is_empty(), "remaining time cannot reach destination")
+		runner.check(OffensiveCombination.choose_run(sim, p, q, -1.0).is_empty(), "expired run cannot replan")
+
+
+func test_wide_support_offers_central_far_side_and_preserves_back_outlet() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var c := sim.players[1] as SimPlayer
+		var p := sim.players[2] as SimPlayer
+		c.pos = Vector2(sim.half_length() - 7.0, sim.half_width() * 0.78)
+		p.pos = Vector2(sim.half_length() - 6.0, 0.0)
+		sim.ball.pos = C.v3(c.pos, C.BALL_R)
+		for obj in sim.team_players(1):
+			(obj as SimPlayer).pos = Vector2(-sim.half_length() + 1.0, 0)
+		var forward := OffensiveCombination.support_lanes(sim, c, c.pos, true)
+		var back := OffensiveCombination.support_lanes(sim, c, c.pos, false)
+		var center := false
+		var far := false
+		for lane in forward:
+			center = center or absf(c.pos.y + lane) < 0.001
+			far = far or c.pos.y + lane < -1.0
+		runner.check(center and far and forward.size() > 3 and back.size() == 3, "wide attack adds central/far side lanes only to forward plan")
+		var target := Vector2(sim.half_length() - 4.0, 0.0)
+		runner.check(OffensiveCombination.cross_support_bonus(sim, p, c, target, true) > 0.0, "reachable open central option rewarded")
+		var rival := sim.players[7] as SimPlayer
+		rival.pos = target
+		runner.check(OffensiveCombination.cross_support_bonus(sim, p, c, target, true) == 0.0, "marked target not rewarded")
+		runner.check(OffensiveCombination.cross_support_bonus(sim, p, c, target, false) == 0.0, "backwards outlet unchanged")
+		sim.practice = true
+		runner.check(OffensiveCombination.support_lanes(sim, c, c.pos, true).size() == 3, "practice keeps original lanes")

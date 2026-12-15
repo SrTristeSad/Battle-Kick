@@ -656,6 +656,8 @@ var combination_return_touch := -1
 var combination_runner := -1
 var combination_receiver := -1
 var combination_remaining := 0.0
+var combination_replans := 0
+var combination_check_t := 0.0
 var combination_origin := Vector2.ZERO
 var combination_spot := Vector2.ZERO
 var transition_owner := -1       # last confirmed possession, not a pass destination
@@ -685,6 +687,8 @@ func clear_attack_combination(clear_release: bool = true) -> void:
 	combination_runner = -1
 	combination_receiver = -1
 	combination_remaining = 0.0
+	combination_replans = 0
+	combination_check_t = 0.0
 	combination_origin = Vector2.ZERO
 	combination_spot = Vector2.ZERO
 	if clear_release:
@@ -711,9 +715,25 @@ func _update_attack_combination(dt: float) -> void:
 		return
 	var p := players[combination_runner] as SimPlayer
 	var receiver := players[combination_receiver] as SimPlayer
-	# End if the intended space is no longer ahead or safe to run into.
-	if (combination_spot.x - receiver.pos.x) * attack_dir(p.team) < 0.5 or TeamAI.receiving_space(self, combination_spot, p.team) < 0.65:
-		clear_attack_combination()
+	# Re-evaluate the run at a bounded rate. A single redirection may use
+	# the existing time left; never restart the timer or chain free runs.
+	combination_check_t -= maxf(0.0, dt)
+	if combination_check_t > 0.0:
+		return
+	combination_check_t = OffensiveCombination.RUN_RECHECK
+	if not OffensiveCombination.run_obstructed(self, p, receiver, combination_spot):
+		return
+	if combination_replans > 0 and combination_remaining >= OffensiveCombination.MIN_REPLAN_TIME:
+		var alternative := OffensiveCombination.choose_run(self, p, receiver, combination_remaining)
+		if not alternative.is_empty():
+			var spot: Vector2 = alternative["spot"]
+			if spot.distance_to(combination_spot) >= 0.75:
+				combination_spot = spot
+				combination_replans -= 1
+				court_tactics_refresh = 0.0
+				street_support_refresh = 0.0
+				return
+	clear_attack_combination()
 
 
 func _attack_pass_received(receiver: SimPlayer, source: int) -> void:
@@ -734,6 +754,8 @@ func _attack_pass_received(receiver: SimPlayer, source: int) -> void:
 	combination_runner = runner.index
 	combination_receiver = receiver.index
 	combination_remaining = OffensiveCombination.WINDOW
+	combination_replans = 1
+	combination_check_t = 0.0
 	combination_origin = runner.pos
 	combination_spot = plan["spot"]
 	court_tactics_refresh = 0.0

@@ -7,6 +7,8 @@ const WINDOW := 1.8
 const MIN_RUN := 1.35
 const MIN_LANE := 1.35
 const MIN_SPACE := 1.2
+const RUN_RECHECK := 0.18
+const MIN_REPLAN_TIME := 0.55
 
 
 static func enabled(sim: MatchSim) -> bool:
@@ -17,14 +19,14 @@ static func eligible_runner(p: SimPlayer) -> bool:
 	return p.active and p.human < 0 and not p.is_gk() and (p.state == C.ST_RUN or (p.state == C.ST_KICK and p.kick_t <= 0.0))
 
 
-static func choose_run(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer) -> Dictionary:
+static func choose_run(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer, remaining: float = WINDOW) -> Dictionary:
 	if not enabled(sim) or not eligible_runner(runner) or runner.team != receiver.team or runner.index == receiver.index or not receiver.can_act() or receiver.is_gk():
 		return {}
 	var street := sim.field_type == C.FIELD_STREET
 	var direction := sim.attack_dir(receiver.team)
 	var depths := [2.0, 3.4] if street else [3.0, 4.8]
 	var widths := [-2.1, 0.0, 2.1] if street else [-3.5, 0.0, 3.5]
-	var max_travel := runner.max_speed() * (WINDOW - (C.KICK_RECOVERY_TIME if runner.state == C.ST_KICK else 0.0)) * 0.88
+	var max_travel := runner.max_speed() * maxf(0.0, minf(remaining, WINDOW) - (C.KICK_RECOVERY_TIME if runner.state == C.ST_KICK else 0.0)) * 0.88
 	var best := -INF
 	var result := {}
 	for depth: float in depths:
@@ -36,7 +38,7 @@ static func choose_run(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer) ->
 			if gain < MIN_RUN or travel > max_travel or (spot.x - runner.pos.x) * direction < MIN_RUN:
 				continue
 			var lane := TeamAI.live_lane(sim, receiver.pos, spot, receiver.team)
-			var space := TeamAI.receiving_space(sim, spot, receiver.team)
+			var space := minf(TeamAI.receiving_space(sim, spot, receiver.team), future_space(sim, runner, spot))
 			if lane < MIN_LANE or space < MIN_SPACE or TeamAI.live_lane(sim, runner.pos, spot, runner.team) < 0.72:
 				continue
 			var crowd := 0.0
@@ -51,6 +53,53 @@ static func choose_run(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer) ->
 				best = score
 				result = {"spot": spot, "score": score}
 	return result
+
+
+# Reconsider a lane when it actually closes, not on every small movement.
+# The caller has a fixed time budget and a single permitted redirection.
+static func run_obstructed(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer, spot: Vector2) -> bool:
+	return (spot.x - receiver.pos.x) * sim.attack_dir(runner.team) < 0.5 or minf(TeamAI.receiving_space(sim, spot, runner.team), future_space(sim, runner, spot)) < 0.9 or TeamAI.live_lane(sim, receiver.pos, spot, runner.team) < 0.9
+
+
+static func support_lanes(sim: MatchSim, carrier: SimPlayer, origin: Vector2, ahead: bool) -> Array[float]:
+	var lanes: Array[float] = []
+	var street := sim.field_type == C.FIELD_STREET
+	if street:
+		lanes.assign([-2.4, 0.0, 2.4])
+	else:
+		lanes.assign([-5.0, 0.0, 5.0])
+	# Wide attacks need a central and far-side option, not only offsets
+	# around the carrier's own flank. Keep the existing safe back outlet.
+	if ahead and enabled(sim) and sim.ball.owner == carrier.index and AerialPlay.wide_origin(sim, carrier):
+		var far := -signf(carrier.pos.y) * (1.35 if street else 3.0)
+		for target_y: float in [0.0, far]:
+			var offset := target_y - origin.y
+			var duplicate := false
+			for lane in lanes:
+				if absf(lane - offset) < 0.1:
+					duplicate = true
+					break
+			if not duplicate:
+				lanes.append(offset)
+	return lanes
+
+
+static func cross_support_bonus(sim: MatchSim, runner: SimPlayer, carrier: SimPlayer, spot: Vector2, ahead: bool) -> float:
+	if not ahead or not enabled(sim) or sim.ball.owner != carrier.index or not AerialPlay.wide_origin(sim, carrier):
+		return 0.0
+	var street := sim.field_type == C.FIELD_STREET
+	var distance := carrier.pos.distance_to(spot)
+	if distance < (3.0 if street else 4.5) or distance > (13.0 if street else 19.0):
+		return 0.0
+	if absf(spot.y) > absf(carrier.pos.y) - 1.0 or spot.distance_to(sim.goal_pos(carrier.team)) > (9.0 if street else 12.0):
+		return 0.0
+	if runner.pos.distance_to(spot) > runner.max_speed() * 1.6:
+		return 0.0
+	var flight := clampf(distance / C.LOB_SPEED_H, 0.75, 1.6)
+	var space := minf(TeamAI.receiving_space(sim, spot, runner.team), AerialPlay.arrival_space(sim, runner.team, spot, flight))
+	if space < 1.35:
+		return 0.0
+	return 0.75 + minf(space, 3.0) * 0.30
 
 
 static func return_bonus(sim: MatchSim, receiver: SimPlayer, mate: SimPlayer, gain: float, lane: float, space: float) -> float:

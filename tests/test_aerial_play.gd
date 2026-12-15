@@ -134,3 +134,33 @@ func test_aerial_buffer_requires_reachable_trajectory_and_real_contact() -> void
 	sim.ball_path = PackedVector3Array([C.v3(q.pos + Vector2(-8, 0), 3.0)])
 	runner.check(not AerialPlay.can_buffer(sim, q), "unreachable prediction excluded")
 	runner.check(AerialPlay.pose_progress(C.AERIAL_TIME) == 0.0 and AerialPlay.pose_progress(0.0) == 1.0, "pose remains state-timed")
+
+
+func test_cross_lead_respects_runner_stop_and_closing_defender() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var q := sim.players[2] as SimPlayer
+		q.vel = Vector2(5.0, 0)
+		var planned := q.pos + Vector2(0.65, 0)
+		if field == C.FIELD_STREET:
+			sim.street_support_targets[q.index] = planned
+		else:
+			sim.court_support_targets[q.index] = planned
+		var option := AerialPlay.cross_plan(sim, p, q)
+		runner.check(not option.is_empty(), "open crossing option")
+		if option.is_empty():
+			continue
+		var spot: Vector2 = option["spot"]
+		runner.check(spot.x <= planned.x + 0.001, "cross does not overshoot runner's planned stop")
+		var rival := sim.players[7] as SimPlayer
+		rival.pos = spot + Vector2(0, 2.2)
+		rival.vel = Vector2.ZERO
+		runner.check(AerialPlay.cross_plan(sim, p, q).size() > 0, "stationary defender outside target space")
+		rival.vel = Vector2(0, -8)
+		runner.check(AerialPlay.cross_plan(sim, p, q).is_empty(), "defender closing arrival spot rejects cross")
+		q.human = 0
+		rival.vel = Vector2.ZERO
+		rival.pos = Vector2(-sim.half_length() + 1.0, 0)
+		option = AerialPlay.cross_plan(sim, p, q)
+		runner.check(not option.is_empty() and (option.get("spot", Vector2.ZERO) as Vector2).x > planned.x, "manual runner remains free")

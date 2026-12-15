@@ -17,6 +17,8 @@ const KB := {
 
 var _prev := {}     # device -> {button: bool}
 var _pending := {}  # device -> edges accumulated since the last consume
+var _blocked := {}  # action buttons held across a pause, until physically released
+const ACTION_BUTTONS := ["pass", "shoot", "lob", "aerial", "switch", "attack", "block", "power"]
 
 
 static func connected_devices() -> Array:
@@ -137,6 +139,18 @@ func poll(devices: Array) -> void:
 		var h := _held(dev)
 		var prev: Dictionary = _prev.get(dev, {})
 		var pend: Dictionary = _pending.get(dev, {})
+		# Preserve touch/remote taps that begin and end between rendered frames.
+		if dev == "touch" or str(dev).begins_with("remote"):
+			pend.merge(VirtualPads.take_edges(dev), true)
+		var blocked: Dictionary = _blocked.get(dev, {})
+		for b in ACTION_BUTTONS:
+			if blocked.has(b):
+				if not h[b]:
+					blocked.erase(b)
+				h[b] = false
+				pend.erase(b + "_p")
+				pend.erase(b + "_r")
+		_blocked[dev] = blocked
 		for b in ["pass", "shoot", "lob", "aerial", "switch", "pause", "attack", "block", "power"]:
 			if h[b] and not prev.get(b, false):
 				pend[b + "_p"] = true
@@ -145,6 +159,22 @@ func poll(devices: Array) -> void:
 		pend["held"] = h
 		_pending[dev] = pend
 		_prev[dev] = h
+
+
+## Clear action edges and suppress currently held actions until released.
+## Pause is deliberately not suppressed; it remains a separate UI command.
+func discard_actions(devices: Array) -> void:
+	for dev in devices:
+		var held := _held(dev)
+		var blocked: Dictionary = {}
+		for b in ACTION_BUTTONS:
+			if held[b]:
+				blocked[b] = true
+			held[b] = false
+		_blocked[dev] = blocked
+		_pending[dev] = {"held": held}
+		_prev[dev] = held
+		VirtualPads.take_edges(dev)
 
 
 ## Builds the frame for one tick and clears the edges. `to_world` converts the stick.

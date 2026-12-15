@@ -173,6 +173,7 @@ func _input(event: InputEvent) -> void:
 			if t.index == stick_finger:
 				stick_finger = -1
 				VirtualPads.set_move(device, Vector2.ZERO)
+				get_viewport().set_input_as_handled()
 		queue_redraw()
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag

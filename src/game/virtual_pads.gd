@@ -6,6 +6,7 @@ extends RefCounted
 ## "switch", "pause": bool}.
 
 static var pads := {}
+static var edges := {}
 static var remote_seen := {}     # "remote0".. -> last packet time (msec)
 static var mouse_anchor := Vector2(-1, -1)   # screen position of the mouse player's footballer
 
@@ -21,7 +22,18 @@ static func get_pad(dev: String) -> Dictionary:
 
 
 static func set_button(dev: String, b: String, on: bool) -> void:
-	get_pad(dev)[b] = on
+	var pad := get_pad(dev)
+	if bool(pad.get(b, false)) != on:
+		var queued: Dictionary = edges.get(dev, {})
+		queued[b + ("_p" if on else "_r")] = true
+		edges[dev] = queued
+	pad[b] = on
+
+
+static func take_edges(dev: String) -> Dictionary:
+	var queued: Dictionary = edges.get(dev, {})
+	edges.erase(dev)
+	return queued
 
 
 static func set_move(dev: String, v: Vector2) -> void:
@@ -30,6 +42,7 @@ static func set_move(dev: String, v: Vector2) -> void:
 
 static func release_all(dev: String) -> void:
 	pads[dev] = blank()
+	edges.erase(dev)
 
 
 static func remote_connected(dev: String) -> bool:

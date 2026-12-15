@@ -276,6 +276,7 @@ func _assign_humans_kickoff(kicker: SimPlayer) -> void:
 		(p as SimPlayer).human = -1
 	for h in humans:
 		h["player"] = -1
+		h["switch_cd"] = 0.0
 	for h in humans:
 		var team: int = h["team"]
 		var choice: SimPlayer = null
@@ -294,7 +295,8 @@ func _nearest_free_outfield(team: int, at: Vector2) -> SimPlayer:
 		var p := sp as SimPlayer
 		if p.human >= 0:
 			continue
-		var d := p.pos.distance_squared_to(at)
+		# Prefer standing players, but retain a fallback for compulsory assignments.
+		var d := p.pos.distance_squared_to(at) + (0.0 if p.can_act() else 1000000.0)
 		if d < bd:
 			bd = d
 			best = p
@@ -303,11 +305,31 @@ func _nearest_free_outfield(team: int, at: Vector2) -> SimPlayer:
 
 func _give_control(h: Dictionary, p: SimPlayer) -> void:
 	var cur: int = h["player"]
+	if cur == p.index:
+		return
 	if cur >= 0:
-		(players[cur] as SimPlayer).human = -1
+		var previous := players[cur] as SimPlayer
+		previous.human = -1
+		previous.charge_t = -1.0
+		previous.blocking = false
+		previous.buf_action = C.ACT_NONE
+		previous.buf_t = 0.0
 	h["player"] = p.index
 	p.human = h["id"]
 	p.charge_t = -1.0
+	p.blocking = false
+
+
+func clear_human_commands() -> void:
+	for h in humans:
+		h["input"] = InputFrame.new()
+		var idx: int = h["player"]
+		if idx >= 0:
+			var p := players[idx] as SimPlayer
+			p.charge_t = -1.0
+			p.blocking = false
+			p.buf_action = C.ACT_NONE
+			p.buf_t = 0.0
 
 
 # ------------------------------------------------------------------ main tick
@@ -672,6 +694,10 @@ func _human_control(h: Dictionary, dt: float) -> void:
 		return
 	var p := players[idx] as SimPlayer
 	var inp: InputFrame = h["input"]
+	# Switching is a controller command, not an athlete action.
+	if inp.switch_pressed and not roleplay and ball.owner != p.index:
+		if _switch_to_nearest(h):
+			return
 	if not p.can_act() or p.state == C.ST_HOLD:
 		p.charge_t = -1.0
 		return
@@ -738,29 +764,44 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	elif inp.lob_pressed:
 		if incoming:
 			p.buffer(C.ACT_LOB, dir)
-	if inp.switch_pressed and not roleplay:
-		_switch_to_nearest(h)
 
 
-func _switch_to_nearest(h: Dictionary) -> void:
+func _switch_candidate(p: SimPlayer, h: Dictionary) -> bool:
+	return p.active and p.team == int(h["team"]) and p.human < 0 and not p.is_gk() and p.state == C.ST_RUN
+
+
+func _assign_switch(h: Dictionary, target: SimPlayer, reason: String, cooldown: float) -> void:
+	var previous: int = h["player"]
+	_give_control(h, target)
+	h["switch_cd"] = cooldown
+	events.append({"type": "switch", "human": h["id"], "from": previous, "to": target.index, "reason": reason})
+
+
+func _switch_to_nearest(h: Dictionary) -> bool:
+	if roleplay:
+		return false
 	var team: int = h["team"]
+	var current: int = h["player"]
+	var receiver := visible_pass_receiver()
+	if receiver >= 0 and ball.owner < 0:
+		var q := players[receiver] as SimPlayer
+		if q.index != current and _switch_candidate(q, h):
+			_assign_switch(h, q, "manual_receive", 0.45)
+			return true
 	var best: SimPlayer = null
 	var bd := INF
-	var bf := ball_flat()
 	for sp in team_players(team, true):
 		var p := sp as SimPlayer
-		if p.human >= 0 and p.index != h["player"]:
-			continue
-		if p.index == h["player"]:
+		if p.index == current or not _switch_candidate(p, h):
 			continue
 		var d := intercept_time(p)
 		if d < bd:
 			bd = d
 			best = p
-	if best != null:
-		_give_control(h, best)
-		h["switch_cd"] = 0.4
-		events.append({"type": "switch", "human": h["id"]})
+	if best == null:
+		return false
+	_assign_switch(h, best, "manual", 0.45)
+	return true
 
 
 func _auto_switch() -> void:
@@ -768,26 +809,38 @@ func _auto_switch() -> void:
 		return
 	for h in humans:
 		var idx: int = h["player"]
-		if idx < 0:
-			continue
-		var p := players[idx] as SimPlayer
 		var team: int = h["team"]
-		# control follows the ball when a team-mate receives it
-		if ball.owner >= 0 and ball.owner != idx:
-			var o := players[ball.owner] as SimPlayer
-			if o.team == team and o.human < 0 and not o.is_gk():
-				_give_control(h, o)
-				continue
-		if not auto_switch or h["switch_cd"] > 0.0:
+		var p: SimPlayer = players[idx] as SimPlayer if idx >= 0 else null
+		# Transfer the passer's controller only after a directed kick is released.
+		if ball.owner < 0 and idx >= 0 and visual_pass_from == idx and visual_pass_touch == touch_id:
+			var receiver := visible_pass_receiver()
+			if receiver >= 0:
+				var q := players[receiver] as SimPlayer
+				if _switch_candidate(q, h):
+					_assign_switch(h, q, "pass", 0.45)
+					continue
+		if h["switch_cd"] > 0.0:
 			continue
-		# defending: hand control to whoever is clearly first to the ball
-		if possession_team() != team and ball.owner != idx:
-			var first: int = chase_order[team][0] if chase_order[team].size() > 0 else -1
-			if first >= 0 and first != idx:
-				var f := players[first] as SimPlayer
-				if f.human < 0 and intercept_time(f) + 0.6 < intercept_time(p):
-					_give_control(h, f)
-					h["switch_cd"] = 0.9
+		if ball.owner >= 0 and ball.owner != idx:
+			var owner := players[ball.owner] as SimPlayer
+			if _switch_candidate(owner, h):
+				_assign_switch(h, owner, "possession", 0.30)
+				continue
+		if not auto_switch or possession_team() == team:
+			continue
+		# Retain the intended receiver during ball travel.
+		if idx >= 0 and ball.owner < 0 and visible_pass_receiver() == idx:
+			continue
+		var best: SimPlayer = null
+		for candidate in chase_order[team]:
+			var q := players[int(candidate)] as SimPlayer
+			if _switch_candidate(q, h):
+				best = q
+				break
+		if best == null:
+			continue
+		if p == null or not p.can_act() or intercept_time(best) + 0.6 < intercept_time(p):
+			_assign_switch(h, best, "defence", 0.9)
 
 
 # ------------------------------------------------------------------ actions

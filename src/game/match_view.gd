@@ -228,7 +228,10 @@ func _physics_body() -> void:
 				sim.set_celebration(1)
 			elif f.lob_pressed:
 				sim.set_celebration(2)
+	var before_phase := sim.phase
 	sim.tick(inputs)
+	if before_phase == C.PH_TRAFFIC and sim.phase != C.PH_TRAFFIC:
+		_clear_gameplay_inputs()
 	_handle_events()
 	if replay_pending and sim.phase == C.PH_GOAL and sim.phase_t <= C.GOAL_PAUSE - 1.3:
 		replay_pending = false
@@ -271,6 +274,7 @@ func _handle_events() -> void:
 				hud.flash(restart_name, team_name, 1.6)
 				sfx.play("whistle", -8.0)
 			"traffic_begin":
+				_clear_gameplay_inputs()
 				hud.flash("", "", 0.0)
 				sfx.play("car_horn", -12.0)
 			"traffic_end":
@@ -418,14 +422,16 @@ func _process(dt: float) -> void:
 
 func _process_body(dt: float) -> void:
 	router.poll(devices)
+	var pause_edge := false
 	for dev in devices:
-		if router.pause_pressed(dev) and not done:
-			if in_replay:
-				_end_replay()
-			else:
-				_toggle_pause()
-	if Input.is_action_just_pressed("ui_cancel") and paused:
-		_toggle_pause()
+		if router.pause_pressed(dev):
+			pause_edge = true
+	# Escape can also be ui_cancel. Resolve both as a single pause request.
+	if not done and (pause_edge or (paused and Input.is_action_just_pressed("ui_cancel"))):
+		if in_replay:
+			_end_replay()
+		else:
+			_toggle_pause()
 	if not paused and not done and _camera_key():
 		_cycle_camera()
 	if in_replay:
@@ -448,6 +454,8 @@ func _process_body(dt: float) -> void:
 	var traffic_now := sim.phase == C.PH_TRAFFIC and not in_replay
 	if touch:
 		touch.visible = not paused and not done and not in_replay and not traffic_now
+	if paused or done or in_replay or traffic_now:
+		router.discard_actions(devices)
 	if traffic_car != null:
 		traffic_car.present(traffic_now, sim.traffic_car_x(), sim.traffic_direction)
 	if arena.neighborhood_near != null:
@@ -624,6 +632,7 @@ func _update_power() -> void:
 func _start_replay(frames: Array) -> void:
 	if frames.size() < 30:
 		return
+	_clear_gameplay_inputs()
 	replay_frames = frames
 	replay_pos = 0.0
 	in_replay = true
@@ -637,6 +646,7 @@ func _start_replay(frames: Array) -> void:
 
 
 func _end_replay() -> void:
+	_clear_gameplay_inputs()
 	in_replay = false
 	hud.replay_lbl.visible = false
 	cam.mode = replay_cam_saved
@@ -645,14 +655,25 @@ func _end_replay() -> void:
 
 
 func _manual_replay() -> void:
+	var frames := sim.replay_frames(6.0)
+	if frames.size() < 30:
+		return
 	hud.show_pause(false, "")
-	_start_replay(sim.replay_frames(6.0))
+	_start_replay(frames)
+
+
+func _clear_gameplay_inputs() -> void:
+	if touch != null:
+		touch.reset_input()
+	router.discard_actions(devices)
+	sim.clear_human_commands()
 
 
 func _toggle_pause() -> void:
 	if done:
 		return
 	paused = not paused
+	_clear_gameplay_inputs()
 	hud.show_pause(paused, CameraRig.NAMES[cam.mode])
 	if not paused and in_replay:
 		_end_replay()

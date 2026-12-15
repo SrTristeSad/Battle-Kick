@@ -43,6 +43,24 @@ func _ready() -> void:
 	content.add_child(Screen.cycler("Limite de FPS", ["Automático", "30 FPS", "45 FPS", "60 FPS", "120 FPS", "Sem limite"], maxi(0, fps_modes.find(str(st.get("fps_limit", "auto")))), func(i):
 		_setv("fps_limit", fps_modes[i])
 		Game.apply_graphics()))
+	content.add_child(Screen.section("Diagnóstico de desempenho"))
+	content.add_child(Screen.cycler("Registrar desempenho", ["Desativado", "Ativado"], 1 if st.get("performance_diagnostics", false) else 0, func(i): _setv("performance_diagnostics", i == 1)))
+	var perf_history := MatchDiagnostics.read_history()
+	var perf_label := UiTheme.label(MatchDiagnostics.describe_latest(perf_history), 17, UiTheme.MUTED)
+	perf_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(perf_label)
+	var perf_status := UiTheme.label("", 17, UiTheme.ACCENT)
+	perf_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(UiTheme.button("Copiar relatório de desempenho", func():
+		var reports := MatchDiagnostics.read_history()
+		if reports.is_empty():
+			perf_status.text = "Nenhuma partida registrada."
+		elif DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
+			DisplayServer.clipboard_set(JSON.stringify(reports, "  "))
+			perf_status.text = "Relatório copiado."
+		else:
+			perf_status.text = "Relatório local: " + ProjectSettings.globalize_path(MatchDiagnostics.REPORT_PATH)))
+	content.add_child(perf_status)
 	content.add_child(Screen.section("Toque e movimento"))
 	content.add_child(Screen.cycler("Distribuição dos botões", ["Compacta", "Clássica"], 1 if st.get("touch_layout", "compact") == "classic" else 0, func(i): _setv("touch_layout", "classic" if i == 1 else "compact")))
 	var ops := ["30%", "45%", "55%", "70%", "85%"]

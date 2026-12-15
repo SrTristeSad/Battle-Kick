@@ -39,6 +39,7 @@ var settings := {
 	"graphics": "auto",       # auto / high / low
 	"visual_fx": "auto",      # auto / reduced / minimal
 	"fps_limit": "auto",      # auto / 30 / 45 / 60 / 120 / unlimited
+	"performance_diagnostics": false, # opt-in, local reports only
 }
 var remote: RemoteLink
 var career = null          # Career, when one is open
@@ -49,6 +50,7 @@ var _world: Array = []
 var _current: Node = null
 var _loading_match := false
 var _pause_after_load := false
+var _diagnostics: MatchDiagnostics
 
 
 var _frame := 0
@@ -96,6 +98,11 @@ var _fps_t := 0.0
 
 func _process(dt: float) -> void:
 	_frame += 1
+	if _diagnostics != null and is_instance_valid(_current) and _current is MatchView:
+		var match_view := _current as MatchView
+		var playing := match_view.loading_complete and match_view.sim != null and match_view.sim.phase == C.PH_PLAY and not match_view.paused and not match_view.in_replay and not match_view.done and match_view.match_intro == null
+		if _diagnostics.observe(playing, Time.get_ticks_usec()):
+			_diagnostics.add_sample(MatchDiagnostics.monitors())
 	# debug builds on phones log the frame rate for profiling over adb logcat
 	if OS.is_debug_build() and OS.has_feature("mobile"):
 		if _current is MatchView and (_current as MatchView)._frame_no <= 2:
@@ -162,6 +169,20 @@ func play_match(cfg: Dictionary, on_done: Callable) -> void:
 		return
 	_loading_match = true
 	_pause_after_load = false
+	# Do not measure dummy-renderer FPS in automated headless tests.
+	var diagnostic: MatchDiagnostics
+	if bool(settings.get("performance_diagnostics", false)) and DisplayServer.get_name() != "headless":
+		diagnostic = MatchDiagnostics.new()
+		diagnostic.begin(Time.get_ticks_usec(), {
+			"field": int(cfg.get("field_type", C.FIELD_COURT)),
+			"graphics": "low" if low_graphics() else "high",
+			"fps_limit": Engine.max_fps,
+			"platform": OS.get_name(),
+			"renderer": RenderingServer.get_current_rendering_method(),
+			"version": str(ProjectSettings.get_setting("application/config/version", "")),
+			"engine": str(Engine.get_version_info().get("string", "")),
+		}, MatchDiagnostics.monitors())
+	_diagnostics = diagnostic
 	var caller := _current
 	if caller and is_instance_valid(caller) and caller.is_inside_tree():
 		caller.get_parent().remove_child(caller)
@@ -185,10 +206,18 @@ func play_match(cfg: Dictionary, on_done: Callable) -> void:
 			label.text = message
 			progress.value = fraction)
 	mv.finished.connect(func(result):
+		if diagnostic != null:
+			var report := diagnostic.finish(bool(result.get("aborted", false)), MatchDiagnostics.monitors())
+			if not MatchDiagnostics.save_report(report):
+				push_warning("Não foi possível salvar o diagnóstico de desempenho.")
+			if _diagnostics == diagnostic:
+				_diagnostics = null
 		on_done.call(result)
 		if caller and is_instance_valid(caller) and not caller.is_inside_tree():
 			caller.queue_free())
 	mv.first_frame.connect(func():
+		if diagnostic != null:
+			diagnostic.mark_ready(Time.get_ticks_usec(), mv.sim.surface_type, MatchDiagnostics.monitors())
 		card.queue_free()
 		_loading_match = false
 		if _pause_after_load:

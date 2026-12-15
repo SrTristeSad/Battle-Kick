@@ -98,3 +98,42 @@ func test_ability_fx_keeps_core_halo_in_every_profile() -> void:
 			fx.present(false, 0.0, 0.0)
 			runner.check(not fx.visible and fx.elapsed == 0.0, "disabled power clears presentation")
 			fx.free()
+
+
+func test_special_impacts_use_recorded_positions_and_existing_surface_budget() -> void:
+	for surface: int in [C.SURFACE_ASPHALT, C.SURFACE_DIRT]:
+		var pair := TeamFactory.quick_pair(722)
+		var sim := MatchSim.new()
+		sim.setup(pair[0], pair[1], {"field_type": C.FIELD_STREET, "surface_type": surface, "street_combat": true})
+		var fx := MatchFx.new()
+		fx.build(MatchFx.FULL)
+		var at := Vector3(2.0, 0.06, 1.0)
+		var rng := sim.rng.state
+		sim.ball.pos = Vector3(-5, 1, -4)
+		fx.present_events([{"type": "skill", "by": 1, "dribble": true, "position": at, "velocity": Vector3.RIGHT}], sim)
+		runner.check(fx.particles.size() == 6, "successful dribble uses modest dust")
+		for row in fx.particles:
+			runner.check(row["pos"] == at and row["dust"] and row["priority"] == 0, "dust stays at recorded contact")
+		fx.clear()
+		fx.present_events([{"type": "save", "by": 6, "catch": false, "position": at + Vector3.UP, "velocity": Vector3.RIGHT * 20, "speed": 20.0}], sim)
+		runner.check(fx.particles.size() == 12 and fx.particles[0]["pos"] == at + Vector3.UP, "parry uses recorded pre-deflection contact")
+		fx.present_events([{"type": "combat_hit", "by": 1, "victim": 7, "empowered": true, "blocked": false, "position": at}], sim)
+		runner.check(fx.particles.size() == 28, "powered contact gets distinct burst")
+		runner.check(sim.rng.state == rng and sim.ball.pos == Vector3(-5, 1, -4), "no physics or RNG changes")
+		fx.free()
+	runner.check(MatchFx.surface_tint(C.FIELD_STREET, C.SURFACE_DIRT) != MatchFx.surface_tint(C.FIELD_STREET, C.SURFACE_ASPHALT), "surface dust differentiated")
+
+
+func test_crowd_chooses_one_dominant_event_and_correct_team() -> void:
+	var pair := TeamFactory.quick_pair(733)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {})
+	var cues := [{"type": "goal", "team": 0}, {"type": "save", "by": 6, "catch": false}, {"type": "post"}, {"type": "cross", "by": 7}]
+	var first := MatchFx.crowd_cue(cues, sim)
+	cues.reverse()
+	var last := MatchFx.crowd_cue(cues, sim)
+	runner.check(first == last and first["team"] == 0 and first["amount"] == 1.0, "goal takes precedence in either ordering")
+	var save := MatchFx.crowd_cue([{"type": "save", "by": 6, "catch": false}], sim)
+	runner.check(save["team"] == 1 and save["amount"] > 0.0, "correct keeper team")
+	runner.check(MatchFx.crowd_cue([{"type": "post"}], sim)["team"] == -1, "neutral post reaction")
+	runner.check(MatchFx.crowd_cue([{"type": "kick", "kind": "pass"}], sim)["amount"] == 0.0, "routine pass does not trigger crowd")

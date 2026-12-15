@@ -65,3 +65,45 @@ func test_near_foreground_requires_more_space_than_far_player() -> void:
 	var a := CameraRig.required_distance(PackedVector3Array([near_point]), Vector3.ZERO, axes, 16.0 / 9.0, CameraRig.LENS_FOV, 0.0)
 	var b := CameraRig.required_distance(PackedVector3Array([far_point]), Vector3.ZERO, axes, 16.0 / 9.0, CameraRig.LENS_FOV, 0.0)
 	runner.check(a > b + 7.9, "perspective fit accounts for actual player depth")
+
+
+func test_camera_impacts_are_bounded_optional_and_keep_control_orientation() -> void:
+	var axes := CameraRig.camera_basis(CameraRig.CAM_LOW)
+	var peak := CameraRig.impact_offset(axes, 0.1, 1.0, 1.0, CameraRig.CAM_LOW)
+	runner.check(peak.length() > 0.0 and peak.length() <= CameraRig.IMPACT_MAX_OFFSET + 0.000001 and absf(peak.dot(axes.z)) < 0.000001, "short lateral impulse without changing camera axes")
+	runner.check(CameraRig.impact_offset(axes, 0.1, 1.0, 1.0, CameraRig.CAM_TOP).is_zero_approx(), "full-field view remains stable")
+	runner.check(CameraRig.impact_profile(MatchFx.FULL, false) == 0.0 and CameraRig.impact_profile(MatchFx.MINIMAL, true) == 0.0, "disabled and minimal suppress tremor")
+	runner.check(CameraRig.impact_profile(MatchFx.REDUCED, true) < CameraRig.impact_profile(MatchFx.FULL, true), "reduced profile attenuates tremor")
+	var pair := TeamFactory.quick_pair(784)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {})
+	var cues := [{"type": "fire_shot"}, {"type": "goal", "late_lead": true}, {"type": "fire_shot"}]
+	runner.check(CameraRig.event_impulse(cues, sim) == CameraRig.event_impulse([cues[1]], sim), "effects take strongest impulse, not additive")
+	runner.check(CameraRig.event_impulse([{"type": "windup", "kind": "shot", "by": 1}], sim) == 0.0, "windup never shakes camera")
+
+
+func test_camera_anticipates_only_verified_short_goal_bound_shot() -> void:
+	for field: int in [C.FIELD_COURT, C.FIELD_STREET]:
+		var pair := TeamFactory.quick_pair(786)
+		var sim := MatchSim.new()
+		sim.setup(pair[0], pair[1], {"field_type": field})
+		sim.phase = C.PH_PLAY
+		var p := sim.players[1] as SimPlayer
+		var g := sim.goal_pos(p.team)
+		sim.ball.pos = C.v3(g - Vector2(sim.attack_dir(p.team) * 4.0, 0), C.BALL_R)
+		sim.ball.vel = Vector3(sim.attack_dir(p.team) * 20.0, 1.0, 0)
+		sim.ball.owner = -1
+		sim.ball.last_touch = p.index
+		sim.shot_live = true
+		sim.report_shooter = p.index
+		sim.report_shot_touch = sim.touch_id
+		var interest := CameraRig.shot_interest(sim)
+		runner.check(interest.is_finite() and is_equal_approx(interest.x, g.x), "nearby released shot adds goal crossing point")
+		sim.ball.vel.z = 40.0
+		runner.check(not CameraRig.shot_interest(sim).is_finite(), "wide shot does not pull camera to goal")
+		sim.ball.vel.z = 0.0
+		sim.touch_id += 1
+		runner.check(not CameraRig.shot_interest(sim).is_finite(), "new touch cancels anticipation")
+		sim.report_shot_touch = sim.touch_id
+		sim.ball.owner = p.index
+		runner.check(not CameraRig.shot_interest(sim).is_finite(), "carrier windup not treated as released shot")

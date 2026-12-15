@@ -13,6 +13,56 @@ const TINT_KICK := Color("ffe8b4")
 const TINT_GUARD := Color("75dced")
 const TINT_IMPACT := Color("e6ae65")
 const TINT_FIRE := Color("ff8b36")
+const TINT_CROSS := Color("bde7ed")
+const TINT_DIRT := Color("c7a67b")
+const TINT_ASPHALT := Color("a5abb0")
+const TINT_COURT := Color("d1d4c9")
+
+
+static func surface_tint(field: int, surface: int) -> Color:
+	if field != C.FIELD_STREET:
+		return TINT_COURT
+	return TINT_DIRT if surface == C.SURFACE_DIRT else TINT_ASPHALT
+
+
+static func event_player(sim: MatchSim, index: int) -> SimPlayer:
+	return sim.players[index] as SimPlayer if index >= 0 and index < sim.players.size() else null
+
+
+static func crowd_cue(events: Array, sim: MatchSim) -> Dictionary:
+	# One crowd reaction per simulation tick. A goal cannot be overwritten
+	# by a weaker block/save/post event from the same contact sequence.
+	var result := {"amount": 0.0, "team": -1}
+	for event in events:
+		var kind := str(event.get("type", ""))
+		var amount := 0.0
+		var team := int(event.get("team", -1))
+		match kind:
+			"goal": amount = 1.0
+			"post": amount = 0.50
+			"save": amount = 0.40 if bool(event.get("catch", false)) else 0.48
+			"shot_block": amount = 0.25
+			"fire_shot": amount = 0.42
+			"combination": amount = 0.30
+			"cross": amount = 0.20
+			"aerial":
+				if bool(event.get("shot", false)):
+					amount = 0.34
+			"skill":
+				if bool(event.get("dribble", false)):
+					amount = 0.14
+			"foul":
+				if bool(event.get("penalty", false)):
+					amount = 0.60
+		if amount <= float(result["amount"]):
+			continue
+		if kind in ["post", "foul"]:
+			team = -1
+		elif team not in [0, 1]:
+			var actor := event_player(sim, int(event.get("by", -1)))
+			team = actor.team if actor != null else -1
+		result = {"amount": amount, "team": team}
+	return result
 var quality := FULL
 var capacity := 0
 var particles: Array[Dictionary] = []
@@ -113,8 +163,8 @@ func _insert(row: Dictionary) -> void:
 		particles[weakest] = row
 
 
-func burst(at: Vector3, tint: Color, count: int, force: float, priority: int, direction: Vector3 = Vector3.ZERO) -> void:
-	if capacity == 0 or count <= 0:
+func burst(at: Vector3, tint: Color, count: int, force: float, priority: int, direction: Vector3 = Vector3.ZERO, dust: bool = false) -> void:
+	if capacity == 0 or count <= 0 or not at.is_finite():
 		return
 	var amount := mini(count, capacity) if quality == FULL else mini(maxi(1, ceili(float(count) * 0.45)), capacity)
 	var bias := Vector3(direction.x, 0, direction.z).normalized()
@@ -124,9 +174,9 @@ func burst(at: Vector3, tint: Color, count: int, force: float, priority: int, di
 		var wave := 0.5 + 0.5 * sin(float(serial) * 1.618)
 		var radial := Vector3(cos(angle), 0, sin(angle))
 		var velocity := (radial * (0.65 + wave * 0.55) + bias * 0.72) * clampf(force, 0.4, 4.5)
-		velocity.y = 0.7 + wave * 1.7
-		_insert({"pos": at, "vel": velocity, "age": 0.0, "life": 0.20 + 0.22 * wave,
-			"width": 0.035 + 0.025 * wave, "tint": tint.lerp(Color.WHITE, 0.18 * wave), "priority": priority})
+		velocity.y = (0.24 + wave * 0.62) if dust else (0.7 + wave * 1.7)
+		_insert({"pos": at, "vel": velocity, "age": 0.0, "life": (0.28 + 0.24 * wave) if dust else (0.20 + 0.22 * wave),
+			"width": (0.065 + 0.045 * wave) if dust else (0.035 + 0.025 * wave), "tint": tint.lerp(Color.WHITE, 0.18 * wave), "priority": priority, "dust": dust})
 
 
 func pulse(at: Vector3, tint: Color, strength: float, priority: int) -> void:
@@ -184,7 +234,7 @@ func advance(dt: float) -> void:
 		row["age"] = float(row["age"]) + step
 		var pos: Vector3 = row["pos"]
 		var velocity: Vector3 = row["vel"]
-		velocity.y -= step * 5.5
+		velocity.y -= step * (1.5 if bool(row.get("dust", false)) else 5.5)
 		pos += velocity * step
 		if float(row["age"]) >= float(row["life"]) or pos.y < 0.02:
 			particles.remove_at(i)
@@ -196,13 +246,14 @@ func advance(dt: float) -> void:
 		var row: Dictionary = particles[i]
 		var age := clampf(float(row["age"]) / float(row["life"]), 0.0, 1.0)
 		var velocity: Vector3 = row["vel"]
-		var width := float(row["width"]) * lerpf(1.0, 0.45, age)
-		var stretch := clampf(velocity.length() * 0.07, 0.07, 0.38)
+		var dust := bool(row.get("dust", false))
+		var width := float(row["width"]) * (lerpf(1.0, 1.45, age) if dust else lerpf(1.0, 0.45, age))
+		var stretch := width * 0.72 if dust else clampf(velocity.length() * 0.07, 0.07, 0.38)
 		var rotation := Quaternion(Vector3.UP, velocity.normalized()) if velocity.length_squared() > 0.0001 else Quaternion.IDENTITY
 		var basis := Basis(rotation) * Basis.from_scale(Vector3(width, stretch, width))
 		mm.set_instance_transform(i, Transform3D(basis, row["pos"]))
 		var tint: Color = row["tint"]
-		tint.a = (1.0 - age) * 0.92
+		tint.a = (1.0 - age) * (0.46 if dust else 0.92)
 		mm.set_instance_color(i, tint)
 	mm.visible_instance_count = particles.size()
 	spark_view.visible = not particles.is_empty()
@@ -261,12 +312,20 @@ func present_events(events: Array, sim: MatchSim) -> void:
 						burst(at, TINT_KICK, roundi(lerpf(5.0, 12.0, strength)), lerpf(1.6, 3.0, strength), 1, -velocity)
 			"power_activate":
 				if player != null:
-					var at := C.v3(player.pos, 0.12)
-					var tint := Looks.power_color(player.power_kind)
+					var at := KickPresentation.impact_position(event, C.v3(player.pos, 0.12))
+					var tint := Looks.power_color(int(event.get("power_kind", player.power_kind)))
 					burst(at, tint, 12, 2.2, 2)
 					pulse(at, tint, 0.82, 2)
 					if player.power_kind != C.POWER_FIRE:
 						illuminate(at, tint, 0.32)
+			"cross":
+				if not goal:
+					var at := KickPresentation.impact_position(event, sim.ball.pos)
+					burst(at, TINT_CROSS, 5, 1.7, 1, -KickPresentation.impact_velocity(event, Vector3.ZERO))
+			"skill":
+				if player != null and bool(event.get("dribble", false)) and not goal:
+					var at := KickPresentation.impact_position(event, C.v3(player.pos, 0.06))
+					burst(at, surface_tint(sim.field_type, sim.surface_type), 6, 1.2, 0, -KickPresentation.impact_velocity(event, Vector3.ZERO), true)
 			"fire_shot":
 				var at := KickPresentation.impact_position(event, sim.ball.pos)
 				var velocity := KickPresentation.impact_velocity(event, sim.ball.vel)
@@ -278,11 +337,13 @@ func present_events(events: Array, sim: MatchSim) -> void:
 				if victim >= 0 and victim < sim.players.size():
 					var target := sim.players[victim] as SimPlayer
 					var blocked := bool(event.get("blocked", false))
-					var at := C.v3(target.pos, 0.94)
-					var direction := C.v3(target.pos - player.pos) if player != null else Vector3.ZERO
-					burst(at, TINT_GUARD if blocked else TINT_IMPACT, 9 if blocked else 12, 2.8, 2, direction)
-					if blocked:
-						pulse(at, TINT_GUARD, 0.60, 2)
+					var at := KickPresentation.impact_position(event, C.v3(target.pos, 0.94))
+					var fallback := C.v3(target.pos - player.pos) if player != null else Vector3.ZERO
+					var direction := KickPresentation.impact_velocity(event, fallback)
+					var heavy := bool(event.get("empowered", false)) and not blocked
+					burst(at, TINT_GUARD if blocked else TINT_IMPACT, 9 if blocked else (16 if heavy else 12), 3.5 if heavy else 2.8, 3 if heavy else 2, direction)
+					if blocked or heavy:
+						pulse(at, TINT_GUARD if blocked else TINT_IMPACT, 0.60 if blocked else 0.88, 2)
 			"aerial":
 				if bool(event.get("shot", false)):
 					var at := KickPresentation.impact_position(event, sim.ball.pos)
@@ -291,16 +352,29 @@ func present_events(events: Array, sim: MatchSim) -> void:
 			"tackle":
 				if not goal and bool(event.get("won_ball", true)):
 					var at := KickPresentation.impact_position(event, sim.ball.pos)
-					burst(at, TINT_GUARD, 6 if not bool(event.get("slide", false)) else 9, 1.65, 1)
+					var slide := bool(event.get("slide", false))
+					burst(at, TINT_GUARD, 6 if not slide else 9, 1.65, 1)
+					if slide:
+						burst(Vector3(at.x, 0.06, at.z), surface_tint(sim.field_type, sim.surface_type), 8, 1.8, 0, Vector3.ZERO, true)
 			"shot_block":
 				if not goal:
 					var at := KickPresentation.impact_position(event, sim.ball.pos)
-					burst(at, TINT_GUARD, 8, 2.0, 1)
+					var strength := clampf(float(event.get("speed", 12.0)) / 25.0, 0.0, 1.0)
+					burst(at, TINT_GUARD, 8 + roundi(strength * 4.0), 2.0, 2)
+					if strength > 0.65:
+						pulse(at, TINT_GUARD, 0.55, 2)
 			"post", "save":
 				if not goal:
-					burst(sim.ball.pos, TINT_KICK if kind == "post" else TINT_GUARD, 8, 2.0, 1)
+					var at := KickPresentation.impact_position(event, sim.ball.pos)
+					var parry := kind == "save" and not bool(event.get("catch", false))
+					var direction := -KickPresentation.impact_velocity(event, Vector3.ZERO)
+					burst(at, TINT_KICK if kind == "post" else TINT_GUARD, 12 if parry else 8, 2.7 if parry else 2.0, 2, direction)
+					if parry and float(event.get("speed", 0.0)) >= 16.0:
+						pulse(at, TINT_GUARD, 0.64, 2)
 			"goal":
 				var team := clampi(int(event.get("team", 0)), 0, 1)
 				var tint := (sim.teams[team] as TeamData).color1.lerp(Color.WHITE, 0.30)
-				burst(sim.ball.pos, tint, 20, 3.0, 3)
-				pulse(sim.ball.pos, tint, 1.3, 3)
+				var at := KickPresentation.impact_position(event, sim.ball.pos)
+				var decisive := bool(event.get("overtime", false)) or bool(event.get("late_lead", false))
+				burst(at, tint, 24 if decisive else 20, 3.4 if decisive else 3.0, 3)
+				pulse(at, tint, 1.45 if decisive else 1.3, 3)

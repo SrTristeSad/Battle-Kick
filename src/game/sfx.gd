@@ -288,7 +288,8 @@ static func plan_events(events: Array, which_field: int, which_surface: int) -> 
 			"whistle", "foul", "overtime":
 				_cue(result, "whistle", -3.0, 90)
 			"goal":
-				_cue(result, "street_cheer" if street else "cheer", -4.0 if street else -2.0, 96)
+				var decisive := bool(e.get("late_lead", false)) or bool(e.get("overtime", false))
+				_cue(result, "street_cheer" if street else "cheer", (-4.0 if street else -2.0) + (1.5 if decisive else 0.0), 96)
 				_cue(result, "goal_jingle", -8.0 if street else -3.0, 94)
 				if not street:
 					_cue(result, "net", -8.0, 70)
@@ -314,6 +315,9 @@ static func reaction_for(events: Array) -> float:
 			"shot_block": strength = maxf(strength, 0.48)
 			"fire_shot": strength = maxf(strength, 0.72)
 			"cross", "combination": strength = maxf(strength, 0.30)
+			"skill":
+				if bool(e.get("dribble", false)):
+					strength = maxf(strength, 0.14)
 			"aerial":
 				if bool(e.get("shot", false)):
 					strength = maxf(strength, 0.56)

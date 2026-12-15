@@ -625,7 +625,7 @@ func _play_tick(dt: float) -> void:
 		_keep_ball_with_owner()
 	else:
 		for e in ball.step(dt):
-			events.append({"type": e, "speed": ball.vel.length()})
+			events.append({"type": e, "speed": ball.vel.length(), "position": ball.pos, "velocity": ball.vel, "touch_id": touch_id})
 			if e == "post":
 				_mark_rebound(_released_shot_team())
 			if e in ["wall", "post", "net", "netsfx", "ball_out"]:
@@ -1364,7 +1364,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String, presentation: int = -
 		visual_pass_touch = touch_id
 		if crossed:
 			cross_touch = touch_id
-			events.append({"type": "cross", "by": p.index, "receiver": visual_pass_target, "position": ball.pos, "touch_id": touch_id})
+			events.append({"type": "cross", "by": p.index, "receiver": visual_pass_target, "position": ball.pos, "velocity": v, "touch_id": touch_id})
 		if ground_link:
 			if returning:
 				combination_return_touch = touch_id
@@ -1386,7 +1386,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String, presentation: int = -
 		shot_live = false
 	# Capture contact before the ball is integrated or deflected.
 	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index, "team": p.team, "counter": counter,
-		"position": ball.pos, "velocity": v, "touch_id": touch_id})
+		"position": ball.pos, "velocity": v, "touch_id": touch_id, "style": style})
 	if kind == "fire_shot":
 		replay_fire_touch = touch_id
 		events.append({"type": "fire_shot", "by": p.index, "touch_id": touch_id,
@@ -1785,7 +1785,7 @@ func _update_state(p: SimPlayer, dt: float) -> void:
 				if KickPresentation.windup_finished(p.kick_t):
 					if ball.owner == p.index:
 						p.state_t = C.KICK_RECOVERY_TIME
-						_release_kick(p, p.pending_v, p.pending_kind)
+						_release_kick(p, p.pending_v, p.pending_kind, p.anim)
 					else:
 						p.kick_t = 0.0      # robbed during the wind-up
 			if p.state_t <= 0.0:
@@ -2311,7 +2311,7 @@ func try_power(p: SimPlayer, aim: Vector2 = Vector2.ZERO, aim_z: float = 999.0) 
 			p.charge_t = -1.0
 			shoot(p, aim, 1.0, aim_z, false, true)
 	_report_count(p, "powers")
-	events.append({"type": "power_activate", "by": p.index, "power_kind": p.power_kind})
+	events.append({"type": "power_activate", "by": p.index, "team": p.team, "power_kind": p.power_kind, "position": C.v3(p.pos, 0.12)})
 	return true
 
 
@@ -2343,7 +2343,7 @@ func try_skill(p: SimPlayer, movement: Vector2) -> bool:
 	var speed := C.STREET_SKILL_SPEED_MUL if field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
 	p.vel = direction * p.max_speed() * speed * (C.CARRY_SPEED_MUL if has_ball else 1.0) * SkillTechnique.speed_factor(p.skill_kind, p.skill_t)
 	_report_count(p, "skills")
-	events.append({"type": "skill", "by": p.index, "dribble": has_ball, "side": p.skill_side, "technique": p.skill_kind})
+	events.append({"type": "skill", "by": p.index, "team": p.team, "dribble": has_ball, "side": p.skill_side, "technique": p.skill_kind, "position": C.v3(p.pos, 0.06), "velocity": C.v3(p.vel)})
 	return true
 
 
@@ -2385,7 +2385,7 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 	_report_count(attacker, "combat_hits")
 	if guarded:
 		_report_count(target, "guards")
-	events.append({"type": "combat_hit", "by": attacker.index, "victim": target.index, "blocked": guarded, "damage": damage})
+	events.append({"type": "combat_hit", "by": attacker.index, "victim": target.index, "blocked": guarded, "damage": damage, "empowered": empowered, "position": C.v3(target.pos, 0.94), "velocity": C.v3(target.pos - attacker.pos)})
 	if target.resistance <= 0.0:
 		target.knock_down()
 		target.combat_guard_t = C.COMBAT_GRACE
@@ -2846,7 +2846,7 @@ func _aerials() -> void:
 			_register_shot(p)
 			_report_shot(p)
 		events.append({"type": "aerial", "kind": kind, "by": p.index, "team": p.team, "position": contact,
-			"velocity": ball.vel, "shot": is_shot, "cross": crossed})
+			"velocity": ball.vel, "shot": is_shot, "cross": crossed, "touch_id": touch_id})
 		return
 
 
@@ -3101,9 +3101,11 @@ func _keeper_saves() -> void:
 			if shot_live and shot_by >= 0 and (players[shot_by] as SimPlayer).team != t:
 				stats[1 - t]["on_target"] += 1
 				_report_target(1 - t)
+			var contact := ball.pos
+			var incoming := ball.vel
 			if keeper_can_hold(speed, k01, closest, ball.pos.y, diving):
 				_catch(p)
-				events.append({"type": "save", "by": p.index, "catch": true})
+				events.append({"type": "save", "by": p.index, "team": t, "catch": true, "position": contact, "velocity": incoming, "speed": speed, "diving": diving, "attacking_team": attacking_team})
 			else:
 				# parry: away from goal and to the side the ball came from
 				var dirx := attack_dir(t)
@@ -3123,7 +3125,7 @@ func _keeper_saves() -> void:
 				clear_rebound()
 				if released_team == attacking_team:
 					_mark_rebound(released_team)
-				events.append({"type": "save", "by": p.index, "catch": false, "attacking_team": attacking_team})
+				events.append({"type": "save", "by": p.index, "team": t, "catch": false, "attacking_team": attacking_team, "position": contact, "velocity": incoming, "outgoing": out, "speed": speed, "diving": diving})
 			return
 		else:
 			# beaten: the dive is late, so the body does not end up on the ball's line
@@ -3182,7 +3184,7 @@ func _goal_scored(team: int) -> void:
 	phase_t = C.GOAL_PAUSE
 	ended_after_goal = overtime or (length > 0.0 and clock <= 0.0)
 	var late_lead: bool = length > 0.0 and clock <= minf(30.0, length * 0.18) and int(score[team]) == int(score[1 - team]) + 1
-	events.append({"type": "goal", "team": team, "scorer": scorer, "own": own, "overtime": overtime, "late_lead": late_lead})
+	events.append({"type": "goal", "team": team, "scorer": scorer, "own": own, "overtime": overtime, "late_lead": late_lead, "position": ball.pos})
 	# Keep the original single celebration RNG draw for a normal scorer.
 	# All group reactions are deterministic and occur only during stoppage.
 	var choice := rng.randi_range(0, 2) if scorer >= 0 and not own else 0

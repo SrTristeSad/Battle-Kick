@@ -14,6 +14,77 @@ var mode: int = CAM_BROADCAST
 var field_type := C.FIELD_COURT
 var focus := Vector3.ZERO
 var shake := 0.0
+var impact_scale := 1.0
+const IMPACT_MAX_OFFSET := 0.085
+
+
+static func impact_profile(quality: int, enabled: bool) -> float:
+	if not enabled or quality == MatchFx.MINIMAL:
+		return 0.0
+	return 0.45 if quality == MatchFx.REDUCED else 1.0
+
+
+static func event_impulse(events: Array, sim: MatchSim) -> float:
+	var strength := 0.0
+	for event in events:
+		var kind := str(event.get("type", ""))
+		var actor := MatchFx.event_player(sim, int(event.get("by", -1)))
+		var victim := MatchFx.event_player(sim, int(event.get("victim", -1)))
+		var local_actor := actor != null and actor.human >= 0
+		var local_victim := victim != null and victim.human >= 0
+		var value := 0.0
+		match kind:
+			"goal":
+				value = 0.85 if bool(event.get("late_lead", false)) or bool(event.get("overtime", false)) else 0.65
+			"fire_shot": value = 0.40
+			"kick":
+				if local_actor and event.get("kind", "") == "shot":
+					var power := KickPresentation.feedback_strength(sim.field_type, float(event.get("power", 0.0)))
+					if power > 0.45:
+						value = lerpf(0.10, 0.26, power)
+			"aerial":
+				if local_actor and bool(event.get("shot", false)):
+					value = 0.26
+			"combat_stagger":
+				if local_victim:
+					value = 0.14
+			"combat_down":
+				if local_victim:
+					value = 0.34
+			"shot_block", "save":
+				if local_actor and (kind == "shot_block" or not bool(event.get("catch", false))):
+					value = 0.20
+		strength = maxf(strength, value)
+	return strength
+
+
+static func impact_offset(axes: Basis, time: float, intensity: float, scale_factor: float, which: int) -> Vector3:
+	if which == CAM_TOP:
+		return Vector3.ZERO
+	var wave := Vector2(sin(time * 47.0), cos(time * 39.0)).limit_length(1.0)
+	return (axes.x * wave.x + axes.y * wave.y) * IMPACT_MAX_OFFSET * clampf(intensity, 0.0, 1.0) * clampf(scale_factor, 0.0, 1.0)
+
+
+# A short anticipation point only for a verified released shot heading
+# into the goal area. This is an estimate for framing, not a goal test.
+static func shot_interest(sim: MatchSim) -> Vector3:
+	if sim.phase != C.PH_PLAY:
+		return Vector3.INF
+	var team := sim._released_shot_team()
+	if team < 0:
+		return Vector3.INF
+	var g := sim.goal_pos(team)
+	var v := sim.ball.vel
+	if v.x * sim.attack_dir(team) <= 3.0:
+		return Vector3.INF
+	var t := (g.x - sim.ball.pos.x) / v.x
+	if t < 0.0 or t > 0.65:
+		return Vector3.INF
+	var z := sim.ball.pos.z + v.z * t
+	var y := maxf(C.BALL_R, sim.ball.pos.y + v.y * t - 0.5 * C.GRAVITY * t * t)
+	if absf(z) > C.goal_half_width(sim.field_type) + 0.65 or y > C.goal_height(sim.field_type) + 0.45:
+		return Vector3.INF
+	return Vector3(g.x, y, z)
 var end_dir := 1.0
 var _framed := false
 var _last_mode := -1
@@ -118,6 +189,7 @@ static func fit_layout(points: PackedVector3Array, aspect: float, field: int, wh
 
 
 func snap_to(p: Vector3) -> void:
+	shake = 0.0
 	focus = p
 	_framed = false
 	if is_inside_tree():
@@ -185,10 +257,13 @@ func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false
 	_last_mode = mode
 	shake = maxf(0.0, shake - maxf(dt, 0.0) * 2.5)
 	_shake_clock = fposmod(_shake_clock + maxf(dt, 0.0), TAU)
-	var offset := Vector3.ZERO
-	if shake > 0.0:
-		offset = (axes.x * sin(_shake_clock * 47.0) + axes.y * cos(_shake_clock * 39.0)) * minf(shake, 0.35) * 0.06
-	global_transform = Transform3D(axes, focus + axes.z * (58.0 if orthographic else _distance) + offset)
+	var offset := impact_offset(axes, _shake_clock, shake, impact_scale, mode)
+	# Guarantee the same safe frustum after a lateral camera impulse.
+	# Do not store the temporary distance in the normal zoom state.
+	var framed_distance := _distance
+	if not orthographic and not offset.is_zero_approx():
+		framed_distance = maxf(framed_distance, required_distance(points, focus + offset, axes, aspect, vertical_fov, desired))
+	global_transform = Transform3D(axes, focus + offset + axes.z * (58.0 if orthographic else framed_distance))
 
 
 func screen_to_world(stick: Vector2) -> Vector2:

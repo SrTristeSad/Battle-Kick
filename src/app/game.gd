@@ -41,6 +41,7 @@ const DEFAULT_SETTINGS := {
 	"phone_link": true,       # accept phones as controllers over Wi-Fi
 	"graphics": "auto",       # auto / high / low
 	"visual_fx": "auto",      # auto / reduced / minimal
+	"camera_impacts": true,
 	"fps_limit": "auto",      # auto / 30 / 45 / 60 / 120 / unlimited
 	"performance_diagnostics": false, # opt-in, local reports only
 }

@@ -109,3 +109,20 @@ func test_crowd_anticipates_real_danger_without_mutating_simulation() -> void:
 		runner.check(Sfx.danger_level(sim) == 0.0, "outgoing shot not dangerous")
 		sim.phase = C.PH_TRAFFIC
 		runner.check(Sfx.danger_level(sim) == 0.0 and sim.rng.state == before, "stoppage and presentation RNG independence")
+
+
+func test_special_crowd_reaction_requires_executed_dribble() -> void:
+	runner.check(Sfx.reaction_for([{"type": "skill", "dribble": true}]) > 0.0, "dribble gets subtle audience response")
+	runner.check(Sfx.reaction_for([{"type": "skill", "dribble": false}]) == 0.0, "off-ball acceleration is not a dribble reaction")
+	var ordinary := Sfx.plan_events([{"type": "goal"}], C.FIELD_COURT, C.SURFACE_ASPHALT)
+	var decisive := Sfx.plan_events([{"type": "goal", "late_lead": true}], C.FIELD_COURT, C.SURFACE_ASPHALT)
+	runner.check(ordinary.size() == decisive.size(), "decisive goal does not allocate extra sounds")
+	var normal_gain := 0.0
+	var decisive_gain := 0.0
+	for cue in ordinary:
+		if cue["name"] == "cheer":
+			normal_gain = float(cue["gain"])
+	for cue in decisive:
+		if cue["name"] == "cheer":
+			decisive_gain = float(cue["gain"])
+	runner.check(decisive_gain > normal_gain and decisive_gain <= 0.0, "small bounded extra crowd gain")

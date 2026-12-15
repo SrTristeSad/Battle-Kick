@@ -184,6 +184,7 @@ func _ready() -> void:
 		await get_tree().process_frame
 		t0 = Time.get_ticks_usec()
 	cam = CameraRig.new()
+	cam.impact_scale = CameraRig.impact_profile(fx_quality, bool(Game.settings.get("camera_impacts", true)))
 	cam.field_type = sim.field_type
 	add_child(cam)
 	cam.mode = clampi(int(cfg.get("camera", 0)), 0, CameraRig.NAMES.size() - 1)
@@ -466,6 +467,10 @@ func _physics_body() -> void:
 func _handle_events() -> void:
 	effects.present_events(sim.events, sim)
 	sfx.present_events(sim.events)
+	cam.shake = maxf(cam.shake, CameraRig.event_impulse(sim.events, sim))
+	var crowd := MatchFx.crowd_cue(sim.events, sim)
+	if float(crowd["amount"]) > 0.0:
+		arena.cheer(float(crowd["amount"]), int(crowd["team"]))
 	if Game.dbg("log_events"):
 		for e in sim.events:
 			if e.has("by") and (sim.players[e["by"]] as SimPlayer).human >= 0:
@@ -476,8 +481,6 @@ func _handle_events() -> void:
 				print("OPBX human pos %.1f %.1f vel %.1f" % [hp.pos.x, hp.pos.y, hp.vel.length()])
 	for e in sim.events:
 		match e["type"]:
-			"post":
-				arena.cheer(0.5)
 			"netsfx":
 				pass
 			"street_restart":
@@ -490,6 +493,7 @@ func _handle_events() -> void:
 				var team_name: String = (sim.teams[int(e["team"])] as TeamData).name
 				hud.flash(restart_name, team_name, 1.6)
 			"traffic_begin":
+				cam.shake = 0.0
 				_clear_gameplay_inputs()
 				hud.flash("", "", 0.0)
 			"traffic_end":
@@ -497,16 +501,8 @@ func _handle_events() -> void:
 			"power_activate":
 				var p := sim.players[e["by"]] as SimPlayer
 				_combat_popup(p.pos, C.POWER_NAMES[p.power_kind], Looks.power_color(p.power_kind))
-			"kick":
-				if str(e.get("kind", "")) == "shot":
-					var shooter := sim.players[int(e["by"])] as SimPlayer
-					if shooter.human >= 0:
-						var strength := KickPresentation.feedback_strength(sim.field_type, float(e["power"]))
-						if strength > 0.45:
-							cam.shake = maxf(cam.shake, lerpf(0.04, 0.14, strength))
 			"fire_shot":
 				fire_touch = int(e["touch_id"])
-				cam.shake = maxf(cam.shake, 0.20)
 			"cross":
 				var passer := sim.players[int(e["by"])] as SimPlayer
 				if sim.team_has_human(passer.team):
@@ -515,8 +511,6 @@ func _handle_events() -> void:
 				var athlete := sim.players[int(e["by"])] as SimPlayer
 				if sim.team_has_human(athlete.team):
 					_combat_popup(athlete.pos, AerialPlay.name_for(int(e["kind"])) if bool(e.get("shot", false)) else "CORTE AÉREO", Color("ffe8b4"))
-				if athlete.human >= 0 and bool(e.get("shot", false)):
-					cam.shake = maxf(cam.shake, 0.12)
 			"receive":
 				(views[e["by"]] as PlayerView).begin_receive(float(e["height"]), float(e["speed"]), float(e["side"]), int(bool(e.get("chest", float(e["height"]) > 0.85))))
 			"skill":
@@ -533,7 +527,6 @@ func _handle_events() -> void:
 				var defender := sim.players[int(e["by"])] as SimPlayer
 				if sim.team_has_human(defender.team):
 					_combat_popup(defender.pos, "CHUTE BLOQUEADO", Color("a5e9f3"))
-				arena.cheer(0.25, defender.team)
 			"tackle":
 				if bool(e.get("won_ball", true)):
 					var defender := sim.players[int(e["by"])] as SimPlayer
@@ -551,17 +544,9 @@ func _handle_events() -> void:
 				var victim := sim.players[e["victim"]] as SimPlayer
 				if bool(e["interrupted"]):
 					_combat_popup(victim.pos + Vector2(0, 0.45), "INTERROMPIDO!", Color("ffb36c"))
-				if victim.human >= 0:
-					cam.shake = maxf(cam.shake, 0.10)
 			"combat_down":
 				var victim := sim.players[e["victim"]] as SimPlayer
 				_combat_popup(victim.pos + Vector2(0, 0.45), "DERRUBADO", Color("fb7185"))
-				if victim.human >= 0:
-					cam.shake = maxf(cam.shake, 0.25)
-			"save":
-				var keeper_index := int(e.get("by", -1))
-				var side := (sim.players[keeper_index] as SimPlayer).team if keeper_index >= 0 and keeper_index < sim.players.size() else -1
-				arena.cheer(0.4, side)
 			"catch":
 				(views[e["by"]] as PlayerView).catch_low = sim.ball.pos.y < 0.8 or prev_ball.y < 0.6
 			"foul":
@@ -575,8 +560,6 @@ func _handle_events() -> void:
 					"red":
 						sub = "Cartão vermelho — " + off.data.name
 				hud.flash("PÊNALTI!" if e["penalty"] else "FALTA", sub, 2.2)
-				if e["penalty"]:
-					arena.cheer(0.6)
 			"overtime":
 				hud.flash("GOL DE OURO", "", 2.5)
 			"net":
@@ -592,8 +575,6 @@ func _handle_events() -> void:
 						who += " (gol contra)"
 				var headline := "GOL CONTRA" if bool(e["own"]) else ("GOL DE OURO!" if bool(e.get("overtime", false)) else ("GOL DECISIVO!" if bool(e.get("late_lead", false)) else "GOL!"))
 				hud.flash(headline, "%s — %s" % [who, (sim.teams[team] as TeamData).name], 2.6)
-				arena.cheer(1.0, team)
-				cam.shake = 1.0
 				replay_pending = practice_coach == null and bool(cfg.get("replays", true))
 			"fulltime":
 				rumble.stop_all()
@@ -1085,6 +1066,11 @@ func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
 		full.append(bp)
 		return full
 	var points := PackedVector3Array([bp, Vector3(bp.x, 0, bp.z)])
+	if not in_replay and not paused and not done:
+		var interest := CameraRig.shot_interest(sim)
+		if interest.is_finite():
+			points.append(interest)
+			points.append(Vector3(interest.x, 0.0, interest.z))
 	var street := sim.field_type == C.FIELD_STREET
 	var close := cam.mode == CameraRig.CAM_LOW
 	var x_radius := 4.0 if close else (4.8 if street else 6.0)
@@ -1277,6 +1263,7 @@ func _toggle_pause() -> void:
 	paused = not paused
 	if paused:
 		effects.clear()
+		cam.shake = 0.0
 	if sfx != null:
 		sfx.pause_audio(paused)
 	if paused and commentary != null:

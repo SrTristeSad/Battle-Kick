@@ -44,6 +44,7 @@ func _ready() -> void:
 		Game.apply_graphics()))
 	var fx_modes := ["auto", "reduced", "minimal"]
 	content.add_child(Screen.cycler("Efeitos visuais", ["Automáticos", "Reduzidos", "Mínimos"], maxi(0, fx_modes.find(st.get("visual_fx", "auto"))), func(i): _setv("visual_fx", fx_modes[i])))
+	content.add_child(Screen.cycler("Tremor de câmera", ["Desativado", "Ativado"], 1 if st.get("camera_impacts", true) else 0, func(i): _setv("camera_impacts", i == 1)))
 	var fps_modes := ["auto", "30", "45", "60", "120", "unlimited"]
 	content.add_child(Screen.cycler("Limite de FPS", ["Automático", "30 FPS", "45 FPS", "60 FPS", "120 FPS", "Sem limite"], maxi(0, fps_modes.find(str(st.get("fps_limit", "auto")))), func(i):
 		_setv("fps_limit", fps_modes[i])

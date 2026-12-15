@@ -90,3 +90,64 @@ func test_styled_opponents_execute_bounded_live_matches() -> void:
 			var athlete := p as SimPlayer
 			if athlete.active:
 				runner.check(athlete.pos.is_finite() and absf(athlete.pos.x) <= sim.half_length() + 0.01 and absf(athlete.pos.y) <= sim.half_width() + 0.01, "legal physical position")
+
+
+func test_user_tactic_persistence_and_old_save_compatibility() -> void:
+	var c := Career.create(441)
+	var fixture := c.fixture_token()
+	var initial_rng := c.rng.state
+	var team := c.user().to_dict()
+	runner.check(c.user_tactic() == ClubTactics.BALANCED, "default strategy is balanced")
+	for style in 4:
+		runner.check(c.set_user_tactic(style) and c.user_tactic() == style, "all four strategies selectable")
+	runner.check(c.user().to_dict() == team and c.fixture_token() == fixture and c.rng.state == initial_rng, "choice does not modify roster, schedule or RNG")
+	for invalid in [-1, 4, 1.5, "1", true, NAN]:
+		runner.check(not c.set_user_tactic(invalid) and c.user_tactic() == ClubTactics.COUNTER, "invalid strategy rejected")
+	c.pending_summary = true
+	runner.check(not c.set_user_tactic(ClubTactics.POSSESSION), "pending official result blocks strategy edit")
+	c.pending_summary = false
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(c.to_dict()))
+	runner.check(CareerStore.valid(saved), "strategy save accepted")
+	var restored := Career.from_dict(saved)
+	runner.check(restored.user_tactic() == ClubTactics.COUNTER and restored.opts["tactic"] is int, "strategy restored and canonicalized")
+	var legacy := saved.duplicate(true)
+	legacy["opts"].erase("tactic")
+	runner.check(CareerStore.valid(legacy) and Career.from_dict(legacy).user_tactic() == ClubTactics.BALANCED, "old saves use original behavior")
+	var malformed := saved.duplicate(true)
+	malformed["opts"]["tactic"] = 2.5
+	runner.check(not CareerStore.valid(malformed), "fractional tactic rejected on disk")
+
+
+func test_user_tactic_independent_of_opponent_home_and_away() -> void:
+	for side in 2:
+		for style in 4:
+			var sim := _sim(ClubTactics.COUNTER, side, {"career_user_style": style})
+			runner.check(sim.club_style(side) == ClubTactics.COUNTER and sim.club_style(1 - side) == style, "both sides get independent profiles")
+			runner.check(sim.level(side) == sim.level(1 - side), "strategy never modifies difficulty")
+			var manual := sim.players[int(sim.humans[0]["player"])] as SimPlayer
+			runner.check(manual.team == 1 - side and manual.human == 0, "controller retained")
+		var balanced := _sim(ClubTactics.COUNTER, side)
+		var pressing := _sim(ClubTactics.COUNTER, side, {"career_user_style": ClubTactics.HIGH_PRESS})
+		balanced.ball.owner = -1
+		pressing.ball.owner = -1
+		balanced.ball.pos = Vector3(0, C.BALL_R, 0)
+		pressing.ball.pos = balanced.ball.pos
+		var player_side := 1 - side
+		var index := player_side * 6 + 1
+		var neutral := TeamAI.defend_spot(balanced, balanced.players[index] as SimPlayer, false)
+		var aggressive := TeamAI.defend_spot(pressing, pressing.players[index] as SimPlayer, false)
+		runner.check((aggressive.x - neutral.x) * pressing.attack_dir(player_side) > 0.0, "selected strategy changes actual team zone")
+
+
+func test_user_tactics_do_not_leak_into_non_career_games() -> void:
+	for options in [{"career_opponent": -1}, {"practice": true}, {"drill_slot": 1}, {"field_type": C.FIELD_STREET}, {"humans": []}, {"humans": [{"id": 0, "team": 0}, {"id": 1, "team": 1}]}]:
+		var opts: Dictionary = options.duplicate()
+		opts["career_user_style"] = ClubTactics.HIGH_PRESS
+		var sim := _sim(ClubTactics.COUNTER, 1, opts)
+		runner.check(sim.club_style(0) == ClubTactics.BALANCED and sim.club_style(1) == ClubTactics.BALANCED, "non-career modes keep original team AI")
+	var invalid := _sim(ClubTactics.COUNTER, 1, {"career_user_style": 2.5})
+	runner.check(invalid.club_style(0) == ClubTactics.BALANCED and invalid.club_style(1) == ClubTactics.COUNTER, "invalid selection falls back without changing opponent")
+	var reused := _sim(ClubTactics.COUNTER, 1, {"career_user_style": ClubTactics.POSSESSION})
+	var pair := TeamFactory.quick_pair(442)
+	reused.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}]})
+	runner.check(reused.club_style(0) == ClubTactics.BALANCED and reused.club_style(1) == ClubTactics.BALANCED, "reused simulator resets profiles")

@@ -14,6 +14,14 @@ const DESCRIPTIONS := [
 ]
 
 
+static func valid_style(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value) >= 0.0 and float(value) < float(NAMES.size()) and floorf(float(value)) == float(value)
+
+
+static func normalized_style(value: Variant) -> int:
+	return int(value) if valid_style(value) else BALANCED
+
+
 static func for_club(id: int) -> int:
 	return posmod(id, NAMES.size())
 

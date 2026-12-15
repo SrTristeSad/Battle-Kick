@@ -24,7 +24,7 @@ var table: Array = []           # [div] -> {team_id: {p,w,d,l,gf,ga,pts}}
 var playoffs: Array = []        # [div] -> {seeds: [8], stages: [[[a, b, ga, gb]...], ...]}
 var stage: int = 0              # playoff stage 0..2
 var history: Array = []
-var opts := {"length": 180.0, "difficulty": 1, "devices": ["kb1"], "auto_upgrade": false, "roleplay": false}
+var opts := {"length": 180.0, "difficulty": 1, "devices": ["kb1"], "auto_upgrade": false, "roleplay": false, "tactic": ClubTactics.BALANCED}
 var last_summary := {}          # set after each user match (for the upgrade screen)
 var pending_summary := false     # persisted until the earned upgrade is confirmed
 var recovery_source := ""        # runtime only, never serialized
@@ -44,6 +44,7 @@ static func create(p_seed: int, options: Dictionary = {}, league: Dictionary = {
 	c.rng.seed = p_seed
 	for k in options:
 		c.opts[k] = options[k]
+	c.opts["tactic"] = c.user_tactic()
 	if league.has("teams"):
 		# a custom league from CSV: use it as is, the user picks up a random Division 4 club
 		c.teams = league["teams"]
@@ -139,6 +140,17 @@ func team(id: int) -> TeamData:
 
 func user() -> TeamData:
 	return teams[user_team]
+
+
+func user_tactic() -> int:
+	return ClubTactics.normalized_style(opts.get("tactic", ClubTactics.BALANCED))
+
+
+func set_user_tactic(style: Variant) -> bool:
+	if pending_summary or not ClubTactics.valid_style(style):
+		return false
+	opts["tactic"] = int(style)
+	return true
 
 
 func division_of(id: int) -> int:
@@ -850,6 +862,7 @@ static func from_dict(d: Dictionary) -> Career:
 	c.history = d.get("history", []).duplicate(true)
 	for k in d.get("opts", {}):
 		c.opts[k] = d["opts"][k]
+	c.opts["tactic"] = c.user_tactic()
 	c.news = d.get("news", [])
 	var summary: Variant = d.get("last_summary", {})
 	c.last_summary = summary.duplicate(true) if summary is Dictionary else {}

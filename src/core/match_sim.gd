@@ -23,6 +23,7 @@ var score := [0, 0]
 var kickoff_team := 0
 var difficulty := [1, 1]       # 0 easy .. 3 pro, per team
 var career_opponent := -1 # only official human career matches
+var career_user_style := ClubTactics.BALANCED
 # Shared pacing for AI teammates in competitive human matches. Human
 # commands still use only the original athlete-specific resource limits.
 var ai_next_attack_tick := [0, 0]
@@ -204,12 +205,14 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 			"released_shots": 0, "released_on_target": 0, "passes": 0, "completed_passes": 0,
 			"skills": 0, "powers": 0, "combat_hits": 0, "guards": 0, "shot_blocks": 0, "crosses": 0, "aerial_shots": 0})
 	career_opponent = -1
+	career_user_style = ClubTactics.BALANCED
 	humans.clear()
 	for h in opts.get("humans", []):
 		humans.append({"id": int(h["id"]), "team": int(h["team"]), "player": -1, "input": InputFrame.new(), "switch_cd": 0.0})
 	var opponent_side := int(opts.get("career_opponent", -1))
 	if opponent_side in [0, 1] and field_type == C.FIELD_COURT and not practice and drill_slot < 0 and not team_has_human(opponent_side) and team_has_human(1 - opponent_side):
 		career_opponent = opponent_side
+		career_user_style = ClubTactics.normalized_style(opts.get("career_user_style", ClubTactics.BALANCED))
 	replay_buf.clear()
 	replay_head = 0
 	replay_fire_touch = -1
@@ -252,9 +255,11 @@ func level(team: int) -> Dictionary:
 
 
 func club_style(team: int) -> int:
-	if team != career_opponent or team not in [0, 1]:
+	if career_opponent < 0 or team not in [0, 1]:
 		return ClubTactics.BALANCED
-	return ClubTactics.for_club((teams[team] as TeamData).id)
+	if team == career_opponent:
+		return ClubTactics.for_club((teams[team] as TeamData).id)
+	return career_user_style
 
 
 func team_has_human(team: int) -> bool:

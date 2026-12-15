@@ -115,6 +115,7 @@ func _ready() -> void:
 		"kickoff": cfg.get("kickoff", 0),
 		"drill_slot": cfg.get("drill_slot", -1),
 		"career_opponent": cfg.get("career_opponent", -1),
+		"career_user_style": cfg.get("career_user_style", ClubTactics.BALANCED),
 	}
 	if cfg.has("surface_type"):
 		sim_options["surface_type"] = cfg["surface_type"]

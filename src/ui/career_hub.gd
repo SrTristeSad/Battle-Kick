@@ -46,6 +46,7 @@ func _ready() -> void:
 	left.add_child(nav)
 	var links := [
 		["Elenco", func(): Game.show_menu(SquadScreen.new())],
+		["Táticas", func(): Game.show_menu(CareerTacticsScreen.new())],
 		["Editar equipe", func():
 			var ed := TeamEditor.new()
 			ed.team = c.user()
@@ -157,6 +158,10 @@ func _fixture_panel(parent: Control) -> void:
 	scouting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	scouting.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(scouting)
+	var own_tactic := UiTheme.label("Sua equipe: " + ClubTactics.title(c.user_tactic()) + " · " + c.user().formation, 17, UiTheme.TEXT)
+	own_tactic.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	own_tactic.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(own_tactic)
 	var record := CareerRivalries.for_opponent(c, opponent)
 	var rivalry := UiTheme.label(CareerRivalries.description(record), 17, UiTheme.ACCENT2)
 	rivalry.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -199,6 +204,7 @@ func _play(fx: Array) -> void:
 		"career_cup_final": c.phase == "playoffs" and c.stage == 2 and c.user_div() == 0,
 		"career_rivalry": CareerRivalries.intensity(record) >= 12,
 		"career_opponent": 1 if user_home else 0,
+		"career_user_style": c.user_tactic(),
 		"teams": [c.team(fx[0]), c.team(fx[1])], "humans": humans, "length": float(c.opts.get("length", 180.0)),
 		"difficulty": d, "needs_winner": fx[2], "roleplay": c.opts.get("roleplay", false),
 		"field_type": C.FIELD_COURT, "camera": Game.settings.get("camera_court", 0), "seed": randi(), "replays": Game.settings.get("replays", true),

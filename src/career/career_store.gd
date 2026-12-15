@@ -242,6 +242,8 @@ static func valid(data: Variant) -> bool:
 		return false
 	if options.has("difficulty") and not _integer(options["difficulty"], 0, 3):
 		return false
+	if options.has("tactic") and not ClubTactics.valid_style(options["tactic"]):
+		return false
 	var pending: Variant = data.get("pending_summary", false)
 	if not pending is bool:
 		return false

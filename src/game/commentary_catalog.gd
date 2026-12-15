@@ -1,0 +1,410 @@
+class_name CommentaryCatalog
+extends RefCounted
+## Stable recording IDs. The CSV in docs/commentary_pt_br.csv mirrors this bank.
+## Audio is optional; every line can be presented as a subtitle without a network.
+
+const ROOT := "res://assets/commentary/pt_br"
+const BANK := {
+	"start": {
+		"priority": 85,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Começa o confronto! A bola está em jogo!",
+				"Tudo pronto! Vamos para mais uma partida!",
+				"Valeu o apito! É hora do Fut Fight!"
+			],
+			"gozinho": [
+				"Bora jogar, rapaziada!",
+				"Tá valendo! Quem perder busca a bola!",
+				"A rua é nossa! Bola rolando!"
+			]
+		}
+	},
+	"goal": {
+		"priority": 100,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Gooooool! Uma grande finalização!",
+				"É gol! Que momento da partida!",
+				"Bola na rede! Explode a torcida!"
+			],
+			"gozinho": [
+				"Gooooool! Essa foi bonita demais!",
+				"É gol, meu parceiro! Pode comemorar!",
+				"Guardou! Que golaço de rua!"
+			]
+		}
+	},
+	"equalizer": {
+		"priority": 101,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Gooooool! Tudo igual no placar!",
+				"Empata a partida! Agora vale tudo!",
+				"É gol! O confronto está empatado!"
+			],
+			"gozinho": [
+				"Gooooool! Tá tudo igual de novo!",
+				"Empatou! Ninguém vai embora cedo hoje!",
+				"Olha o empate! O jogo pegou fogo!"
+			]
+		}
+	},
+	"own_goal": {
+		"priority": 102,
+		"cooldown": 0,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Não acredito! Gol contra!",
+				"A bola entrou no próprio gol!",
+				"Que infelicidade! Marcou contra a própria equipe!"
+			],
+			"gozinho": [
+				"Ih, rapaz! Fez gol do lado errado!",
+				"Gol contra! Aí complicou a pelada!",
+				"Ô, parceiro! O outro gol é lá do outro lado!"
+			]
+		}
+	},
+	"shot": {
+		"priority": 45,
+		"cooldown": 4.5,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Bateu para o gol!",
+				"Arriscou a finalização!",
+				"Preparou, mandou o chute!"
+			],
+			"gozinho": [
+				"Meteu o pé nessa bola!",
+				"Olha a pancada!",
+				"Mandou ver no chute!"
+			]
+		}
+	},
+	"fire": {
+		"priority": 82,
+		"cooldown": 5,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Chute de fogo! Que potência!",
+				"Liberou o poder! Vem uma bomba!",
+				"A bola está em chamas!"
+			],
+			"gozinho": [
+				"Ih, botou fogo na bola!",
+				"Que foguete foi esse?",
+				"Sai da frente! Lá vem bola pegando fogo!"
+			]
+		}
+	},
+	"pass": {
+		"priority": 18,
+		"cooldown": 9,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Trabalha a posse com um passe.",
+				"Boa circulação de bola.",
+				"Procura espaço com o companheiro."
+			],
+			"gozinho": [
+				"Toca a bola, toca!",
+				"Mandou para o parceiro!",
+				"Vai de pé em pé a bola."
+			]
+		}
+	},
+	"lob": {
+		"priority": 35,
+		"cooldown": 7,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Levantou a bola!",
+				"Passe pelo alto!",
+				"Tentou encontrar o companheiro por cima."
+			],
+			"gozinho": [
+				"Mandou por cima!",
+				"Olha a bola viajando!",
+				"Subiu a bola na medida!"
+			]
+		}
+	},
+	"save": {
+		"priority": 75,
+		"cooldown": 3.5,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Que defesa do goleiro!",
+				"Salvou a equipe!",
+				"O goleiro apareceu na hora certa!"
+			]
+		}
+	},
+	"post": {
+		"priority": 70,
+		"cooldown": 4,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Na trave! Faltou muito pouco!",
+				"Por centímetros! A bola acertou a trave!",
+				"Que perigo! A trave salvou!"
+			],
+			"gozinho": [
+				"Na trave! Essa passou pertinho!",
+				"Quase que entra, rapaz! Bateu na trave!",
+				"A trave salvou essa aí!"
+			]
+		}
+	},
+	"dribble": {
+		"priority": 42,
+		"cooldown": 6,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Que finta! Abriu espaço!",
+				"Excelente mudança de direção!",
+				"Passou pela marcação com habilidade!"
+			],
+			"gozinho": [
+				"Deixou o maluco procurando a bola!",
+				"Que gingado, meu parceiro!",
+				"O marcador foi para um lado, a bola foi para o outro!"
+			]
+		}
+	},
+	"tackle": {
+		"priority": 30,
+		"cooldown": 7,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Boa recuperação de bola!",
+				"Desarmou e retomou a posse!",
+				"Interceptou a jogada!"
+			],
+			"gozinho": [
+				"Tomou a bola!",
+				"Roubou limpinho!",
+				"Recuperou a bola, vamos embora!"
+			]
+		}
+	},
+	"down": {
+		"priority": 55,
+		"cooldown": 7,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Foi direto para o chão!",
+				"O confronto ficou pesado!",
+				"Derrubou o adversário!"
+			],
+			"gozinho": [
+				"Foi parar no chão!",
+				"Rapaz, isso é futebol ou luta livre?",
+				"Eita! O sujeito desmontou!"
+			]
+		}
+	},
+	"block": {
+		"priority": 32,
+		"cooldown": 8,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Bloqueou o golpe!",
+				"Boa defesa contra o ataque!",
+				"Leu bem a investida do adversário!"
+			],
+			"gozinho": [
+				"Segurou essa pancada!",
+				"Boa! Fechou a guarda!",
+				"Não deixou passar o golpe!"
+			]
+		}
+	},
+	"foul": {
+		"priority": 85,
+		"cooldown": 3,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"O árbitro marcou falta!",
+				"Jogada interrompida. É falta!",
+				"A infração está marcada!"
+			],
+			"gozinho": [
+				"Opa, parou! Foi falta!",
+				"Calma aí! Marcou falta!",
+				"Essa jogada não valeu."
+			]
+		}
+	},
+	"penalty": {
+		"priority": 90,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Pênalti! Momento decisivo!",
+				"É pênalti! Toda atenção agora!",
+				"Grande chance na marca do pênalti!"
+			]
+		}
+	},
+	"traffic_begin": {
+		"priority": 92,
+		"cooldown": 0,
+		"role": "comentarista",
+		"variants": {
+			"gozinho": [
+				"Segura a bola! Lá vem carro!",
+				"Sai da rua, rapaziada! Carro passando!",
+				"Parou a pelada! Deixa o carro passar!"
+			]
+		}
+	},
+	"traffic_end": {
+		"priority": 84,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"gozinho": [
+				"Passou! Continua o jogo!",
+				"Rua liberada! Bora voltar!",
+				"Pode jogar! A bola é nossa de novo!"
+			]
+		}
+	},
+	"restart": {
+		"priority": 34,
+		"cooldown": 8,
+		"role": "narrador",
+		"variants": {
+			"gozinho": [
+				"Bola fora! Vamos repor.",
+				"Saiu! É reposição de bola.",
+				"Volta o jogo com a cobrança."
+			]
+		}
+	},
+	"overtime": {
+		"priority": 91,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Gol de ouro! Quem marcar vence!",
+				"É decisão no gol de ouro!",
+				"A próxima bola na rede decide tudo!"
+			],
+			"gozinho": [
+				"Gol de ouro, rapaziada! Agora é quem fizer!",
+				"Quem marcar leva! Haja coração!",
+				"Um gol decide a pelada!"
+			]
+		}
+	},
+	"fulltime": {
+		"priority": 110,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Fim de jogo! Está encerrado o confronto!",
+				"Apita o árbitro! A partida terminou!",
+				"Acabou! Resultado definido!"
+			],
+			"gozinho": [
+				"Acabou a pelada! Valeu, rapaziada!",
+				"Fim de jogo! Agora é hora de descansar!",
+				"Terminou! Essa pelada deu o que falar!"
+			]
+		}
+	},
+	"replay": {
+		"priority": 45,
+		"cooldown": 0,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Vamos rever essa jogada.",
+				"Confira novamente o lance.",
+				"Olha só a repetição."
+			],
+			"gozinho": [
+				"Olha esse lance de novo!",
+				"Vamos ver a jogada mais uma vez!",
+				"Confere aí como foi!"
+			]
+		}
+	}
+}
+
+
+static func mode_for(field: int) -> String:
+	return "gozinho" if field == C.FIELD_STREET else "fut_fight"
+
+
+static func lines(field: int, category: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not BANK.has(category):
+		return result
+	var entry: Dictionary = BANK[category]
+	var mode := mode_for(field)
+	var phrases: Array = entry["variants"].get(mode, [])
+	for i in phrases.size():
+		var id := "%s_%02d" % [category, i + 1]
+		var role: String = entry["role"]
+		var phrase: String = phrases[i]
+		result.append({"id": mode + "/" + id, "category": category,
+			"role": role, "text": phrase, "priority": int(entry["priority"]),
+			"cooldown": float(entry["cooldown"]),
+			"audio": "%s/%s/%s/%s.ogg" % [ROOT, mode, role, id],
+			"duration": clampf(0.7 + float(phrase.length()) / 15.0, 1.4, 4.5)})
+	return result
+
+
+static func category_for(event: Dictionary, field: int, score: Array) -> String:
+	match str(event.get("type", "")):
+		"goal":
+			if bool(event.get("own", false)):
+				return "own_goal"
+			if score.size() == 2 and score[0] == score[1]:
+				return "equalizer"
+			return "goal"
+		"kick":
+			match str(event.get("kind", "")):
+				"fire_shot": return "fire"
+				"shot": return "shot"
+				"pass": return "pass"
+				"lob": return "lob"
+		"fire_shot": return "fire"
+		"save": return "save" if field == C.FIELD_COURT else ""
+		"post": return "post"
+		"skill": return "dribble" if bool(event.get("dribble", false)) else ""
+		"tackle": return "tackle"
+		"combat_down": return "down"
+		"combat_hit": return "block" if bool(event.get("blocked", false)) else ""
+		"foul": return "penalty" if bool(event.get("penalty", false)) else "foul"
+		"traffic_begin": return "traffic_begin" if field == C.FIELD_STREET else ""
+		"traffic_end": return "traffic_end" if field == C.FIELD_STREET else ""
+		"street_restart": return "restart" if field == C.FIELD_STREET else ""
+		"overtime": return "overtime"
+		"fulltime": return "fulltime"
+	return ""

@@ -7,7 +7,18 @@ func _ready() -> void:
 	base("Opções", "", 760.0, true)
 	var st := Game.settings
 	var vols := ["Desativado", "20%", "40%", "60%", "80%", "100%"]
-	content.add_child(Screen.cycler("Volume", vols, int(round(float(st.get("volume", 0.8)) * 5.0)), func(i): _setv("volume", i / 5.0)))
+	content.add_child(Screen.cycler("Volume geral", vols, clampi(roundi(float(st.get("volume", 0.8)) * 5.0), 0, 5), func(i): _setv("volume", i / 5.0)))
+	content.add_child(Screen.cycler("Efeitos sonoros", vols, clampi(roundi(float(st.get("effects_volume", 1.0)) * 5.0), 0, 5), func(i): _setv("effects_volume", i / 5.0)))
+	content.add_child(Screen.cycler("Torcida", vols, clampi(roundi(float(st.get("crowd_volume", 1.0)) * 5.0), 0, 5), func(i): _setv("crowd_volume", i / 5.0)))
+	content.add_child(Screen.section("Narração"))
+	content.add_child(Screen.cycler("Narração", ["Ativada", "Desativada"], 0 if st.get("commentary_enabled", true) else 1, func(i): _setv("commentary_enabled", i == 0)))
+	content.add_child(Screen.cycler("Comentarista", ["Ativado", "Desativado"], 0 if st.get("commentator_enabled", true) else 1, func(i): _setv("commentator_enabled", i == 0)))
+	content.add_child(Screen.cycler("Volume da narração", vols, clampi(roundi(float(st.get("commentary_volume", 0.8)) * 5.0), 0, 5), func(i): _setv("commentary_volume", i / 5.0)))
+	content.add_child(Screen.cycler("Legendas da narração", ["Ativadas", "Desativadas"], 0 if st.get("commentary_subtitles", true) else 1, func(i): _setv("commentary_subtitles", i == 0)))
+	var frequencies := ["low", "normal", "high"]
+	var frequency := frequencies.find(str(st.get("commentary_density", "normal")))
+	content.add_child(Screen.cycler("Frequência das falas", ["Discreta", "Normal", "Intensa"], 1 if frequency < 0 else frequency, func(i): _setv("commentary_density", frequencies[i])))
+	content.add_child(Screen.section("Partida e vídeo"))
 	content.add_child(Screen.cycler("Câmera — Fut Fight", CameraRig.NAMES, int(st.get("camera_court", 0)), func(i):
 		_setv("camera_court", i)
 		_setv("camera", i)))

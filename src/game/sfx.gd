@@ -6,6 +6,9 @@ var _streams := {}
 var _players: Array = []
 var crowd: AudioStreamPlayer
 var volume_db := 0.0
+var _crowd_volume_db := 0.0
+var _crowd_base_db := -12.0
+var _ducked := false
 static var _shared_streams := {}
 static var _shared_crowd: AudioStreamWAV
 
@@ -67,10 +70,23 @@ static func _car_horn() -> AudioStreamWAV:
 	return stream
 
 
-func set_volume(linear: float) -> void:
-	volume_db = linear_to_db(maxf(linear, 0.001))
+func set_volume(linear: float, effects: float = 1.0, crowd_gain: float = 1.0) -> void:
+	var master := clampf(linear, 0.0, 1.0)
+	volume_db = linear_to_db(maxf(master * clampf(effects, 0.0, 1.0), 0.0001))
+	_crowd_volume_db = linear_to_db(maxf(master * clampf(crowd_gain, 0.0, 1.0), 0.0001))
+	_apply_crowd_volume()
+
+
+func _apply_crowd_volume() -> void:
 	if crowd:
-		crowd.volume_db = -12.0 + volume_db
+		crowd.volume_db = _crowd_base_db + _crowd_volume_db - (7.0 if _ducked else 0.0)
+
+
+func set_commentary_duck(active: bool) -> void:
+	if _ducked == active:
+		return
+	_ducked = active
+	_apply_crowd_volume()
 
 
 func play(name: String, gain_db: float = 0.0, pitch: float = 1.0) -> void:
@@ -87,5 +103,5 @@ func play(name: String, gain_db: float = 0.0, pitch: float = 1.0) -> void:
 
 
 func crowd_level(db: float) -> void:
-	if crowd:
-		crowd.volume_db = db + volume_db
+	_crowd_base_db = db
+	_apply_crowd_volume()

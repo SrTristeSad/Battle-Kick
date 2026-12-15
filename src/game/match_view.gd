@@ -16,6 +16,8 @@ var views: Array = []
 var cam: CameraRig
 var hud: MatchHud
 var sfx: Sfx
+var commentary: MatchCommentary
+var _commentary_started := false
 var router := InputRouter.new()
 var rumble := PadRumble.new()
 var _rumble_player_teams := {}
@@ -197,7 +199,11 @@ func _ready() -> void:
 	_update_device_button()
 	sfx = Sfx.new()
 	add_child(sfx)
-	sfx.set_volume(float(Game.settings.get("volume", 0.8)) if Game else 0.8)
+	var audio_settings: Dictionary = Game.settings if Game else {}
+	sfx.set_volume(float(audio_settings.get("volume", 0.8)), float(audio_settings.get("effects_volume", 1.0)), float(audio_settings.get("crowd_volume", 1.0)))
+	commentary = MatchCommentary.new()
+	commentary.configure(sim.field_type, int(cfg.get("seed", 12345)), audio_settings)
+	add_child(commentary)
 	prev_ball = sim.ball.pos
 	t0 = _mark("load_rest", t0)
 	if OS.is_debug_build() and OS.has_feature("mobile"):
@@ -304,6 +310,10 @@ func _physics_body() -> void:
 			if PadRumble.joy_id(str(human_device.get(h["id"], ""))) >= 0:
 				has_pad = true
 	sim.tick(inputs)
+	if not _commentary_started and before_phase == C.PH_KICKOFF and sim.phase == C.PH_PLAY:
+		_commentary_started = true
+		commentary.offer("start")
+	commentary.offer_events(sim.events, sim.score)
 	if has_pad and not sim.events.is_empty():
 		rumble.dispatch(PadRumble.collect(sim.events, owners, human_device, _rumble_human_teams, _rumble_player_teams), intensity)
 	elif intensity <= 0.0:
@@ -650,6 +660,11 @@ func _process_body(dt: float) -> void:
 	if cp != "":
 		var v := cp.split_floats(",")
 		cam.look_at_from_position(Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]), Vector3.UP)
+	if commentary != null:
+		if not paused or (in_replay and not commentary.director.active.is_empty()):
+			commentary.update(dt)
+		hud.show_commentary(commentary.caption() if not paused or in_replay else "")
+		sfx.set_commentary_duck(commentary.speaking())
 	hud.update_hud(sim, dt)
 	hud.update_traffic(sim, not paused and not done and not in_replay)
 	_update_power()
@@ -881,6 +896,8 @@ func _start_replay(frames: Array) -> void:
 	replay_frames = frames
 	replay_pos = 0.0
 	in_replay = true
+	if commentary != null:
+		commentary.begin_replay(not paused)
 	hud.replay_lbl.visible = true
 	replay_cam_saved = cam.mode
 	cam.mode = CameraRig.CAM_LOW if cam.mode != CameraRig.CAM_LOW else CameraRig.CAM_BROADCAST
@@ -934,6 +951,8 @@ func _toggle_pause() -> void:
 		hud.flash("", "Conecte um controle para continuar.", 2.0)
 		return
 	paused = not paused
+	if paused and commentary != null:
+		commentary.stop_lines()
 	_clear_gameplay_inputs()
 	if touch != null:
 		touch.visible = human_device.values().has("touch") and not paused and sim.phase != C.PH_TRAFFIC
@@ -964,6 +983,8 @@ func _finish_once(aborted: bool) -> void:
 	if result_emitted:
 		return
 	result_emitted = true
+	if commentary != null:
+		commentary.close()
 	paused = false
 	done = true
 	_clear_gameplay_inputs()
@@ -1004,6 +1025,8 @@ func pause_from_app() -> void:
 		_end_replay()
 	_clear_gameplay_inputs()
 	paused = true
+	if commentary != null:
+		commentary.stop_lines()
 	if touch != null:
 		touch.hide()
 	hud.update_interruption(false, false)

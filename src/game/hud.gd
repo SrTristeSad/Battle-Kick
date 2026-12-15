@@ -27,6 +27,7 @@ var banner_t := 0.0
 var hint_t := 0.0
 var sub_banner: Label
 var replay_lbl: Label
+var commentary_label: Label
 var power: ProgressBar
 var hint: Label
 var pause_layer: ColorRect
@@ -133,6 +134,15 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	replay_lbl = UiTheme.label("● REPRISE", 18, Color("f87171"))
 	replay_lbl.visible = false
 	root.add_child(replay_lbl)
+	commentary_label = UiTheme.label("", 18, Color.WHITE)
+	commentary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	commentary_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	commentary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	commentary_label.add_theme_constant_override("outline_size", 7)
+	commentary_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	commentary_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	commentary_label.hide()
+	root.add_child(commentary_label)
 	power = ProgressBar.new()
 	power.show_percentage = false
 	power.custom_minimum_size = Vector2(90, 12)
@@ -207,6 +217,9 @@ func _layout_hud() -> void:
 	banner.size = Vector2(notice_width, 42)
 	sub_banner.position = banner.position + Vector2(0, 40)
 	sub_banner.size = Vector2(notice_width, 24)
+	var caption_width := minf(620.0, area.size.x * 0.56)
+	commentary_label.position = Vector2(area.get_center().x - caption_width * 0.5, area.end.y - MatchRadar.PANEL_SIZE.y - 65.0)
+	commentary_label.size = Vector2(caption_width, 54)
 	if radar != null:
 		radar.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		radar.position = Vector2(area.get_center().x - radar.size.x * 0.5, area.end.y - radar.size.y)
@@ -216,6 +229,14 @@ func _layout_hud() -> void:
 	if traffic_panel != null:
 		traffic_panel.reset_size()
 		traffic_panel.position = Vector2(area.get_center().x - traffic_panel.size.x * 0.5, area.position.y + 72)
+
+
+func show_commentary(message: String) -> void:
+	if commentary_label == null:
+		return
+	if commentary_label.text != message:
+		commentary_label.text = message
+		commentary_label.visible = not message.is_empty()
 
 
 func update_interruption(replaying: bool, traffic: bool) -> void:

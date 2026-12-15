@@ -141,11 +141,34 @@ static func separate_from_cover(sim: MatchSim, p: SimPlayer, desired: Vector2, c
 	return best
 
 
+# The regular formation still supplies the reference zone. Only voluntary
+# attacking/wing movement receives a temporary recovery adjustment; never
+# override the presser, the cover assignment or the actual marking target.
+static func recovery_zone(sim: MatchSim, p: SimPlayer, zone: Vector2, min_depth: float) -> Vector2:
+	var order := sim.individual_order(p)
+	if order not in [IndividualTactics.ADVANCE, IndividualTactics.WIDE] or not sim.recovering_shape(p.team):
+		return zone
+	var direction := sim.attack_dir(p.team)
+	var ball_depth := sim.ball_flat().x * direction
+	var depth := zone.x * direction
+	var floor_depth := minf(depth, min_depth * sim.half_length())
+	var target_depth := maxf(floor_depth, minf(depth - 1.2, ball_depth - 1.25))
+	# Preserve the formation's lateral distinction; compact instead of
+	# bringing every athlete into the same central lane.
+	var width_scale := 0.78 if order == IndividualTactics.WIDE else 0.90
+	return TeamAI.court_position(sim, Vector2(target_depth * direction, zone.y * width_scale))
+
+
 static func cover_cost(sim: MatchSim, p: SimPlayer, spot: Vector2) -> float:
 	var travel := p.pos.distance_to(spot) / maxf(p.max_speed(), 0.1)
 	var forward := maxf(0.0, (p.pos.x - sim.ball_flat().x) * sim.attack_dir(p.team))
 	var role_cost := 0.38 if p.role == "FWD" and sim.field_type == C.FIELD_COURT else 0.0
-	return travel + forward * 0.09 + role_cost
+	var preference := 0.0
+	# A holder already on the defensive side can take a near-tied cover
+	# assignment. Do not reward a distant holder or override interception.
+	if sim.individual_order(p) == IndividualTactics.HOLD and sim.recovering_shape(p.team) and forward <= 0.001:
+		preference = 0.24
+	return travel + forward * 0.09 + role_cost - preference
 
 
 static func choose_cover(sim: MatchSim, team: int, order: Array, presser_id: int, previous: int) -> int:

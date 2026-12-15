@@ -300,3 +300,91 @@ func test_street_finishing_difficulty_remains_monotonic_at_close_range() -> void
 	var easy := TeamAI.street_finish_desire(0.35, 3.0, 9.0, 3.0, true)
 	runner.check(easy >= 0.48 and easy < previous, "easy still attempts open goals without hard difficulty floor")
 	runner.check(TeamAI.street_finish_desire(0.55, 8.0, 9.0, 3.0, false) < TeamAI.street_finish_desire(0.55, 3.0, 9.0, 3.0, true), "distant blocked option less attractive")
+
+
+# Career-only instructions are independent of the field's attacking side.
+func _career_recovery_sim(side: int, orders: Array) -> MatchSim:
+	var pair := TeamFactory.quick_pair(754)
+	(pair[side] as TeamData).formation = "2-2-1"
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"field_type": C.FIELD_COURT, "traffic": false,
+		"humans": [{"id": 0, "team": side}], "career_opponent": 1 - side,
+		"career_user_style": ClubTactics.BALANCED, "career_user_orders": orders})
+	sim.phase = C.PH_PLAY
+	for obj in sim.players:
+		var p := obj as SimPlayer
+		p.pos = Vector2.ZERO
+		p.vel = Vector2.ZERO
+		p.human = -1
+		p.set_state(C.ST_RUN, 0.0)
+	sim.humans[0]["player"] = -1
+	sim.ball.pos = Vector3(0, C.BALL_R, 0)
+	sim.reset_transition()
+	return sim
+
+
+func _confirm_career_turnover(sim: MatchSim, side: int) -> void:
+	sim.ball.owner = side * 6 + 1
+	sim._update_transition(C.TICK)
+	sim.ball.owner = (1 - side) * 6 + 1
+	sim._update_transition(C.TICK)
+
+
+func test_career_recovery_zones_require_confirmed_turnover_and_preserve_formation() -> void:
+	for side in 2:
+		var sim := _career_recovery_sim(side, [0, 0, IndividualTactics.WIDE, 0, IndividualTactics.ADVANCE])
+		var wide := sim.players[side * 6 + 3] as SimPlayer
+		var front := sim.players[side * 6 + 5] as SimPlayer
+		var normal := sim.players[side * 6 + 4] as SimPlayer
+		var opponent := sim.players[(1 - side) * 6 + 3] as SimPlayer
+		var direction := sim.attack_dir(side)
+		var wide_before := TeamAI.defend_spot(sim, wide, false)
+		var front_before := TeamAI.defend_spot(sim, front, false)
+		var normal_before := TeamAI.defend_spot(sim, normal, false)
+		var opponent_before := TeamAI.defend_spot(sim, opponent, false)
+		sim.ball.owner = side * 6 + 1
+		sim._update_transition(C.TICK)
+		sim.ball.owner = -1
+		sim.pass_target = (1 - side) * 6 + 1
+		sim._update_transition(C.TICK)
+		runner.check(not sim.recovering_shape(side) and TeamAI.defend_spot(sim, wide, false) == wide_before, "unverified pass destination does not initiate recovery")
+		sim.ball.owner = (1 - side) * 6 + 1
+		sim._update_transition(C.TICK)
+		runner.check(sim.recovering_shape(side), "confirmed loss activates recovery")
+		var wing_zone := TeamAI.defend_spot(sim, wide, false)
+		var front_zone := TeamAI.defend_spot(sim, front, false)
+		runner.check(absf(wing_zone.y) < absf(wide_before.y) and signf(wing_zone.y) == signf(wide_before.y), "wide player returns inside its formation lane")
+		runner.check((front_zone.x - front_before.x) * direction < 0.0 and front_zone.x * direction >= -sim.half_length() * 0.35 - 0.01, "forward returns without exceeding role depth")
+		runner.check(TeamAI.defend_spot(sim, normal, false) == normal_before and TeamAI.defend_spot(sim, opponent, false) == opponent_before, "neutral teammates and rivals unchanged")
+		wide.human = 0
+		runner.check(TeamAI.defend_spot(sim, wide, false) == wide_before, "manual control removes individual recovery preference")
+		wide.human = -1
+		sim._update_transition(DefensiveTransition.COUNTER_SECONDS + 0.1)
+		runner.check(not sim.recovering_shape(side) and TeamAI.defend_spot(sim, wide, false) == wide_before and TeamAI.defend_spot(sim, front, false) == front_before, "recovery adjustment expires")
+
+
+func test_career_holding_cover_preference_is_bounded_by_real_distance() -> void:
+	for side in 2:
+		var sim := _career_recovery_sim(side, [0, IndividualTactics.HOLD, 0, 0, 0])
+		var first := side * 6 + 1
+		var holder := sim.players[side * 6 + 2] as SimPlayer
+		var neutral := sim.players[side * 6 + 3] as SimPlayer
+		holder.role = "MID"
+		neutral.role = "MID"
+		var spot := TeamAI.defensive_cover_spot(sim, neutral)
+		holder.pos = spot
+		neutral.pos = spot
+		var direction := sim.attack_dir(side)
+		var order := [first, holder.index, neutral.index]
+		runner.check(is_equal_approx(DefensiveTransition.cover_cost(sim, holder, spot), DefensiveTransition.cover_cost(sim, neutral, spot)), "no preference before turnover")
+		_confirm_career_turnover(sim, side)
+		runner.check(DefensiveTransition.cover_cost(sim, holder, spot) < DefensiveTransition.cover_cost(sim, neutral, spot), "available goal-side holder wins a near tie")
+		runner.check(DefensiveTransition.choose_cover(sim, side, order, first, -1) == holder.index, "holder selected for actual cover")
+		holder.pos = Vector2(direction * 8.0, 0)
+		runner.check(DefensiveTransition.choose_cover(sim, side, order, first, holder.index) == neutral.index, "far holder cannot monopolize cover")
+		holder.pos = spot
+		holder.human = 0
+		runner.check(DefensiveTransition.choose_cover(sim, side, order, first, holder.index) == neutral.index, "manual player excluded from automatic cover")
+		holder.human = -1
+		holder.knock_down()
+		runner.check(DefensiveTransition.choose_cover(sim, side, order, first, holder.index) == neutral.index, "unavailable holder excluded")

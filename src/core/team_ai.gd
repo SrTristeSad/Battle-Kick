@@ -502,6 +502,7 @@ static func defend_spot(sim: MatchSim, p: SimPlayer, mark_runner: bool = true) -
 	# the block shifts towards the ball side but keeps its width
 	var z := float(s[2]) * sim.half_width() * 0.55 * ClubTactics.defensive_width(style) + bf.y * 0.3
 	var spot := Vector2(dirx * x_rel * sim.half_length(), z)
+	spot = DefensiveTransition.recovery_zone(sim, p, spot, lim.x)
 	# The coordinated court planner uses this same zone as its reference.
 	if not mark_runner:
 		return spot

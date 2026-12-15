@@ -38,5 +38,5 @@ func test_street_neighborhood_keeps_playable_road_clear() -> void:
 				runner.check(box.position.x > C.STREET_HX or box.end.x < -C.STREET_HX, "parked car beyond end line")
 			else:
 				runner.check(box.position.z > C.STREET_HZ or box.end.z < -C.STREET_HZ, "decor stays outside playable road")
-		runner.check(cars == 2 and arena.goal_markers.size() == 4 and arena.nets.is_empty(), "cars and improvised goals coexist")
+		runner.check(cars == 0 and arena.goal_markers.size() == 4 and arena.nets.is_empty(), "unobstructed road and improvised goals")
 		arena.free()

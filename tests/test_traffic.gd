@@ -74,3 +74,27 @@ func test_car_lane_clearance_and_position() -> void:
 	car.present(false, 0.0, 1.0)
 	runner.check(not car.visible, "car hides when traffic ends")
 	car.free()
+
+
+func test_two_cars_can_cross_without_shoulder_or_collision() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	sim.tick()
+	sim.traffic_count = 2
+	sim.phase_t = C.TRAFFIC_TOTAL_TIME - C.TRAFFIC_CLEAR_TIME - C.TRAFFIC_DRIVE_TIME * 0.5
+	runner.check(is_equal_approx(sim.traffic_car_x(0), sim.traffic_car_x(1)), "vehicles meet at midpoint")
+	runner.check(sim.traffic_vehicle_direction(0) == -sim.traffic_vehicle_direction(1), "opposing directions")
+	runner.check(absf(sim.traffic_car_z(0) - sim.traffic_car_z(1)) == 2.0 * C.TRAFFIC_LANE_OFFSET, "separate travel lanes")
+	var cars: Array[TrafficCar] = []
+	for i in 2:
+		var car := TrafficCar.new()
+		car.build(i)
+		car.present(true, sim.traffic_car_x(i), sim.traffic_vehicle_direction(i), sim.traffic_car_z(i))
+		var box := NeighborhoodModels.bounds(car)
+		runner.check(box.position.z > -C.STREET_HZ and box.end.z < C.STREET_HZ, "car fully inside road")
+		cars.append(car)
+	runner.check(not NeighborhoodModels.bounds(cars[0]).intersects(NeighborhoodModels.bounds(cars[1])), "vehicle bodies do not overlap")
+	for car in cars:
+		car.free()
+	for p in sim.players:
+		if p.active:
+			runner.check(absf(sim.traffic_player_position(p.pos).y) > C.STREET_HZ, "all athletes evacuated")

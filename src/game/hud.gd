@@ -255,6 +255,10 @@ func update_traffic(sim: MatchSim, enabled: bool) -> void:
 		return
 	traffic_panel.visible = enabled and sim.phase == C.PH_TRAFFIC
 	if traffic_panel.visible:
+		var title := "CARROS PASSANDO" if sim.traffic_count == 2 else "CARRO PASSANDO"
+		if traffic_label.text != title:
+			traffic_label.text = title
+			_layout_hud.call_deferred()
 		traffic_bar.value = clampf(1.0 - sim.traffic_elapsed() / C.TRAFFIC_TOTAL_TIME, 0.0, 1.0)
 
 

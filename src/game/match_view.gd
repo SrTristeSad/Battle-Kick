@@ -32,6 +32,7 @@ var kits: Array = []          # per team [shirt, shorts, keeper shirt]
 var prev_ball := Vector3.ZERO
 var fire_touch := -1
 var traffic_car: TrafficCar
+var second_traffic_car: TrafficCar
 var prev_pos: Array = []
 
 
@@ -81,6 +82,10 @@ func _ready() -> void:
 		traffic_car = TrafficCar.new()
 		add_child(traffic_car)
 		traffic_car.build()
+		second_traffic_car = TrafficCar.new()
+		add_child(second_traffic_car)
+		second_traffic_car.build(1)
+		second_traffic_car.name = "PassingCarOpposite"
 	t0 = _mark("load_arena", t0)
 	ball_view = BallView.new()
 	add_child(ball_view)
@@ -464,7 +469,9 @@ func _process_body(dt: float) -> void:
 		router.discard_actions(devices)
 	hud.update_interruption(in_replay and not done, traffic_now and not paused and not done)
 	if traffic_car != null:
-		traffic_car.present(traffic_now, sim.traffic_car_x(), sim.traffic_direction)
+		traffic_car.present(traffic_now, sim.traffic_car_x(0), sim.traffic_vehicle_direction(0), sim.traffic_car_z(0))
+	if second_traffic_car != null:
+		second_traffic_car.present(traffic_now and sim.traffic_count == 2, sim.traffic_car_x(1), sim.traffic_vehicle_direction(1), sim.traffic_car_z(1))
 	if arena.neighborhood_near != null:
 		arena.neighborhood_near.hide()
 	cam.frame_action(_camera_points(bp, traffic_now), 0.0 if paused or done else dt)

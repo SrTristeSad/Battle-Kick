@@ -39,7 +39,7 @@ func test_marker_layouts_have_identical_rules() -> void:
 func test_street_dimensions_and_power_limits() -> void:
 	var sim := _sim(C.FIELD_STREET)
 	var court := _sim(C.FIELD_COURT)
-	runner.check(sim.half_width() == 4.0 and sim.half_length() == 14.0, "narrow street dimensions")
+	runner.check(sim.half_width() == 5.0 and sim.half_length() == 14.0, "ten metre carriageway")
 	runner.check(court.half_width() == C.HZ and court.half_length() == C.HX, "court unchanged")
 	runner.check(C.IMPROVISED_GOAL_HW == 0.75 and C.IMPROVISED_GOAL_H == 0.8, "small goal")
 	var p := sim.players[1] as SimPlayer

@@ -646,8 +646,10 @@ func _open_street_surroundings() -> void:
 	var sidewalk := _sidewalk_material()
 	var curb := Looks.mat(Color("c0bcb0"), 0.95)
 	for side: float in [-1.0, 1.0]:
-		var z := side * (hz + 2.09)
-		_box_at(Vector3(72.0, 0.10, 4.0), Vector3(0, 0.025, z), 0, sidewalk)
+		# Narrow pedestrian sidewalk starts immediately after the curb.
+		# All asphalt between the two curbs is playable football space.
+		var z := side * (hz + 1.17)
+		_box_at(Vector3(72.0, 0.10, 2.16), Vector3(0, 0.025, z), 0, sidewalk)
 		_box_at(Vector3(72.0, 0.17, 0.18), Vector3(0, 0.08, side * (hz + 0.09)), 0, curb)
 
 
@@ -655,16 +657,9 @@ func _build_street_detail() -> void:
 	surface_detail = Node3D.new()
 	surface_detail.name = "StreetGroundDetail"
 	add_child(surface_detail)
-	# Flat gutter / shoulder textures remain outside the road and evacuation
-	# area. There are no extra physics bodies or obstacles.
-	for side: float in [-1.0, 1.0]:
-		var color := Color("3d474c") if surface_type == C.SURFACE_ASPHALT else Color("8b7554")
-		var strip := _box_at(Vector3(72.0, 0.012, 0.28), Vector3(0, 0.012, side * (hz + 0.38)), 0.0, Looks.mat(color, 1.0))
-		strip.name = "StreetShoulder"
-		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		strip.reparent(surface_detail, false)
-		# Short drainage grates on asphalt, farther from the ball and feet.
-		if surface_type == C.SURFACE_ASPHALT:
+	# No shoulder strip: only small drainage covers embedded in the sidewalk.
+	if surface_type == C.SURFACE_ASPHALT:
+		for side: float in [-1.0, 1.0]:
 			for x: float in [-11.0, -3.5, 4.0, 11.0]:
 				var grate := _box_at(Vector3(0.70, 0.012, 0.26), Vector3(x, 0.084, side * (hz + 0.65)), 0.0, Looks.mat(Color("42494a"), 0.85))
 				grate.name = "DrainCover"
@@ -716,20 +711,17 @@ func _build_neighborhood() -> void:
 			if house == null:
 				continue
 			var depth := NeighborhoodModels.bounds(house).size.z
-			_add_neighborhood_model(house, parent, Vector3(x, 0.07, side * (hz + 4.35 + depth * 0.5)), 0.0 if side < 0.0 else PI, "House_%d" % i)
+			_add_neighborhood_model(house, parent, Vector3(x, 0.07, side * (hz + 2.65 + depth * 0.5)), 0.0 if side < 0.0 else PI, "House_%d" % i)
 		for i in 3:
 			var light := NeighborhoodModels.prop(1, 5.4, 1)
-			_add_neighborhood_model(light, parent, Vector3(-17.0 + i * 17.0, 0.075, side * (hz + 3.65)), 0.0 if side < 0.0 else PI, "Lamp_%d" % i)
+			_add_neighborhood_model(light, parent, Vector3(-17.0 + i * 17.0, 0.075, side * (hz + 2.40)), 0.0 if side < 0.0 else PI, "Lamp_%d" % i)
 		var bin := NeighborhoodModels.prop(2, 1.0, 1)
-		_add_neighborhood_model(bin, parent, Vector3(8.1 if side < 0.0 else -8.1, 0.075, side * (hz + 3.75)), 0.0, "TrashContainer")
+		_add_neighborhood_model(bin, parent, Vector3(8.1 if side < 0.0 else -8.1, 0.075, side * (hz + 2.45)), 0.0, "TrashContainer")
 		var wall := NeighborhoodModels.prop(0, 2.4, 0)
-		_add_neighborhood_model(wall, parent, Vector3(-4.25, 0.075, side * (hz + 4.1)), 0.0, "BrickWall")
+		_add_neighborhood_model(wall, parent, Vector3(-4.25, 0.075, side * (hz + 2.58)), 0.0, "BrickWall")
 		var fence := NeighborhoodModels.prop(3, 2.8, 0)
-		_add_neighborhood_model(fence, parent, Vector3(12.75, 0.075, side * (hz + 4.1)), 0.0, "MetalFence")
-	# Parked cars outside both goal lines, never in the active road or traffic lane.
-	for i in 2:
-		var car := NeighborhoodModels.car(i + 1, 4.0 if i == 0 else 4.3)
-		_add_neighborhood_model(car, far, Vector3((-1.0 if i == 0 else 1.0) * (hx + 9.0), 0.02, -hz + 1.15), PI * 0.5, "ParkedCar_%d" % i)
+		_add_neighborhood_model(fence, parent, Vector3(12.75, 0.075, side * (hz + 2.58)), 0.0, "MetalFence")
+	# No parked vehicles on the carriageway: both travel lanes stay clear.
 	neighborhood_near.hide()
 
 
@@ -740,7 +732,8 @@ func _dirt_surroundings() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 194
 	for side: float in [-1.0, 1.0]:
-		_box_at(Vector3(74.0, 0.035, 9.0), Vector3(0, 0.0, side * (hz + 5.1)), 0, grass)
+		_box_at(Vector3(74.0, 0.035, 9.0), Vector3(0, 0.0, side * (hz + 6.75)), 0, grass)
+		_box_at(Vector3(72.0, 0.05, 2.16), Vector3(0, 0.005, side * (hz + 1.17)), 0, Looks.mat(Color("a79777"), 1.0))
 	for i in 12:
 		var x := -42.0 + i * 7.6
 		var z := -hz - rng.randf_range(16.0, 20.0)

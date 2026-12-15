@@ -9,9 +9,9 @@ var moving := false
 var wheel_angle := 0.0
 
 
-func build() -> void:
+func build(model_index: int = 0) -> void:
 	name = "PassingCar"
-	model = NeighborhoodModels.car(0, 4.0)
+	model = NeighborhoodModels.car(model_index, 4.0)
 	if model != null:
 		model.name = "VehicleModel"
 		# Kenney front faces +Z; traffic simulation uses +X.
@@ -29,7 +29,7 @@ func _find_wheels(node: Node3D) -> void:
 			_find_wheels(child)
 
 
-func present(active: bool, at_x: float, direction: float) -> void:
+func present(active: bool, at_x: float, direction: float, lane_z: float = 0.0) -> void:
 	visible = active
 	if not active:
 		moving = false
@@ -39,7 +39,7 @@ func present(active: bool, at_x: float, direction: float) -> void:
 		wheel_angle += absf(at_x - last_x) / 0.47
 	else:
 		wheel_angle = 0.0
-	position = Vector3(at_x, 0.02, 0.0)
+	position = Vector3(at_x, 0.02, lane_z)
 	rotation.y = 0.0 if direction > 0.0 else PI
 	for wheel in wheels:
 		wheel.rotation.x = wheel_angle

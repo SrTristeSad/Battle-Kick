@@ -30,7 +30,7 @@ enum { SANDALS_LEFT, STONES_LEFT }
 
 # A neighborhood street, not a full sports court.
 const STREET_HX := 14.0
-const STREET_HZ := 4.0
+const STREET_HZ := 5.0  # ten metre carriageway, all used for football
 const STREET_PLAYERS := 3
 const STREET_FORMATION := [["DEF", -0.60, 0.0], ["MID", -0.18, -0.56], ["FWD", 0.40, 0.56]]
 
@@ -71,6 +71,8 @@ const TRAFFIC_DRIVE_TIME := 6.0
 const TRAFFIC_RETURN_TIME := 1.0
 const TRAFFIC_TOTAL_TIME := TRAFFIC_CLEAR_TIME + TRAFFIC_DRIVE_TIME + TRAFFIC_RETURN_TIME
 const TRAFFIC_END_X := STREET_HX + 6.5
+const TRAFFIC_LANE_OFFSET := 2.5
+const TRAFFIC_DOUBLE_CHANCE := 0.45
 const TRAFFIC_CLEARANCE := STREET_HZ + 0.8
 const TRAFFIC_CLEAR_RADIUS := STREET_HZ + 2.0
 const ASPHALT_ROLL_DECEL := 3.5

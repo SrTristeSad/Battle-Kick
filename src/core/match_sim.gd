@@ -32,6 +32,7 @@ var goal_marker_types: Array[int] = []
 var traffic_enabled := false
 var traffic_until := INF
 var traffic_direction := 1.0
+var traffic_count := 1
 var traffic_rng := RandomNumberGenerator.new()
 var cards := {}                # player index -> yellow cards
 var sp_team := -1              # set piece: team taking it
@@ -438,9 +439,10 @@ func _begin_traffic() -> void:
 	phase = C.PH_TRAFFIC
 	phase_t = C.TRAFFIC_TOTAL_TIME
 	traffic_direction = 1.0 if traffic_rng.randi_range(0, 1) == 0 else -1.0
+	traffic_count = 2 if traffic_rng.randf() < C.TRAFFIC_DOUBLE_CHANCE else 1
 	for h in humans:
 		(h["input"] as InputFrame).clear_edges()
-	events.append({"type": "traffic_begin"})
+	events.append({"type": "traffic_begin", "count": traffic_count})
 
 
 func traffic_elapsed() -> float:
@@ -468,9 +470,19 @@ func traffic_player_position(at: Vector2) -> Vector2:
 	return Vector2(at.x, side * lerpf(distance, sidewalk, traffic_clearance()))
 
 
-func traffic_car_x() -> float:
+func traffic_vehicle_direction(index: int) -> float:
+	return traffic_direction if index == 0 else -traffic_direction
+
+
+func traffic_car_x(index: int = 0) -> float:
 	var progress := clampf((traffic_elapsed() - C.TRAFFIC_CLEAR_TIME) / C.TRAFFIC_DRIVE_TIME, 0.0, 1.0)
-	return lerpf(-C.TRAFFIC_END_X, C.TRAFFIC_END_X, progress) * traffic_direction
+	return lerpf(-C.TRAFFIC_END_X, C.TRAFFIC_END_X, progress) * traffic_vehicle_direction(index)
+
+
+func traffic_car_z(index: int = 0) -> float:
+	# Two opposing directions use separate halves of the same carriageway.
+	# No dedicated football lane, parking lane or shoulder.
+	return C.TRAFFIC_LANE_OFFSET * traffic_vehicle_direction(index)
 
 
 func _play_tick(dt: float) -> void:

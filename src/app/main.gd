@@ -212,7 +212,7 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 	if field == C.FIELD_COURT and (mv.arena.court_trim == null or mv.arena.front_wall_sections.is_empty()):
 		_smoke_fail("court redesign missing")
 		return
-	if field == C.FIELD_STREET and (mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null or mv.arena.surface_detail == null):
+	if field == C.FIELD_STREET and (mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null or mv.second_traffic_car == null or mv.arena.surface_detail == null):
 		_smoke_fail("street presentation incomplete")
 		return
 	if not _verify_arcade_camera(mv):

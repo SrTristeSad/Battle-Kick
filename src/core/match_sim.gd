@@ -2631,7 +2631,7 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 				t = choose_pass_target(p, Vector2(dirx, 0))
 				if t < 0:
 					t = choose_pass_target(p, Vector2.ZERO)
-			if t >= 0:
+			if t >= 0 and t != p.index and (players[t] as SimPlayer).can_act():
 				var q := players[t] as SimPlayer
 				if q.pos.distance_to(p.pos) > 16.0:
 					lob_to(p, q.pos, t)
@@ -2724,14 +2724,14 @@ func _keeper_saves() -> void:
 		if d > reach or ball.pos.y > max_y:
 			continue
 		var g := own_goal(t)
-		if absf(p.pos.x - g.x) > C.BOX_DEPTH + 0.5:
+		if absf(p.pos.x - g.x) > C.BOX_DEPTH + 0.5 or absf(p.pos.y) > C.BOX_HW + 0.5:
 			continue
 		var speed := ball.vel.length()
 		var k01 := C.stat01(p.data.stat("kep"))
 		var toward_goal := ball.vel.x * signf(g.x) > 2.0
-		if speed < 9.0 or not toward_goal and speed < 16.0:
+		if (speed < 9.0 or not toward_goal and speed < 16.0) and not shot_live:
 			_catch(p)
-			continue
+			return
 		if p.gk_tried_shot == touch_id:
 			continue
 		p.gk_tried_shot = touch_id
@@ -2757,7 +2757,7 @@ func _keeper_saves() -> void:
 			if shot_live and shot_by >= 0 and (players[shot_by] as SimPlayer).team != t:
 				stats[1 - t]["on_target"] += 1
 				_report_target(1 - t)
-			if speed < 14.0 + p.data.stat("kep") * 0.45 and closest < 1.0:
+			if keeper_can_hold(speed, k01, closest, ball.pos.y, diving):
 				_catch(p)
 				events.append({"type": "save", "by": p.index, "catch": true})
 			else:
@@ -2771,7 +2771,13 @@ func _keeper_saves() -> void:
 				touch_id += 1
 				p.touch_cd = 0.4
 				shot_live = false
+				pass_target = -1
+				pass_from = -1
+				pending_cross = false
+				cross_touch = -1
+				clear_attack_combination()
 				events.append({"type": "save", "by": p.index, "catch": false})
+			return
 		else:
 			# beaten: the dive is late, so the body does not end up on the ball's line
 			p.vel *= 0.35
@@ -2782,6 +2788,8 @@ func _keeper_saves() -> void:
 func _catch(p: SimPlayer) -> void:
 	clear_attack_combination()
 	_report_pass(verified_pass_from(p))
+	pending_cross = false
+	cross_touch = -1
 	ball.owner = p.index
 	ball.last_touch = p.index
 	ball.vel = Vector3.ZERO
@@ -2791,6 +2799,13 @@ func _catch(p: SimPlayer) -> void:
 	p.set_state(C.ST_HOLD, 0.0)
 	p.gk_hold_t = C.GK_HOLD_TIME
 	events.append({"type": "catch", "by": p.index})
+
+
+static func keeper_can_hold(speed: float, skill: float, offset: float, height: float, diving: bool) -> bool:
+	var limit := lerpf(14.0, 19.0, clampf(skill, 0.0, 1.0))
+	if diving:
+		limit *= 0.82
+	return speed < limit and offset < (0.8 if diving else 1.0) and height <= (1.8 if diving else 2.15)
 
 
 # ------------------------------------------------------------------ goals

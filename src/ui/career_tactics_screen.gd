@@ -38,6 +38,14 @@ func _ready() -> void:
 		content.add_child(UiTheme.label("%s · %s · %s" % [opponent.name, opponent.formation, ClubTactics.title(style)], 21, UiTheme.TEXT))
 		content.add_child(UiTheme.label(ClubTactics.description(style) + "\nO adversário pode ajustar sua estratégia nos minutos finais conforme o placar.", 17, UiTheme.MUTED))
 	content.add_child(UiTheme.label("A estratégia salva inicia cada partida. Durante o jogo, alterne a tática no menu de pausa sem mudar a preferência salva. Não custa sessões de treino.", 17, UiTheme.MUTED))
+	content.add_child(Screen.section("Desempenho tático · Temporada %d" % c.season))
+	for line in CareerTacticArchive.lines(c.tactical_season):
+		var label := UiTheme.label(line, 17, UiTheme.TEXT)
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		content.add_child(label)
+	var coverage := UiTheme.label("Inclui apenas partidas oficiais com análise disponível. Ações e tempo não demonstram causalidade entre estratégia e resultado.", 15, UiTheme.MUTED)
+	coverage.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(coverage)
 	footer.add_child(UiTheme.button("Voltar", back, 180))
 	footer.add_child(UiTheme.primary(UiTheme.button("Salvar estratégia", _apply, 240)))
 	_select_style(selected)

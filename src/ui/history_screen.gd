@@ -29,6 +29,12 @@ func _ready() -> void:
 				content.add_child(award)
 		else:
 			content.add_child(UiTheme.label("Premiações individuais não registradas nesta temporada.", 17, UiTheme.MUTED))
+		if h.has("tactics"):
+			content.add_child(Screen.section("Desempenho tático da temporada"))
+			for text_line in CareerTacticArchive.lines(h["tactics"]):
+				var tactic_label := UiTheme.label(text_line, 17, UiTheme.MUTED)
+				tactic_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				content.add_child(tactic_label)
 	footer.add_child(UiTheme.button("Voltar", back, 200))
 	focus_first()
 

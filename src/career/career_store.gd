@@ -228,10 +228,14 @@ static func valid(data: Variant) -> bool:
 	for key in ["history", "news"]:
 		if not data.get(key, []) is Array:
 			return false
+	if not CareerTacticArchive.valid(data.get("tactical_season", {})):
+		return false
 	for entry in data.get("history", []):
 		if not entry is Dictionary or not _integer(entry.get("season"), 1, int(data["season"])) or not _integer(entry.get("champion"), 0, TOTAL - 1) or not _integer(entry.get("user_div"), 0, DIVS - 1) or not _integer(entry.get("user_pos"), 1, CLUBS):
 			return false
 		if entry.has("next_div") and not _integer(entry["next_div"], 0, DIVS - 1):
+			return false
+		if entry.has("tactics") and not CareerTacticArchive.valid(entry["tactics"]):
 			return false
 		if entry.has("objectives") and not entry["objectives"] is Array:
 			return false

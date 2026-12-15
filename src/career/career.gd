@@ -24,6 +24,7 @@ var table: Array = []           # [div] -> {team_id: {p,w,d,l,gf,ga,pts}}
 var playoffs: Array = []        # [div] -> {seeds: [8], stages: [[[a, b, ga, gb]...], ...]}
 var stage: int = 0              # playoff stage 0..2
 var history: Array = []
+var tactical_season := CareerTacticArchive.empty_season()
 var opts := {"length": 180.0, "difficulty": 1, "devices": ["kb1"], "auto_upgrade": false, "roleplay": false, "tactic": ClubTactics.BALANCED}
 var last_summary := {}          # set after each user match (for the upgrade screen)
 var pending_summary := false     # persisted until the earned upgrade is confirmed
@@ -73,6 +74,7 @@ static func create(p_seed: int, options: Dictionary = {}, league: Dictionary = {
 
 
 func start_season() -> void:
+	tactical_season = CareerTacticArchive.empty_season()
 	phase = "league"
 	matchday = 0
 	stage = 0
@@ -428,6 +430,8 @@ func record_user_match(result: Dictionary, expected_token: String = "") -> Dicti
 	summary["away"] = a
 	summary["score"] = [gh, ga]
 	summary["highlight"] = MatchReport.compact_result(result)
+	# Archive before advancing the stage, which may close the season.
+	CareerTacticArchive.append_match(tactical_season, result, 0 if user_home else 1, [gh, ga])
 	if phase == "league":
 		results[user_div()][matchday].append([h, a, gh, ga])
 		_apply_table(user_div(), h, a, gh, ga)
@@ -536,6 +540,7 @@ func _end_season() -> void:
 		"user_div": ud, "user_pos": user_pos, "user_playoff": _user_playoff_text(ud),
 	}
 	entry["individual_prizes"] = CareerAwards.season_prizes(self, ud)
+	entry["tactics"] = tactical_season.duplicate(true)
 	history.append(entry)
 	news.append("%s venceu a %s!" % [teams[champion].name, CUP_NAME])
 	if champion == user_team:
@@ -825,6 +830,7 @@ func to_dict() -> Dictionary:
 		"user_team": user_team, "season": season, "phase": phase, "round": matchday, "stage": stage,
 		"fixtures": fixtures, "results": results, "table": tbl, "playoffs": playoffs,
 		"history": history, "opts": opts, "news": news,
+		"tactical_season": tactical_season.duplicate(true),
 		"last_summary": last_summary.duplicate(true), "pending_summary": pending_summary,
 		"achievements": achievements.duplicate(),
 		"rivalry_archive": rivalry_archive.duplicate(true), "rivalry_since": rivalry_since,
@@ -860,6 +866,10 @@ static func from_dict(d: Dictionary) -> Career:
 	for po in d["playoffs"]:
 		c.playoffs.append({"seeds": _int_nested(po["seeds"]), "stages": _int_nested(po["stages"])})
 	c.history = d.get("history", []).duplicate(true)
+	c.tactical_season = CareerTacticArchive.normalized(d.get("tactical_season", {}))
+	for entry in c.history:
+		if entry.has("tactics"):
+			entry["tactics"] = CareerTacticArchive.normalized(entry["tactics"])
 	for k in d.get("opts", {}):
 		c.opts[k] = d["opts"][k]
 	c.opts["tactic"] = c.user_tactic()

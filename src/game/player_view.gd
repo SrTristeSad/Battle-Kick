@@ -381,6 +381,12 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				oneshot = ""
 				if state != C.ST_HOLD:
 					_locomotion(speed)
+		C.ST_CELEBRATE:
+			if anim_id >= C.CELEBRATE_SUPPORT:
+				# Reuse the locomotion rig when joining the celebration; the
+				# reaction overlay below fades in as the athlete slows.
+				oneshot = ""
+				_locomotion(speed)
 		C.ST_STAGGER:
 			# A short, non-falling recoil on the original motion-capture skeleton.
 			var recoil := clampf(state_t / C.COMBAT_STRONG_STAGGER_TIME, 0.0, 1.0)
@@ -391,7 +397,31 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	if state != C.ST_KICK or not KICK_CONTACT.has(oneshot):
 		anim.advance(maxf(dt, 0.0))
 	# Procedural boxing overlay; uses the same rig as the football animations.
-	if state == C.ST_RUN and (combat_swing_t > 0.0 or combat_blocking):
+	if state == C.ST_CELEBRATE and anim_id >= C.CELEBRATE_SUPPORT:
+		var strength := MatchCelebration.reaction_strength(state_t)
+		var right: float = arm_side["upperarm_r"]
+		var left: float = arm_side["upperarm_l"]
+		if anim_id == C.CELEBRATE_SUPPORT:
+			# Arms lift as teammates reach their celebration positions.
+			strength *= 1.0 - smoothstep(0.5, 3.0, speed)
+			var wave := 0.12 * sin((C.GOAL_PAUSE - state_t) * 8.0)
+			rots = [[b["upperarm_r"], Vector3.BACK, right * (1.38 + wave) * strength],
+				[b["upperarm_l"], Vector3.BACK, left * (1.38 - wave) * strength],
+				[b["lowerarm_r"], Vector3.RIGHT, -0.35 * strength],
+				[b["lowerarm_l"], Vector3.RIGHT, -0.35 * strength],
+				[b["spine_03"], Vector3.RIGHT, -0.08 * strength]]
+		else:
+			# Bowed head and shoulders for conceding players. An own-goal
+			# author additionally brings one arm toward the forehead.
+			rots = [[b["spine_02"], Vector3.RIGHT, 0.16 * strength],
+				[b["spine_03"], Vector3.RIGHT, 0.14 * strength],
+				[b["neck_01"], Vector3.RIGHT, 0.27 * strength]]
+			if anim_id == C.CELEBRATE_OWN_GOAL:
+				rots.append([b["upperarm_r"], Vector3.BACK, right * 0.85 * strength])
+				rots.append([b["upperarm_r"], Vector3.UP, -right * 0.55 * strength])
+				rots.append([b["lowerarm_r"], Vector3.RIGHT, -0.85 * strength])
+		want_w = 1.0
+	elif state == C.ST_RUN and (combat_swing_t > 0.0 or combat_blocking):
 		var strike := strike_amount(combat_swing_t, combat_contact) if combat_swing_t > 0.0 else 0.0
 		# Bring both arms down from the T pose and forward into a guard.
 		var right: float = arm_side["upperarm_r"]
@@ -557,7 +587,12 @@ func _enter(state: int, anim_id: int, prev: int) -> void:
 		C.ST_HOLD:
 			_shot("GK_Scoop" if catch_low else "GK_Catch", 0.1, 99.0, 1.2)
 		C.ST_CELEBRATE:
-			_shot(["Celebrate_Hop", "Celebrate_JumpTurn", "Dance"][clampi(anim_id, 0, 2)], 0.2, 99.0, 1.0)
+			if anim_id < C.CELEBRATE_SUPPORT:
+				_shot(["Celebrate_Hop", "Celebrate_JumpTurn", "Dance"][clampi(anim_id, 0, 2)], 0.2, 99.0, 1.0)
+			else:
+				oneshot = ""
+				_play("Idle", 0.12)
+				anim.speed_scale = 1.0
 
 
 func _dive_sign() -> float:

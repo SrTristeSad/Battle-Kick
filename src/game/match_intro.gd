@@ -36,7 +36,7 @@ func build(sim: MatchSim, cfg: Dictionary, shirts: Array) -> void:
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override("separation", 4)
 	card.add_child(column)
-	var field := C.FIELD_NAMES[sim.field_type].to_upper()
+	var field: String = str(C.FIELD_NAMES[sim.field_type]).to_upper()
 	var title := _label(field + " · " + MatchIntroPlan.feature(cfg), 20, style.border_color)
 	column.add_child(title)
 	var heading := str(cfg.get("title", "Partida"))

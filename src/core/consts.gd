@@ -227,6 +227,10 @@ const GK_DIVE_TIME := 0.8
 # Match flow
 const KICKOFF_DELAY := 1.2
 const GOAL_PAUSE := 3.0
+# Celebration animation subtypes; the original 0–2 choices are unchanged.
+const CELEBRATE_SUPPORT := 3
+const CELEBRATE_DISAPPOINT := 4
+const CELEBRATE_OWN_GOAL := 5
 const REPLAY_SECONDS := 5.0
 const SETPIECE_DELAY := 1.6
 const PENALTY_SPOT := 4.2

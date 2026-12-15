@@ -18,6 +18,7 @@ var length: float = 180.0
 var overtime := false
 var needs_winner := false
 var ended_after_goal := false
+var goal_celebrant := -1
 var score := [0, 0]
 var kickoff_team := 0
 var difficulty := [1, 1]       # 0 easy .. 3 pro, per team
@@ -246,6 +247,7 @@ func formation_spot(p: SimPlayer, kickoff: bool) -> Vector2:
 
 
 func start_kickoff(team: int) -> void:
+	goal_celebrant = -1
 	report_shooter = -1
 	report_shot_touch = -1
 	visual_pending_receiver = -1
@@ -2481,49 +2483,50 @@ func _goal_scored(team: int) -> void:
 	ended_after_goal = overtime or (length > 0.0 and clock <= 0.0)
 	var late_lead: bool = length > 0.0 and clock <= minf(30.0, length * 0.18) and int(score[team]) == int(score[1 - team]) + 1
 	events.append({"type": "goal", "team": team, "scorer": scorer, "own": own, "overtime": overtime, "late_lead": late_lead})
-	# celebration
+	# Keep the original single celebration RNG draw for a normal scorer.
+	# All group reactions are deterministic and occur only during stoppage.
+	var choice := rng.randi_range(0, 2) if scorer >= 0 and not own else 0
+	goal_celebrant = MatchCelebration.leader(self, team, scorer, own)
 	for sp in players:
 		var p := sp as SimPlayer
 		p.buf_action = C.ACT_NONE
 		p.charge_t = -1.0
-		if p.state != C.ST_DOWN:
-			p.set_state(C.ST_RUN, 0.0)
-	if scorer >= 0 and not own:
-		var s := players[scorer] as SimPlayer
-		s.set_state(C.ST_CELEBRATE, C.GOAL_PAUSE, rng.randi_range(0, 2))
+		if not p.active or p.state == C.ST_DOWN:
+			continue
+		var reaction := MatchCelebration.goal_reaction(p, team, scorer, own, goal_celebrant, choice)
+		p.set_state(C.ST_CELEBRATE, C.GOAL_PAUSE, reaction)
 
 
 func set_celebration(kind: int) -> void:
-	if goals_log.is_empty():
+	if phase != C.PH_GOAL or goal_celebrant < 0:
 		return
-	var sc: int = goals_log.back()["scorer"]
-	if sc >= 0 and (players[sc] as SimPlayer).state == C.ST_CELEBRATE:
-		(players[sc] as SimPlayer).anim = clampi(kind, 0, 2)
+	var p := players[goal_celebrant] as SimPlayer
+	if p.active and p.state == C.ST_CELEBRATE:
+		p.anim = clampi(kind, 0, 2)
 
 
 func _goal_tick(dt: float) -> void:
 	ball.step(dt)
-	var last: Dictionary = goals_log.back()
-	var scorer: int = last["scorer"]
-	var team: int = last["team"]
 	var spot := Vector2.ZERO
-	if scorer >= 0:
-		spot = (players[scorer] as SimPlayer).pos
+	if goal_celebrant >= 0:
+		spot = (players[goal_celebrant] as SimPlayer).pos
 	for sp in players:
 		var p := sp as SimPlayer
 		if not p.active:
 			continue
 		match p.state:
 			C.ST_CELEBRATE:
-				var away := Vector2(attack_dir(p.team) * 0.4, signf(p.pos.y) if p.pos.y != 0.0 else 1.0).normalized()
-				p.steer(away * p.max_speed() * 0.8, dt)
-				p.state_t -= dt
-			C.ST_RUN:
-				if p.team == team and not p.is_gk() and scorer >= 0:
-					var to := spot - p.pos
-					p.steer(to.normalized() * p.max_speed() * 0.8 if to.length() > 1.6 else Vector2.ZERO, dt)
+				if p.index == goal_celebrant:
+					var away := Vector2(attack_dir(p.team) * 0.4, signf(p.pos.y) if p.pos.y != 0.0 else 1.0).normalized()
+					p.steer(away * p.max_speed() * 0.65, dt)
+				elif p.anim == C.CELEBRATE_SUPPORT and not p.is_gk() and goal_celebrant >= 0:
+					var to := MatchCelebration.support_target(self, p, spot) - p.pos
+					p.steer(to.normalized() * minf(p.max_speed() * 0.72, to.length() * 2.4), dt)
 				else:
 					p.steer(Vector2.ZERO, dt)
+				p.state_t = maxf(0.0, p.state_t - dt)
+			C.ST_RUN:
+				p.steer(Vector2.ZERO, dt)
 			_:
 				_update_state(p, dt)
 		p.pos += p.vel * dt

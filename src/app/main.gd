@@ -286,6 +286,27 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 			if img.save_png(shot) != OK:
 				_smoke_fail("cannot save smoke screenshot")
 				return
+	# Exercise a real final ceremony after the gameplay screenshot. Skipping
+	# it must open results without issuing the career completion callback.
+	Game.settings["match_finale"] = true
+	mv.cfg["career_final"] = true
+	mv.sim.phase = C.PH_FULLTIME
+	mv.sim.score = [2, 1]
+	var finale_tick := mv.sim.tick_n
+	mv._show_fulltime()
+	if mv.match_finale == null or not mv.done or mv.hud.root.visible:
+		_smoke_fail("final ceremony did not initialize")
+		return
+	for i in 3:
+		await get_tree().process_frame
+	if mv.sim.tick_n != finale_tick or mv.result_emitted:
+		_smoke_fail("final ceremony advanced or committed match")
+		return
+	mv.handle_back_request()
+	if mv.match_finale != null or mv.hud.ft_panel == null or not mv.hud.root.visible or mv.result_emitted:
+		_smoke_fail("final ceremony did not open report safely")
+		return
+	print("BK_SMOKE_FINALE_OK")
 	print("BK_SMOKE_MATCH_OK field=%d ticks=%d frames=%d" % [field, mv.sim.tick_n, mv._frame_no])
 	get_tree().quit(0)
 

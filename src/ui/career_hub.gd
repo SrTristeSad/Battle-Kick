@@ -186,6 +186,7 @@ func _play(fx: Array) -> void:
 	var record := CareerRivalries.for_opponent(c, opponent)
 	var cfg := {
 		"career_final": c.phase == "playoffs" and c.stage == 2,
+		"career_cup_final": c.phase == "playoffs" and c.stage == 2 and c.user_div() == 0,
 		"career_rivalry": CareerRivalries.intensity(record) >= 12,
 		"teams": [c.team(fx[0]), c.team(fx[1])], "humans": humans, "length": float(c.opts.get("length", 180.0)),
 		"difficulty": d, "needs_winner": fx[2], "roleplay": c.opts.get("roleplay", false),

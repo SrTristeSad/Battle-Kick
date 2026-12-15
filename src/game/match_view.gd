@@ -19,6 +19,7 @@ var sfx: Sfx
 var commentary: MatchCommentary
 var practice_coach: PracticeCoach
 var match_intro: MatchIntro
+var match_finale: MatchFinale
 var _commentary_started := false
 var router := InputRouter.new()
 var rumble := PadRumble.new()
@@ -529,7 +530,8 @@ func _handle_events() -> void:
 					who = (sim.players[sc] as SimPlayer).data.name
 					if e["own"]:
 						who += " (gol contra)"
-				hud.flash("GOL!", "%s — %s" % [who, (sim.teams[team] as TeamData).name], 2.6)
+				var headline := "GOL CONTRA" if bool(e["own"]) else ("GOL DE OURO!" if bool(e.get("overtime", false)) else ("GOL DECISIVO!" if bool(e.get("late_lead", false)) else "GOL!"))
+				hud.flash(headline, "%s — %s" % [who, (sim.teams[team] as TeamData).name], 2.6)
 				arena.cheer(1.0)
 				cam.shake = 1.0
 				replay_pending = practice_coach == null and bool(cfg.get("replays", true))
@@ -540,11 +542,102 @@ func _handle_events() -> void:
 
 
 func _show_fulltime() -> void:
+	if done:
+		return
 	done = true
-	await get_tree().create_timer(1.6).timeout
+	_clear_gameplay_inputs()
+	if touch != null:
+		touch.hide()
+	if not MatchCelebration.finale_enabled(sim, Game.settings, cfg):
+		_finish_fulltime_presentation()
+		return
+	match_finale = MatchFinale.new()
+	match_finale.saved_camera = cam.mode
+	add_child(match_finale)
+	match_finale.build(sim, cfg)
+	match_finale.skip_requested.connect(_finish_fulltime_presentation)
+	hud.root.hide()
+	var amount := 1.0 if MatchCelebration.champion(sim, cfg) else (0.65 if sim.winner() >= 0 else 0.20)
+	arena.cheer(amount)
+	sfx.intro_reaction(amount)
+	_present_match_finale(0.0)
+
+
+func _present_match_finale(dt: float) -> void:
+	if match_finale == null:
+		return
+	if match_finale.step(dt):
+		_finish_fulltime_presentation()
+		return
+	match_finale.layout(hud._safe_area())
+	var winner := sim.winner()
+	var remaining := C.GOAL_PAUSE * (1.0 - match_finale.elapsed / match_finale.duration)
+	var points := PackedVector3Array()
+	var focus: SimPlayer = null
+	if winner >= 0:
+		for obj in sim.players:
+			var p := obj as SimPlayer
+			if p.active and p.team == winner and p.state != C.ST_DOWN and not p.is_gk():
+				if focus == null or p.pos.length_squared() < focus.pos.length_squared():
+					focus = p
+	ball_view.show_at(sim.ball.pos, Vector3.ZERO, 0.0)
+	ball_view.set_fire(false)
+	for obj in sim.players:
+		var p := obj as SimPlayer
+		var view := views[p.index] as PlayerView
+		if not p.active or view.model == null:
+			continue
+		view.clear_transient_pose()
+		view.set_power_visual(false)
+		var reaction := MatchCelebration.finale_reaction(p, winner)
+		if reaction >= 0 and p.state != C.ST_DOWN:
+			view.pose(p.pos, p.facing.angle(), C.ST_CELEBRATE, reaction, 0.0, remaining, clampf(dt, 0.0, 0.1))
+		else:
+			view.pose(p.pos, p.facing.angle(), p.state if p.state == C.ST_DOWN else C.ST_RUN, p.anim if p.state == C.ST_DOWN else 0, 0.0, p.state_t, 0.0)
+		view.team_marker = false
+		view.set_controller(-1)
+		if focus != null and p.team == winner and p.pos.distance_to(focus.pos) <= 6.0:
+			points.append(view.position)
+			points.append(view.position + Vector3.UP * CameraRig.PLAYER_HEIGHT)
+	cam.mode = CameraRig.CAM_LOW if not points.is_empty() else CameraRig.CAM_BROADCAST
+	if points.is_empty():
+		points = CameraRig.field_points(sim.field_type)
+	cam.frame_action(points, dt)
+	if arena.near_stand != null:
+		arena.near_stand.hide()
+	if arena.neighborhood_near != null:
+		arena.neighborhood_near.hide()
+	if commentary != null:
+		commentary.update(dt)
+		sfx.set_commentary_duck(commentary.speaking(), dt)
+	sfx.update_environment(sim, dt, false, false, true)
+	router.discard_actions(devices)
+
+
+func _finish_fulltime_presentation() -> void:
+	if hud.ft_panel != null or result_emitted:
+		return
+	if match_finale != null:
+		cam.mode = match_finale.saved_camera
+		match_finale.hide()
+		match_finale.queue_free()
+		match_finale = null
+		for obj in views:
+			var view := obj as PlayerView
+			if view.model != null:
+				view.team_marker = Game.settings.get("markers", "all") == "all"
+				view.reset_presentation()
+		_pose_from_sim(1.0, 0.0)
+		cam.frame_action(_camera_points(sim.ball.pos, false), 0.0, true)
+	_clear_gameplay_inputs()
+	hud.root.show()
 	hud.banner.text = ""
 	hud.sub_banner.text = ""
-	hud.show_fulltime(sim, cfg.get("fulltime_note", ""))
+	var note := str(cfg.get("fulltime_note", ""))
+	if MatchCelebration.champion(sim, cfg):
+		var team := sim.teams[sim.winner()] as TeamData
+		note = MatchCelebration.finale_title(sim, cfg) + " · " + team.name + ("\n" + note if note != "" else "")
+	hud.show_fulltime(sim, note)
 	if OS.get_environment("OP_AUTOCONTINUE") != "":
 		_continue()
 	if OS.get_environment("OP_SHOT_ON") == "fulltime":
@@ -705,6 +798,12 @@ func _process_body(dt: float) -> void:
 			_finish_match_intro()
 		else:
 			_present_match_intro(dt)
+		return
+	if match_finale != null:
+		if pause_edge or Input.is_action_just_pressed("ui_cancel") or router.any_button_pressed(devices):
+			_finish_fulltime_presentation()
+		else:
+			_present_match_finale(dt)
 		return
 	# Escape can also be ui_cancel. Resolve both as a single pause request.
 	if not done and (pause_edge or (paused and Input.is_action_just_pressed("ui_cancel"))):
@@ -1160,6 +1259,14 @@ func _update_mouse_anchor() -> void:
 
 
 func pause_from_app() -> void:
+	# Backgrounding a ceremony opens the report, never commits the result.
+	if match_finale != null:
+		_finish_fulltime_presentation()
+		if commentary != null:
+			commentary.stop_lines()
+		if sfx != null:
+			sfx.pause_audio(true)
+		return
 	# Both desktop focus loss and mobile backgrounding freeze gameplay.
 	# If a replay is running, stop it and remain paused on the real match.
 	if done or sim == null or hud == null:
@@ -1181,6 +1288,9 @@ func pause_from_app() -> void:
 
 
 func handle_back_request() -> void:
+	if match_finale != null:
+		_finish_fulltime_presentation()
+		return
 	if match_intro != null:
 		_finish_match_intro()
 		return

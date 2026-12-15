@@ -1002,7 +1002,7 @@ func _process_body(dt: float) -> void:
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
 	hud.update_ability(sim, not in_replay and not paused and not done and not traffic_now)
-	hud.update_radar(sim, not in_replay and not paused and not done and not traffic_now and bool(Game.settings.get("radar_visible", true)), dt)
+	hud.update_radar(sim, not in_replay and not paused and not done and not traffic_now and bool(Game.settings.get("radar_visible", true)), dt, cam)
 	hud.update_play_guide(sim, cam, views, bp, not in_replay and not paused and not done and not traffic_now and sim.phase == C.PH_PLAY and not sim.humans.is_empty(), Game.settings.get("pass_indicator", true))
 	if not in_replay:
 		ball_view.set_fire(not paused and not done and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id, dt)

@@ -440,9 +440,14 @@ func update_play_guide(sim: MatchSim, camera: Camera3D, views: Array, ball_world
 		play_guide.present(sim, camera, views, ball_world, _safe_area(), enabled, preview_enabled)
 
 
-func update_radar(sim: MatchSim, enabled: bool, dt: float) -> void:
+func update_radar(sim: MatchSim, enabled: bool, dt: float, camera: CameraRig = null) -> void:
 	if radar != null:
-		radar.present(sim, enabled and radar_fits, dt)
+		var subject := -1
+		var forward := Vector2.ZERO
+		if camera != null and camera.player_subject >= 0 and CameraRig.personal_mode(camera.mode):
+			subject = camera.player_subject
+			forward = camera.screen_to_world(Vector2.UP)
+		radar.present(sim, enabled and radar_fits, dt, subject, forward)
 
 
 func _bar_style(c: Color) -> StyleBoxFlat:

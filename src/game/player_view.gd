@@ -67,6 +67,11 @@ var compact_animation := false
 var idle_animation_elapsed := 0.0
 var idle_sample_ready := false
 var locomotion_speed := 1.0
+var stride_speed := -1.0
+var ground_lift := 0.0
+var rig_to_model := Transform3D.IDENTITY
+var sole_indices: Array[int] = []
+var sole_reference := INF
 var marker_clock := 0.0
 const IDLE_SAMPLE_INTERVAL := 1.0 / 30.0
 
@@ -121,6 +126,13 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 		b[n] = skel.find_bone(n)
 	b["hand_l"] = skel.find_bone("hand_l")
 	b["hand_r"] = skel.find_bone("hand_r")
+	# The original rig includes ankle, toe and toe-tip joints.
+	rig_to_model = FootPresentation.relative_to(skel, model)
+	for n: String in ["foot_l", "foot_r", "ball_l", "ball_r", "ball_leaf_l", "ball_leaf_r"]:
+		b[n] = skel.find_bone(n)
+		if n.begins_with("ball_") and int(b[n]) >= 0:
+			sole_indices.append(int(b[n]))
+	sole_reference = _sole_height(true)
 	for n in ["upperarm_l", "upperarm_r", "thigh_l", "thigh_r"]:
 		var gp := skel.get_bone_global_rest(b[n]).origin
 		arm_side[n] = 1.0 if gp.x >= 0.0 else -1.0
@@ -348,6 +360,8 @@ func clear_transient_pose() -> void:
 	run_lean = 0.0
 	run_pitch = 0.0
 	run_drift = 0.0
+	stride_speed = -1.0
+	ground_lift = 0.0
 	previous_speed = 0.0
 	facing_sample_valid = false
 	receive_t = 0.0
@@ -473,7 +487,10 @@ static func motion_targets(previous: float, speed: float, travel: Vector2, facin
 	var pitch := clampf(accel * 0.008, -RUN_PITCH_MAX, RUN_PITCH_MAX)
 	var drift := 0.0
 	if travel.length_squared() > 0.000001:
-		var lateral := travel.normalized().dot(Vector2.from_angle(facing).orthogonal())
+		var forward := Vector2.from_angle(facing)
+		# Godot's orthogonal() points clockwise in XY. Positive model
+		# Z roll here must bank towards positive field Y for facing +X.
+		var lateral := travel.normalized().dot(Vector2(-forward.y, forward.x))
 		drift = lateral * RUN_DRIFT_MAX * smoothstep(0.5, 3.0, speed)
 	return Vector2(pitch, drift)
 
@@ -499,7 +516,7 @@ func update_body_motion(travel: Vector2, facing: float, speed: float, dt: float,
 
 ## Applies a pose. state/anim/state_t come from SimPlayer (or a replay snapshot).
 ## Motion-capture one-shots are started on state changes; locomotion loops fill the rest.
-func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: float, state_t: float, dt: float) -> void:
+func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: float, state_t: float, dt: float, contact_ball: Vector3 = Vector3.INF) -> void:
 	var next_position := Vector3(pos.x, 0, pos.y)
 	var moved := not position.is_equal_approx(next_position)
 	var travel := Vector2(next_position.x - position.x, next_position.z - position.z)
@@ -513,6 +530,9 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	var changed := state != last_state or anim_id != last_anim
 	var previous_clip := cur
 	var timed_clip := contact_clip(state, anim_id, state_t)
+	if changed or state != C.ST_RUN or (dt > 0.0 and not motion_continuous(travel, speed, dt)):
+		stride_speed = -1.0
+		ground_lift = 0.0
 	if changed:
 		# Do not carry a guard, reception or stagger overlay across a
 		# contact pose boundary (including a direct cut into a replay).
@@ -593,7 +613,10 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			if oneshot == "" or (oneshot_t > oneshot_min and speed > 2.5) or not anim.is_playing():
 				oneshot = ""
 				if state != C.ST_HOLD:
-					_locomotion(speed, dt)
+					var continuous := not changed and motion_continuous(travel, speed, dt)
+					var target_speed := FootPresentation.cadence_target(speed, travel, dt, continuous)
+					stride_speed = FootPresentation.smooth_cadence(stride_speed, target_speed, dt, changed or (dt > 0.0 and not continuous))
+					_locomotion(stride_speed, dt)
 		C.ST_CELEBRATE:
 			if anim_id >= C.CELEBRATE_SUPPORT:
 				# Reuse the locomotion rig when joining the celebration; the
@@ -715,6 +738,15 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				[b["thigh_" + leg], X, -0.30 * amount],
 				[b["calf_" + leg], X, 0.24 * amount]]
 		want_w = 1.0
+	# Only the current carrier receives the small ankle orientation.
+	# Prioritize real reception, guarding, feints and contact animations.
+	var ordinary_feet := state == C.ST_RUN and oneshot == "" and not combat_blocking and combat_swing_t <= 0.0 and skill_visual <= 0.0 and receive_t <= 0.0 and want_w == 0.0
+	if ordinary_feet and contact_ball.is_finite() and contact_ball.y <= FootPresentation.MAX_TOUCH_HEIGHT:
+		var local_ball := Vector3(contact_ball.x - pos.x, contact_ball.y, contact_ball.z - pos.y).rotated(Vector3.UP, -yaw)
+		var touch := _ankle_touch(local_ball)
+		if not touch.is_empty():
+			rots = touch
+			want_w = 1.0
 	if state != C.ST_RUN:
 		receive_t = 0.0
 		# No leftover trap or feint overlay can distort the actual kick clip.
@@ -747,7 +779,13 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	model.rotation.x = run_pitch
 	model.rotation.z = tilt
 	tilt = 0.0
-	model.position.y = y_off
+	# A small upward correction uses the existing toe joints, not an
+	# extra physics body or an enforced ground contact on airborne moves.
+	if not ordinary_feet:
+		ground_lift = 0.0
+	elif dt > 0.0 and sampled:
+		ground_lift = FootPresentation.support_step(ground_lift, FootPresentation.support_target(sole_reference, _sole_height(false)), dt)
+	model.position.y = y_off + ground_lift
 	if sampled or moved or turned or changed:
 		_place_number()
 	if ring.visible:
@@ -802,9 +840,48 @@ static func smooth_locomotion_rate(previous: float, target: float, dt: float, ch
 func _locomotion(speed: float, dt: float = 0.0) -> void:
 	locomotion_clip = choose_locomotion(speed, locomotion_clip)
 	var changed := cur != locomotion_clip
+	var matched := -1.0
+	if changed and FootPresentation.running_clip(cur) and FootPresentation.running_clip(locomotion_clip) and anim.has_animation(cur) and anim.has_animation(locomotion_clip):
+		var source := anim.get_animation(cur)
+		var destination := anim.get_animation(locomotion_clip)
+		var phase := anim.current_animation_position / maxf(source.length, 0.001)
+		matched = FootPresentation.match_phase(source, destination, phase) * destination.length
 	_play(locomotion_clip, 0.18)
+	if matched >= 0.0:
+		anim.advance(0.0)
+		anim.seek(matched, true)
 	locomotion_speed = smooth_locomotion_rate(locomotion_speed, locomotion_rate(speed, locomotion_clip), dt, changed)
 	anim.speed_scale = locomotion_speed
+
+
+func _sole_height(rest: bool) -> float:
+	var lowest := INF
+	for index in sole_indices:
+		var bone := skel.get_bone_global_rest(index) if rest else skel.get_bone_global_pose(index)
+		var point := model.basis * (rig_to_model * bone.origin)
+		lowest = minf(lowest, point.y)
+	return lowest
+
+
+func _ankle_touch(ball: Vector3) -> Array:
+	if not ball.is_finite() or Vector2(ball.x, ball.z).length_squared() > 1.44:
+		return []
+	var best := Vector2.ZERO
+	var best_ankle := -1
+	for side: String in ["l", "r"]:
+		var ankle_id := int(b.get("foot_" + side, -1))
+		var toe_id := int(b.get("ball_" + side, -1))
+		if ankle_id < 0 or toe_id < 0:
+			continue
+		var ankle := rig_to_model * skel.get_bone_global_pose(ankle_id).origin
+		var toe := rig_to_model * skel.get_bone_global_pose(toe_id).origin
+		var profile := FootPresentation.touch_profile(ankle, toe, ball)
+		if profile.y > best.y:
+			best = profile
+			best_ankle = ankle_id
+	if best_ankle < 0 or absf(best.x) < 0.001:
+		return []
+	return [[best_ankle, Vector3.UP, best.x]]
 
 
 func _shot(clip: String, blend: float, min_t: float, spd: float = 1.0) -> void:

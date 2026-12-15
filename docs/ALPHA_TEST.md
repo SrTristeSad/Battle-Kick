@@ -56,3 +56,7 @@ Em Fut Fight e Gozinho, compare toque rápido e chute carregado perto do gol, pa
 ## Apresentação dos contatos
 
 Teste corrida e parada, mudanças rápidas de direção, carrinhos que acertam ou erram, golpes normais e fortes, queda e retorno aos comandos, bicicleta e defesa do goleiro. Pause durante o contato, reproduza um gol que inclua queda ou carrinho e verifique se a pose segue o instante da simulação. Confira as duas qualidades gráficas e os dois campos. Os testes automatizados verificam clipes existentes, progressão temporal, subtipos e limites de inclinação; a aparência, contato dos pés com o chão e transições entre clipes ainda exigem teste visual.
+
+## Passada, apoio e orientação do pé
+
+Compare trote/corrida e parada junto à lateral, com e sem bola, em ambos os perfis gráficos. Observe mudanças de fase da passada, apoio do modelo, pequenos giros do tornozelo somente ao conduzir uma bola baixa e próxima, replays e interrupções. A simulação não usa a posição dos ossos para decidir desarmes ou chutes. Os testes exercitam a biblioteca real de animações, a presença dos ossos, os limites geométricos e o reset temporal. O ajuste de altura é limitado e não representa IK completa; não foram medidas diferenças de FPS ou de deslizamento em aparelhos reais.

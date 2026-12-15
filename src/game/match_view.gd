@@ -976,7 +976,8 @@ func _pose_from_sim(f: float, dt: float) -> void:
 		var facing := lerp_angle(before.x, p.facing.angle(), blend)
 		var speed := lerpf(before.y, p.vel.length(), blend)
 		var state_time := KickPresentation.state_time(before, p.state, p.state_t, blend)
-		v.pose(pos, facing, p.state, p.anim, speed, state_time, 0.0 if paused or done else dt)
+		var contact_ball := bp if sim.phase == C.PH_PLAY and sim.ball.owner == i and p.state == C.ST_RUN else Vector3.INF
+		v.pose(pos, facing, p.state, p.anim, speed, state_time, 0.0 if paused or done else dt, contact_ball)
 		v.set_power_visual(sim.street_combat and sim.phase == C.PH_PLAY and ability_on and not paused and not done, speed, dt)
 		var slot := -1
 		if p.human >= 0:
@@ -1050,7 +1051,8 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 				v.set_feint_sample(s[skill], int(s[skill + 1]), s[skill + 2], s[skill + 3] > 0.5)
 			else:
 				v.set_feint_sample(0.0, SkillTechnique.LEGACY, 1.0, false)
-			v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt)
+			var contact_ball := bp if owner == k and int(s[i + 3]) == C.ST_RUN else Vector3.INF
+			v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt, contact_ball)
 			v.set_power_visual(effects and s[e + 1] > 0.5, s[i + 5], dt)
 			v.set_controller(-1)
 			if owner == k and int(s[i + 3]) == C.ST_HOLD:

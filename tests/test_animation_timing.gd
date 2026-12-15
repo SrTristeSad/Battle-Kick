@@ -139,7 +139,7 @@ func test_run_balance_responds_to_acceleration_braking_and_side_drift() -> void:
 	runner.check(accelerating.x > 0.0 and braking.x < 0.0 and absf(accelerating.x) <= PlayerView.RUN_PITCH_MAX and absf(braking.x) <= PlayerView.RUN_PITCH_MAX, "bounded opposite pitch for acceleration and braking")
 	var left := PlayerView.motion_targets(4.0, 4.0, Vector2(0, 0.06), 0.0, C.TICK)
 	var right := PlayerView.motion_targets(4.0, 4.0, Vector2(0, -0.06), 0.0, C.TICK)
-	runner.check(left.y > 0.0 and is_equal_approx(left.y, -right.y) and left.y <= PlayerView.RUN_DRIFT_MAX, "lateral body bank mirrors travel")
+	runner.check(left.y > 0.0 and is_equal_approx(left.y, -right.y) and left.y <= PlayerView.RUN_DRIFT_MAX + 0.000001, "lateral body bank mirrors travel")
 	runner.check(PlayerView.motion_targets(4.0, 4.0, Vector2(0.06, 0), 0.0, C.TICK).is_zero_approx(), "straight steady stride unchanged")
 	runner.check(PlayerView.motion_targets(0.0, 5.0, Vector2(12, 0), 0.0, C.TICK).is_zero_approx(), "teleport does not create a false acceleration")
 	runner.check(PlayerView.motion_targets(0.0, 5.0, Vector2.ZERO, 0.0, 0.0).is_zero_approx(), "pause cannot divide by zero")

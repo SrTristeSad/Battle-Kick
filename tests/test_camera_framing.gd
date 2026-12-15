@@ -274,3 +274,71 @@ func test_reference_touch_look_region_does_not_take_left_stick() -> void:
 	runner.check(not TouchControls.look_region(area, Vector2(300, 190)), "left side reserved for movement")
 	runner.check(not TouchControls.look_region(area, Vector2(1000, 600)), "lower action area not used for look")
 	runner.check(not TouchControls.look_region(area, Vector2(1270, 200)), "safe area respected")
+
+
+func _check_clear_personal_pose(field: int, mode: int, actor: Vector3, side: float, yaw: float) -> void:
+	var anchor := CameraRig.safe_personal_anchor(field, actor)
+	var layout := CameraRig.personal_layout(mode, anchor, side, field, yaw)
+	var requested: Vector3 = layout["position"]
+	var allowed := CameraRig.personal_clearance(field, anchor, requested)
+	var safe := CameraRig.constrained_personal_layout(layout, anchor, allowed)
+	var eye: Vector3 = safe["position"]
+	var axes: Basis = safe["basis"]
+	var original: Basis = layout["basis"]
+	runner.check(CameraRig.personal_safe_point(field, eye) and eye.is_finite() and axes.is_finite(), "camera remains inside safe visual corridor")
+	runner.check(allowed >= 0.0 and allowed <= 1.0 and is_equal_approx(eye.y, requested.y), "only horizontal arm retracts")
+	runner.check(CameraRig.world_stick(axes, Vector2.UP).dot(CameraRig.world_stick(original, Vector2.UP)) > 0.999, "retraction preserves horizontal controls")
+	if allowed < 0.999:
+		runner.check(not CameraRig.personal_safe_point(field, anchor.lerp(requested, minf(1.0, allowed + 0.001))), "arm stops at boundary rather than arbitrary point")
+	# At the boundary the external views must still see the full athlete.
+	if mode != CameraRig.CAM_FIRST_PERSON:
+		var tangent := tan(deg_to_rad(float(safe["fov"])) * 0.5)
+		for point: Vector3 in [actor, actor + Vector3.UP * CameraRig.PLAYER_HEIGHT]:
+			var local := axes.transposed() * (point - eye)
+			runner.check(local.z < -0.1 and absf(local.y) <= -local.z * tangent + 0.001 and absf(local.x) <= -local.z * tangent * 4.0 / 3.0 + 0.001, "athlete visible at narrow aspect")
+
+
+func test_personal_camera_clearance_at_ends_sides_and_rounded_corners() -> void:
+	for field: int in [C.FIELD_STREET, C.FIELD_COURT]:
+		var hx := C.field_half_length(field)
+		var hz := C.field_half_width(field)
+		var actors := [Vector3.ZERO, Vector3(hx - C.PLAYER_R, 0, 0), Vector3(-hx + C.PLAYER_R, 0, 0),
+			Vector3(0, 0, hz - C.PLAYER_R), Vector3(0, 0, -hz + C.PLAYER_R)]
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				var offset := (C.CORNER_R - C.PLAYER_R) / sqrt(2.0)
+				var corner := Vector3(sx * (hx - C.CORNER_R + offset), 0, sz * (hz - C.CORNER_R + offset)) if field == C.FIELD_COURT else Vector3(sx * (hx - C.PLAYER_R), 0, sz * (hz - C.PLAYER_R))
+				actors.append(corner)
+		for actor: Vector3 in actors:
+			for side: float in [-1.0, 1.0]:
+				for mode: int in [CameraRig.CAM_FIRST_PERSON, CameraRig.CAM_SECOND_PERSON, CameraRig.CAM_THIRD_PERSON, CameraRig.CAM_MOBILE]:
+					_check_clear_personal_pose(field, mode, actor, side, 0.0)
+				for i in 8:
+					_check_clear_personal_pose(field, CameraRig.CAM_ORBIT, actor, side, float(i) * TAU / 8.0)
+
+
+func test_personal_camera_arm_retracts_immediately_and_extends_smoothly() -> void:
+	var retracted := CameraRig.advance_personal_arm(1.0, 0.35, C.TICK)
+	runner.check(is_equal_approx(retracted, 0.35), "instant retraction")
+	var first := CameraRig.advance_personal_arm(retracted, 1.0, C.TICK)
+	runner.check(first > retracted and first < 0.5, "no sudden jump when clearance returns")
+	var expanded := first
+	for i in 120:
+		expanded = CameraRig.advance_personal_arm(expanded, 1.0, C.TICK)
+	runner.check(expanded > 0.99 and expanded <= 1.0, "restores full arm")
+	runner.check(CameraRig.advance_personal_arm(expanded, 0.15, 0.0) == 0.15, "obstruction overrides recovery even at zero dt")
+	runner.check(CameraRig.advance_personal_arm(0.15, 0.9, 0.0, true) == 0.9, "camera switch resets arm")
+	runner.check(CameraRig.advance_personal_arm(0.15, 0.9, 0.0) == 0.15, "pause does not extend arm")
+
+
+func test_personal_camera_center_unchanged_and_scenery_margins() -> void:
+	var center := Vector3.ZERO
+	for field: int in [C.FIELD_STREET, C.FIELD_COURT]:
+		var mode := CameraRig.CAM_ORBIT
+		var original := CameraRig.personal_layout(mode, center, 1.0, field)
+		var eye: Vector3 = original["position"]
+		runner.check(CameraRig.personal_clearance(field, center, eye) == 1.0, "center keeps original view")
+		runner.check(CameraRig.constrained_personal_layout(original, center, 1.0) == original, "unobstructed layout unchanged")
+	runner.check(CameraRig.personal_safe_point(C.FIELD_STREET, Vector3(0, 3, C.STREET_HZ + 1.4)), "empty sidewalk permitted")
+	runner.check(not CameraRig.personal_safe_point(C.FIELD_STREET, Vector3(0, 3, C.STREET_HZ + 2.4)), "house frontage prohibited")
+	runner.check(not CameraRig.personal_safe_point(C.FIELD_COURT, Vector3(C.HX - 0.3, 3, C.HZ - 0.3)), "rounded corner respected instead of rectangular clamp")

@@ -1319,11 +1319,13 @@ func _frame_live_camera(bp: Vector3, traffic_now: bool, dt: float, immediate: bo
 		var athlete := sim.players[subject] as SimPlayer
 		var view := views[subject] as PlayerView
 		cam.frame_personal(cam.mode, view.global_position, sim.attack_dir(athlete.team), subject, dt, immediate)
+		arena.set_personal_camera_scenery(CameraRig.personal_safe_point(sim.field_type, cam.global_position))
 		# The next live/replay pose restores active visibility on every sample.
 		if cam.mode == CameraRig.CAM_FIRST_PERSON:
 			view.hide()
 		return
 	cam.frame_action(_camera_points(bp, traffic_now), dt, immediate, CameraRig.CAM_BROADCAST if CameraRig.personal_mode(cam.mode) else -1)
+	arena.set_personal_camera_scenery(false)
 
 
 func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
@@ -1543,6 +1545,7 @@ func _start_replay(frames: Array) -> void:
 	_pose_from_snapshot(s, 0.0)
 	cam.snap_to(Vector3(s[0], 0, s[2]))
 	cam.frame_action(_camera_points(ball_view.mesh.position, false), 0.0, true)
+	arena.set_personal_camera_scenery(false)
 	if OS.get_environment("OP_SHOT_ON") == "replay":
 		Game.capture_in(90)
 

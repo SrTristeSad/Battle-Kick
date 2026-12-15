@@ -95,6 +95,15 @@ func build(home: TeamData, away: TeamData, street_court: bool = false, field: in
 	_lights()
 
 
+func set_personal_camera_scenery(inside: bool) -> void:
+	# Side cameras still remove foreground scenery. A lens constrained
+	# inside the clear corridor can see the opposite side naturally.
+	if near_stand != null:
+		near_stand.visible = inside and field_type == C.FIELD_COURT
+	if neighborhood_near != null:
+		neighborhood_near.visible = inside and field_type == C.FIELD_STREET
+
+
 func _process(dt: float) -> void:
 	if not _net_t.is_empty():
 		for n in nets:

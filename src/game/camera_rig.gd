@@ -98,6 +98,10 @@ var _last_keeper_view := false
 var player_subject := -1
 var orbit_yaw := 0.0
 var _personal_anchor := Vector3.ZERO
+var _personal_arm := 1.0
+const PERSONAL_WALL_MARGIN := 0.26
+const STREET_CAMERA_SHOULDER := 1.50
+const ARM_RECOVERY_RATE := 5.0
 var _distance := 14.0
 var _zoom_hold := 0.0
 var _shake_clock := 0.0
@@ -206,7 +210,74 @@ static func personal_layout(which: int, athlete: Vector3, attack: float, field: 
 			eye = athlete - forward * 4.7 + Vector3.UP * 3.35
 			target = athlete + forward * 1.4 + Vector3.UP * 0.65
 			lens = 68.0
-	return {"position": eye, "basis": Basis.looking_at((target - eye).normalized(), Vector3.UP), "fov": lens}
+	return {"position": eye, "target": target, "basis": Basis.looking_at((target - eye).normalized(), Vector3.UP), "fov": lens}
+
+
+# Camera-only clearance. The pitch is analytical (no physics colliders),
+# so do not add raycast bodies or change the simulation's ball boundaries.
+# In the street the camera may use the empty sidewalk, but never the
+# neighborhood frontage. In court keep the lens inside the rounded boards.
+static func personal_safe_point(field: int, point: Vector3) -> bool:
+	if not point.is_finite():
+		return false
+	if field == C.FIELD_STREET:
+		return absf(point.x) <= C.TRAFFIC_END_X - 0.6 and absf(point.z) <= C.STREET_HZ + STREET_CAMERA_SHOULDER
+	var inner := Vector2(C.HX - C.CORNER_R, C.HZ - C.CORNER_R)
+	var outside := Vector2(maxf(0.0, absf(point.x) - inner.x), maxf(0.0, absf(point.z) - inner.y))
+	return outside.length_squared() <= pow(C.CORNER_R - PERSONAL_WALL_MARGIN, 2.0)
+
+
+static func safe_personal_anchor(field: int, point: Vector3) -> Vector3:
+	if field == C.FIELD_STREET:
+		return Vector3(clampf(point.x, -C.TRAFFIC_END_X + 0.6, C.TRAFFIC_END_X - 0.6), point.y,
+			clampf(point.z, -C.STREET_HZ - STREET_CAMERA_SHOULDER, C.STREET_HZ + STREET_CAMERA_SHOULDER))
+	var inner := Vector2(C.HX - C.CORNER_R, C.HZ - C.CORNER_R)
+	var center := Vector2(clampf(point.x, -inner.x, inner.x), clampf(point.z, -inner.y, inner.y))
+	var flat := center + (Vector2(point.x, point.z) - center).limit_length(C.CORNER_R - PERSONAL_WALL_MARGIN - 0.001)
+	return Vector3(flat.x, point.y, flat.y)
+
+
+static func personal_clearance(field: int, anchor: Vector3, desired: Vector3) -> float:
+	if personal_safe_point(field, desired):
+		return 1.0
+	if not personal_safe_point(field, anchor):
+		return 0.0
+	# Both legal regions are convex. A bounded binary search finds the
+	# greatest safe fraction along the camera arm, including rounded corners.
+	var lo := 0.0
+	var hi := 1.0
+	for i in 14:
+		var mid := (lo + hi) * 0.5
+		if personal_safe_point(field, anchor.lerp(desired, mid)):
+			lo = mid
+		else:
+			hi = mid
+	return lo
+
+
+static func advance_personal_arm(current: float, allowed: float, dt: float, reset: bool = false) -> float:
+	# Retract immediately, return smoothly. Never interpolate through a wall.
+	if reset or allowed <= current:
+		return allowed
+	return minf(allowed, lerpf(current, allowed, 1.0 - exp(-maxf(dt, 0.0) * ARM_RECOVERY_RATE)))
+
+
+static func constrained_personal_layout(layout: Dictionary, anchor: Vector3, arm: float) -> Dictionary:
+	if arm >= 1.0:
+		return layout
+	var desired: Vector3 = layout["position"]
+	var target: Vector3 = layout["target"]
+	var original_axes: Basis = layout["basis"]
+	var eye := anchor.lerp(desired, clampf(arm, 0.0, 1.0))
+	# Keep the elevation: moving closer at the boundary should reveal feet
+	# rather than placing the lens inside the controlled athlete.
+	eye.y = desired.y
+	var look := target - eye
+	var heading := Vector3(-original_axes.z.x, 0.0, -original_axes.z.z).normalized()
+	var horizontal := Vector3(look.x, 0.0, look.z).dot(heading)
+	if horizontal < 0.18:
+		look += heading * (0.18 - horizontal)
+	return {"position": eye, "target": eye + look, "basis": Basis.looking_at(look.normalized(), Vector3.UP), "fov": layout["fov"]}
 
 
 func frame_personal(which: int, athlete: Vector3, attack: float, subject: int, dt: float, immediate: bool = false) -> void:
@@ -214,7 +285,12 @@ func frame_personal(which: int, athlete: Vector3, attack: float, subject: int, d
 	# Smooth only translation. Rotating around a fixed anchor does not
 	# interpolate through the athlete or rotate movement without look input.
 	_personal_anchor = athlete if reset or which == CAM_FIRST_PERSON else _personal_anchor.lerp(athlete, 1.0 - exp(-maxf(dt, 0.0) * 14.0))
+	_personal_anchor = safe_personal_anchor(field_type, _personal_anchor)
 	var layout := personal_layout(which, _personal_anchor, attack, field_type, orbit_yaw)
+	var desired: Vector3 = layout["position"]
+	var allowed := personal_clearance(field_type, _personal_anchor, desired)
+	_personal_arm = advance_personal_arm(_personal_arm, allowed, dt, reset or which == CAM_FIRST_PERSON)
+	layout = constrained_personal_layout(layout, _personal_anchor, _personal_arm)
 	var axes: Basis = layout["basis"]
 	var position_now: Vector3 = layout["position"]
 	projection = Camera3D.PROJECTION_PERSPECTIVE

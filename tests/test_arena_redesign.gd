@@ -34,3 +34,23 @@ func test_gozinho_new_detail_preserves_open_road() -> void:
 			elif child is Label3D:
 				runner.check(absf(child.position.x) > C.STREET_HX, "road warning beyond goal")
 		arena.free()
+
+
+func test_personal_camera_scenery_switch_restores_shared_view() -> void:
+	# Exercise the visibility policy independently of renderer assets.
+	var arena := ArenaView.new()
+	arena.near_stand = Node3D.new()
+	arena.add_child(arena.near_stand)
+	arena.neighborhood_near = Node3D.new()
+	arena.add_child(arena.neighborhood_near)
+	arena.field_type = C.FIELD_STREET
+	arena.set_personal_camera_scenery(true)
+	runner.check(arena.neighborhood_near.visible and not arena.near_stand.visible, "street restores near houses for interior camera")
+	arena.set_personal_camera_scenery(false)
+	runner.check(not arena.neighborhood_near.visible and not arena.near_stand.visible, "shared street view removes foreground")
+	arena.field_type = C.FIELD_COURT
+	arena.set_personal_camera_scenery(true)
+	runner.check(arena.near_stand.visible and not arena.neighborhood_near.visible, "court restores fence for interior camera")
+	arena.set_personal_camera_scenery(false)
+	runner.check(not arena.near_stand.visible and not arena.neighborhood_near.visible, "replay and shared view restore previous policy")
+	arena.free()

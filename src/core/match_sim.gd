@@ -29,6 +29,7 @@ var ai_next_power_tick := [0, 0]
 var practice := false
 var roleplay := false
 var drill_slot := -1 # optional fixed athlete, including keeper, for career drills
+var keeper_shot_drill := false
 var auto_switch := true
 var fouls_on := true
 var street_combat := false
@@ -120,6 +121,7 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	practice = bool(opts.get("practice", false))
 	roleplay = bool(opts.get("roleplay", false))
 	drill_slot = clampi(int(opts.get("drill_slot", -1)), -1, 5)
+	keeper_shot_drill = false
 	auto_switch = bool(opts.get("auto_switch", true))
 	street_combat = bool(opts.get("street_combat", false))
 	var raw_field := int(opts.get("field_type", C.FIELD_COURT))
@@ -622,6 +624,9 @@ func _play_tick(dt: float) -> void:
 	for p in players:
 		var sp := p as SimPlayer
 		if not sp.active:
+			continue
+		if keeper_shot_drill and sp.index != 0:
+			sp.vel = Vector2.ZERO
 			continue
 		if penalty_lock and sp.index != sp_taker and not sp.is_gk():
 			sp.vel = Vector2.ZERO
@@ -2983,6 +2988,45 @@ func keeper_should_claim(p: SimPlayer) -> bool:
 		var rival := obj as SimPlayer
 		if rival.can_act() and intercept_time(rival) + 0.12 < arrival:
 			return false
+	return true
+
+
+func prepare_keeper_trial(origin: Vector2) -> bool:
+	if not keeper_shot_drill or not manual_drill_keeper(keeper(0)):
+		return false
+	start_kickoff(1)
+	penalty_lock = false
+	phase = C.PH_PLAY
+	phase_t = 0.0
+	# Other athletes stay outside the shooting lane only during this drill.
+	for i in range(1, 11):
+		var spectator := players[i] as SimPlayer
+		spectator.pos = Vector2(4.0 + float(i % 5) * 3.0, -9.0 if i <= 5 else 9.0)
+		spectator.vel = Vector2.ZERO
+	var shooter := players[11] as SimPlayer
+	shooter.pos = origin
+	shooter.facing = Vector2.LEFT
+	shooter.vel = Vector2.ZERO
+	shooter.steal_guard = 3.0
+	ball.reset(origin)
+	ball.owner = shooter.index
+	ball.last_touch = shooter.index
+	_keep_ball_with_owner()
+	return true
+
+
+func launch_keeper_trial(target_z: float, target_height: float, speed: float) -> bool:
+	if not keeper_shot_drill or phase != C.PH_PLAY or ball.owner != 11:
+		return false
+	var shooter := players[11] as SimPlayer
+	var path := Vector2(own_goal(0).x, target_z) - ball_flat()
+	var horizontal := clampf(speed, 14.0, 29.0)
+	var flight := path.length() / horizontal
+	flight *= 1.0 + C.BALL_AIR_DRAG * flight * 0.5
+	var vertical := (target_height - ball.pos.y + 0.5 * C.GRAVITY * flight * flight) / maxf(flight, 0.05)
+	var direction := path.normalized()
+	kick(shooter, Vector3(direction.x * horizontal, vertical, direction.y * horizontal), "shot")
+	_register_shot(shooter)
 	return true
 
 

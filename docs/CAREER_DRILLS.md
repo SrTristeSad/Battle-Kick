@@ -9,3 +9,8 @@ Os exercícios usam as regras e física já existentes. As metas e duração ain
 ## Etapa 79 — goleiro manual
 
 Nos desafios de carreira, o controle permanece no atleta escolhido, incluindo o goleiro. O goleiro pode mover-se dentro da área, mergulhar com direção lateral + comando CHUTE, e distribuir a bola retida com PASSE ou ALTO (CHUTE também lança). A reposição automática após o tempo normal de retenção evita travar o exercício. O mergulho usa a recuperação, alcance e física de defesa existentes; não garante sucesso. A defesa válida é um evento de defesa de chute adversário do goleiro controlado, não uma coleta de bola ou ação da IA. Os desafios do goleiro de passe e movimento também usam o próprio goleiro. O desafio de defesa começa com a posse adversária. O modo normal continua com goleiros controlados pela IA. Os exercícios ainda não têm lançador de chutes dedicado e precisam de teste visual e de dificuldade.
+
+
+## Etapa 80 — série de cinco chutes
+
+O exercício de defesa agora tem cinco tentativas preparadas, com variação de origem, direção, altura e velocidade. O nível segue a dificuldade existente da carreira: iniciante exige 2 defesas, normal e difícil 3, especialista 4. A dificuldade também afeta os ângulos e velocidades. Cada chute passa pela animação de preparação, liberação e física reais. Gol, poste/parede, ou fim do tempo da tentativa sem defesa resolvem a tentativa como falha. O goleiro é reposicionado entre tentativas e os demais atletas ficam fora da trajetória. A sequência termina após cinco resoluções, com resumo e recompensa de uma sessão apenas quando atingida a meta. Nenhuma alteração nas partidas regulares. Os valores e enquadramento ainda precisam de teste humano.

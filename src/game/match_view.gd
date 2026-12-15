@@ -408,6 +408,8 @@ func _physics_process(_delta: float) -> void:
 func _physics_body() -> void:
 	if practice_coach != null and practice_coach.take_reset_request():
 		_reset_training_ball()
+	if career_drill != null:
+		career_drill.prepare_tick(sim)
 	prev_ball = sim.ball.pos
 	prev_phase = sim.phase
 	for i in sim.players.size():
@@ -698,6 +700,8 @@ func _finish_fulltime_presentation() -> void:
 	hud.banner.text = ""
 	hud.sub_banner.text = ""
 	var note := str(cfg.get("fulltime_note", ""))
+	if career_drill != null and career_drill.sequence:
+		note = career_drill.summary_text()
 	if MatchCelebration.champion(sim, cfg):
 		var team := sim.teams[sim.winner()] as TeamData
 		note = MatchCelebration.finale_title(sim, cfg) + " · " + team.name + ("\n" + note if note != "" else "")

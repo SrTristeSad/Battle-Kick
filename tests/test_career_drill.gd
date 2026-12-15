@@ -102,3 +102,68 @@ func test_manual_keeper_drill_counts_opponent_shot_save() -> void:
 	sim._keeper_saves()
 	drill.after_tick(sim)
 	runner.check(drill.completed() and CareerDrill.passed(drill.result()), "real shot save credited to controlled keeper")
+
+
+func test_keeper_sequence_prepares_real_shots_and_progressive_difficulty() -> void:
+	var pair := TeamFactory.quick_pair(420)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 0, "length": CareerDrill.DURATION})
+	var drill := CareerDrill.new()
+	runner.check(drill.configure(sim, {"slot": 0, "key": "kep", "keeper_sequence": true, "difficulty": 1}), "series configured")
+	runner.check(sim.keeper_shot_drill and CareerDrill.required_saves(0) == 2 and CareerDrill.required_saves(3) == 4, "series difficulty")
+	var easy := CareerDrill.shot_profile(4, 0)
+	var hard := CareerDrill.shot_profile(4, 3)
+	runner.check(float(hard["speed"]) > float(easy["speed"]) and absf(float(hard["target_z"])) > absf(float(easy["target_z"])), "harder speed and angle")
+	sim.phase = C.PH_PLAY
+	drill.prepare_tick(sim)
+	runner.check(sim.ball.owner == 11 and int(sim.humans[0]["player"]) == 0 and drill.prepared, "isolated shooter owns ball")
+	drill.ready_time = 0.0
+	drill.prepare_tick(sim)
+	runner.check(drill.launched and sim.shot_live, "shot enters real kick pipeline")
+	for i in 25:
+		sim.tick()
+		if sim.ball.owner < 0:
+			break
+	runner.check(sim.ball.owner < 0 and int(sim.pstats[11]["released_shots"]) == 1, "real shot physically released")
+
+
+func test_keeper_sequence_resolves_once_and_requires_all_attempts() -> void:
+	var pair := TeamFactory.quick_pair(421)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 0})
+	var drill := CareerDrill.new()
+	drill.configure(sim, {"slot": 0, "key": "kep", "keeper_sequence": true, "difficulty": 1})
+	sim.phase = C.PH_PLAY
+	for i in 5:
+		drill.prepare_tick(sim)
+		drill.ready_time = 0.0
+		drill.prepare_tick(sim)
+		sim.events = [{"type": "save", "by": 0, "attacking_team": 1, "diving": true}] if i < 3 else [{"type": "goal", "team": 1}]
+		drill.after_tick(sim)
+		drill.after_tick(sim)
+		runner.check(drill.outcomes.size() == i + 1, "one result per launched shot")
+		if i < 4:
+			runner.check(not drill.completed(), "must finish five attempts")
+	runner.check(drill.completed() and sim.phase == C.PH_FULLTIME and drill.dive_saves == 3, "series ends after five")
+	runner.check(CareerDrill.passed(drill.result()), "valid completed series")
+	var wrong := drill.result()
+	wrong["progress"] = 5
+	runner.check(not CareerDrill.passed(wrong), "inconsistent series cannot reward")
+	wrong = drill.result()
+	wrong["difficulty"] = 3
+	runner.check(not CareerDrill.passed(wrong), "expert needs four saves")
+
+
+func test_keeper_series_career_reward_uses_difficulty_and_earned_session() -> void:
+	var c := Career.create(422)
+	var p: PlayerData = c.user().players[0]
+	for i in 3:
+		p.record_rating(7.0)
+	var token := c.fixture_token()
+	var report := {"slot": 0, "key": "kep", "manual_keeper": true, "sequence": true, "difficulty": 1, "progress": 3, "completed": true, "outcomes": ["save", "save", "goal", "miss", "save"]}
+	var before := p.stat("kep")
+	c.opts["difficulty"] = 3
+	runner.check(not c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report}), "difficulty mismatch")
+	c.opts["difficulty"] = 1
+	runner.check(c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report}), "series spends one session")
+	runner.check(p.stat("kep") == before + 1 and c.fixture_token() == token and not c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report}), "isolated reward only once")

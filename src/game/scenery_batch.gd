@@ -1,0 +1,39 @@
+class_name SceneryBatch
+extends RefCounted
+## One draw group for repeated, static decoration. No collision or game logic.
+
+var transforms: Array[Transform3D] = []
+var colors: Array[Color] = []
+
+
+func add_piece(at: Vector3, size: Vector3, color: Color, yaw: float = 0.0) -> void:
+	transforms.append(Transform3D(Basis(Vector3.UP, yaw).scaled(size), at))
+	colors.append(color)
+
+
+func attach(parent: Node3D, id: String, source: Mesh = null) -> MultiMeshInstance3D:
+	if transforms.is_empty():
+		return null
+	var mesh := source if source != null else BoxMesh.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	var bounds := AABB()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+		mm.set_instance_color(i, colors[i])
+		var piece := transforms[i] * mesh.get_aabb()
+		bounds = piece if i == 0 else bounds.merge(piece)
+	mm.custom_aabb = bounds
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.93
+	var view := MultiMeshInstance3D.new()
+	view.name = id
+	view.multimesh = mm
+	view.material_override = material
+	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(view)
+	return view

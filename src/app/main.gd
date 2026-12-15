@@ -222,6 +222,12 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 	if field == C.FIELD_COURT and (mv.arena.court_trim == null or mv.arena.front_wall_sections.is_empty() or mv.arena.get_node_or_null("FutFightMuralArt") == null):
 		_smoke_fail("court redesign missing")
 		return
+	if field == C.FIELD_COURT and (mv.arena.court_identity == null or mv.arena.court_identity.get_node_or_null("ArenaArchitecture") == null):
+		_smoke_fail("court identity missing")
+		return
+	if field == C.FIELD_STREET and (mv.arena.street_identity == null or mv.arena.street_identity.get_node_or_null("StreetArchitecture") == null):
+		_smoke_fail("street identity missing")
+		return
 	if field == C.FIELD_STREET and (mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null or mv.second_traffic_car == null or mv.arena.surface_detail == null):
 		_smoke_fail("street presentation incomplete")
 		return

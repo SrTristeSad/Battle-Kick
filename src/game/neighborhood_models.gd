@@ -7,6 +7,85 @@ const HOUSES := ["1Story_GableRoof_Mat.obj", "1Story_Mat.obj", "1Story_Sign_Mat.
 const CARS := ["sedan.glb", "hatchback-sports.glb", "truck.glb"]
 const PROPS := ["BrickWall_1.gltf", "StreetLight.gltf", "TrashContainer.gltf", "MetalFence.gltf"]
 
+# Painted plaster and clay tiles: a warmer neighborhood palette, applied
+# only to the corresponding imported wall/roof materials.
+const HOUSE_PAINT := [Color("d8b87e"), Color("8bb9aa"), Color("d19a83"), Color("92a9c3"), Color("e2d2b6"), Color("aeb583")]
+const ROOF_PAINT := [Color("9e533e"), Color("b06d4b"), Color("815043")]
+static var _house_materials := {}
+
+
+static func paint_region(material_name: String, surface_name: String = "") -> String:
+	for label: String in [material_name.to_lower(), surface_name.to_lower()]:
+		if label.begins_with("roofbricks"):
+			return "roof"
+		if label.begins_with("main"):
+			return "wall"
+		if label.begins_with("bricks"):
+			return "brick"
+		if label.begins_with("white"):
+			return "trim"
+	return ""
+
+
+static func _paint_region_for(material: BaseMaterial3D, surface: String) -> String:
+	var region := paint_region(material.resource_name, surface)
+	if region != "":
+		return region
+	# OBJ importers may omit names. The original MTL files use these exact
+	# distinct diffuse colors. Match narrowly in either color convention.
+	var reference := {
+		"wall": Color(0.092037, 0.171223, 0.143844),
+		"brick": Color(0.132106, 0.247575, 0.209801),
+		"roof": Color(0.041016, 0.069200, 0.067501),
+		"trim": Color(0.467263, 0.467263, 0.467263),
+	}
+	var best := 0.009
+	for key in reference:
+		var color: Color = reference[key]
+		for sample: Color in [color, color.linear_to_srgb()]:
+			var d := Vector3(sample.r - material.albedo_color.r, sample.g - material.albedo_color.g, sample.b - material.albedo_color.b).length()
+			if d < best:
+				best = d
+				region = key
+	return region
+
+
+static func _paint_material(source: BaseMaterial3D, region: String, palette: int) -> BaseMaterial3D:
+	var key := "%d:%s:%d" % [source.get_instance_id(), region, palette]
+	if not _house_materials.has(key):
+		var material := source.duplicate() as BaseMaterial3D
+		var plaster: Color = HOUSE_PAINT[palette]
+		match region:
+			"wall": material.albedo_color = plaster
+			"brick": material.albedo_color = plaster.darkened(0.22)
+			"roof": material.albedo_color = ROOF_PAINT[palette % ROOF_PAINT.size()]
+			"trim": material.albedo_color = Color("e8dfce")
+		material.roughness = 0.94
+		_house_materials[key] = material
+	return _house_materials[key]
+
+
+static func repaint_house(node: Node3D, palette_index: int) -> int:
+	var palette := posmod(palette_index, HOUSE_PAINT.size())
+	var painted := 0
+	if node is MeshInstance3D:
+		var instance := node as MeshInstance3D
+		if instance.mesh != null:
+			for s in instance.mesh.get_surface_count():
+				var original := instance.get_active_material(s) as BaseMaterial3D
+				if original == null:
+					continue
+				var surface: String = (instance.mesh as ArrayMesh).surface_get_name(s) if instance.mesh is ArrayMesh else ""
+				var region := _paint_region_for(original, surface)
+				if region == "":
+					continue
+				instance.set_surface_override_material(s, _paint_material(original, region, palette))
+				painted += 1
+	for child in node.get_children():
+		if child is Node3D:
+			painted += repaint_house(child, palette)
+	return painted
+
 
 static func _collect_bounds(node: Node3D, parent_transform: Transform3D, output: Array[AABB]) -> void:
 	var current := parent_transform * node.transform

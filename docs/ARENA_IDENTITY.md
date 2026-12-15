@@ -1,0 +1,9 @@
+# Identidade visual dos cenários
+
+## Gozinho
+Os cinco modelos de casas importados continuam sendo usados com suas licenças originais. Os materiais de paredes, tijolos, telhas e acabamento recebem paletas distintas por instância. Foram adicionadas placas de comércio fictício em português, identificação de rua e pequenos espaços plantados entre casas. As duas faixas de trânsito, a largura jogável de dez metros, os gols improvisados e a calçada continuam intactos. Objetos novos ficam do lado distante, atrás da calçada.
+
+## Fut Fight
+Duas arquibancadas pequenas, três níveis de assentos, faixas das equipes, corrimãos e moldura arquitetônica junto ao mural existente. A torcida usa o sistema MultiMesh anterior e reage à partida. Não há novos holofotes nem arquitetura elevada no lado da câmera. A quadra mantém as dimensões, paleta, limites físicos, muros frontais baixos e redes originais.
+
+As peças repetidas são agrupadas em MultiMesh com cores por instância. A configuração gráfica baixa reduz a vegetação e os espectadores. Nenhuma nova peça decorativa recebe colisão ou altera a simulação. A reformulação é procedural sobre os recursos existentes, não uma nova biblioteca de modelos. A inspeção visual em PC e Android continua necessária.

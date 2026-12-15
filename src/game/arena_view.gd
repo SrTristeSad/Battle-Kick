@@ -29,6 +29,10 @@ var fence_mat: ShaderMaterial
 var city_mat: ShaderMaterial
 var surface_detail: Node3D
 var court_trim: Node3D
+var street_identity: Node3D
+var court_identity: Node3D
+var street_painted_surfaces := 0
+var court_spectators := 0
 var front_wall_sections: Array[MeshInstance3D] = []
 const COURT_BLUE := Color("368998")
 const COURT_ZONE := Color("285c76")
@@ -67,8 +71,10 @@ func build(home: TeamData, away: TeamData, street_court: bool = false, field: in
 			_open_street_surroundings()
 		_build_neighborhood()
 		_build_street_detail()
+		_build_street_identity()
 	elif street:
 		_street_surroundings()
+		_build_court_identity(home, away, not (game and game.dbg("no_crowd")))
 	else:
 		if not (game and game.dbg("no_crowd")):
 			_stands(home, away)
@@ -747,6 +753,10 @@ func _build_neighborhood() -> void:
 			if house == null:
 				continue
 			var depth := NeighborhoodModels.bounds(house).size.z
+			var painted := NeighborhoodModels.repaint_house(house, i + (0 if side < 0.0 else 3))
+			street_painted_surfaces += painted
+			house.set_meta("painted_surfaces", painted)
+			house.set_meta("shopfront", index == 2)
 			_add_neighborhood_model(house, parent, Vector3(x, 0.07, side * (hz + 2.65 + depth * 0.5)), 0.0 if side < 0.0 else PI, "House_%d" % i)
 		for i in 3:
 			var light := NeighborhoodModels.prop(1, 5.4, 1)
@@ -1063,6 +1073,15 @@ func _stands(home: TeamData, away: TeamData) -> void:
 					far_pos.append(Vector3(xx, y2 + 0.33, zz + rng.randf_range(-0.08, 0.08)))
 					far_col.append(col2)
 				zz += 0.52
+	_prepare_crowd_material()
+	var fan := _fan_mesh()
+	add_child(_crowd_mesh(fan, far_pos, far_col, rng))
+	near_stand.add_child(_crowd_mesh(fan, near_pos, near_col, rng))
+
+
+func _prepare_crowd_material() -> void:
+	if crowd_mat != null:
+		return
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
@@ -1086,9 +1105,6 @@ void fragment() {
 """
 	crowd_mat = ShaderMaterial.new()
 	crowd_mat.shader = sh
-	var fan := _fan_mesh()
-	add_child(_crowd_mesh(fan, far_pos, far_col, rng))
-	near_stand.add_child(_crowd_mesh(fan, near_pos, near_col, rng))
 
 
 func _crowd_mesh(fan: Mesh, positions: Array, colors: Array, rng: RandomNumberGenerator) -> MultiMeshInstance3D:
@@ -1187,3 +1203,121 @@ func _lights() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+
+
+# ------------------------------------------------------------------ distinct identities, outside the physical fields
+
+func _scenery_label(parent: Node3D, id: String, message: String, at: Vector3, pixel: float, tint: Color) -> Label3D:
+	var label := Label3D.new()
+	label.name = id
+	label.text = message
+	label.font_size = 72
+	label.pixel_size = pixel
+	label.position = at
+	label.modulate = tint
+	label.outline_size = 2
+	label.outline_modulate = Color("263438")
+	label.shaded = false
+	parent.add_child(label)
+	return label
+
+
+func _build_street_identity() -> void:
+	street_identity = Node3D.new()
+	street_identity.name = "GozinhoNeighborhoodIdentity"
+	add_child(street_identity)
+	var architecture := SceneryBatch.new()
+	var foliage := SceneryBatch.new()
+	var far := get_node_or_null("NeighborhoodFar") as Node3D
+	var stores := ["MERCEARIA", "PADARIA", "BARBEARIA"]
+	var store_colors := [Color("437b6f"), Color("ac5945"), Color("516b91")]
+	var shop_index := 0
+	if far != null:
+		for obj in far.get_children():
+			if not obj.has_meta("shopfront") or not bool(obj.get_meta("shopfront")):
+				continue
+			var house := obj as Node3D
+			var bounds := NeighborhoodModels.bounds(house)
+			var face := minf(bounds.end.z + 0.045, -hz - 2.60)
+			var y := minf(bounds.end.y - 0.45, maxf(1.75, bounds.size.y * 0.75))
+			var width := minf(bounds.size.x * 0.70, 4.3)
+			var center := Vector3(bounds.get_center().x, y, face)
+			architecture.add_piece(center, Vector3(width, 0.56, 0.085), store_colors[shop_index % store_colors.size()])
+			architecture.add_piece(center + Vector3(0, -0.37, 0.065), Vector3(width + 0.16, 0.075, 0.24), Color("d6c5a3"))
+			_scenery_label(street_identity, "ShopSign_%d" % shop_index, stores[shop_index % stores.size()], center + Vector3(0, 0, 0.052), 0.0053, Color("fff1d2"))
+			shop_index += 1
+	# Small planted spaces occupy gaps between houses. They are behind the
+	# pedestrian sidewalk, not on the ten-metre carriageway or traffic lanes.
+	var count := 6 if _low else 8
+	var planted := 0
+	for i in range(count - 1):
+		var x := (float(i) - float(count - 2) * 0.5) * 8.5
+		if absf(x + 17.0) < 1.5 or absf(x) < 1.5 or absf(x - 17.0) < 1.5 or absf(x - 8.1) < 1.5:
+			continue
+		if _low and planted >= 2:
+			break
+		var z := -hz - 3.65
+		var trunk_height := 2.45 + 0.20 * float(i % 3)
+		architecture.add_piece(Vector3(x, 0.18, z), Vector3(1.24, 0.33, 1.35), Color("948576"))
+		architecture.add_piece(Vector3(x, 0.355, z), Vector3(1.04, 0.04, 1.15), Color("5b4d37"))
+		architecture.add_piece(Vector3(x, 0.37 + trunk_height * 0.5, z), Vector3(0.18, trunk_height, 0.18), Color("79604a"))
+		foliage.add_piece(Vector3(x, trunk_height + 0.47, z), Vector3(1.25, 1.05, 1.19), Color("597443"))
+		if not _low:
+			foliage.add_piece(Vector3(x - 0.44, trunk_height + 0.26, z - 0.10), Vector3(0.86, 0.82, 0.82), Color("789358"))
+			foliage.add_piece(Vector3(x + 0.48, trunk_height + 0.38, z - 0.12), Vector3(0.92, 0.86, 0.86), Color("46683e"))
+		planted += 1
+	# A fictional street plate, deliberately off the playable area.
+	var plate := Vector3(-hx - 3.7, 2.35, -hz - 2.95)
+	architecture.add_piece(Vector3(plate.x, 1.15, plate.z - 0.04), Vector3(0.08, 2.30, 0.08), Color("55605d"))
+	architecture.add_piece(plate, Vector3(2.6, 0.42, 0.08), Color("345b75"))
+	_scenery_label(street_identity, "StreetName", "RUA DA PELADA", plate + Vector3(0, 0, 0.047), 0.0035, Color("f4efe0"))
+	architecture.attach(street_identity, "StreetArchitecture")
+	foliage.attach(street_identity, "StreetTrees", Looks.sphere(0.5, 1.0, 7 if _low else 9, 4))
+
+
+func _build_court_identity(home: TeamData, away: TeamData, fans: bool) -> void:
+	court_identity = Node3D.new()
+	court_identity.name = "FutFightArenaIdentity"
+	add_child(court_identity)
+	var architecture := SceneryBatch.new()
+	var fan_positions := []
+	var fan_colors := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7123
+	for side in 2:
+		var team := home if side == 0 else away
+		var x := -15.6 if side == 0 else 15.6
+		var team_tint: Color = team.color1.lerp(Color("47545c"), 0.34)
+		for row in 3:
+			var height := 0.48 + float(row) * 0.53
+			var z := -hz - 5.0 - float(row) * 1.04
+			architecture.add_piece(Vector3(x, height * 0.5, z), Vector3(10.4, height, 1.04), Color("49545b"))
+			architecture.add_piece(Vector3(x, height + 0.055, z), Vector3(10.18, 0.11, 0.52), team_tint)
+			architecture.add_piece(Vector3(x, height - 0.085, z + 0.515), Vector3(10.4, 0.11, 0.035), COURT_EDGE.darkened(0.18))
+			if fans:
+				for seat in 13:
+					if rng.randf() < 0.18:
+						continue
+					fan_positions.append(Vector3(x - 4.65 + float(seat) * 0.775, height + 0.38, z))
+					fan_colors.append(team.color1.lerp(Color("8d9293"), rng.randf_range(0.12, 0.57)))
+		var back_z := -hz - 7.85
+		architecture.add_piece(Vector3(x, 1.91, back_z), Vector3(10.7, 0.10, 0.10), Color("252e36"))
+		for rail_x: float in [-5.1, 0.0, 5.1]:
+			architecture.add_piece(Vector3(x + rail_x, 1.58, back_z), Vector3(0.10, 0.76, 0.10), Color("252e36"))
+		# Team banners face the field, never in front of the near-side camera.
+		var banner := Vector3(x, 2.55, -hz - 8.15)
+		architecture.add_piece(banner, Vector3(8.4, 1.08, 0.12), team_tint)
+		architecture.add_piece(banner + Vector3(0, 0.48, 0.065), Vector3(8.4, 0.10, 0.02), COURT_EDGE)
+		_scenery_label(court_identity, "TeamBanner_%d" % side, team.short.to_upper() + "  |  " + team.name.to_upper().substr(0, 18), banner + Vector3(0, 0, 0.072), 0.0048, Color("f2ede1"))
+	# Extra structural framing around the original far-side mural.
+	for x: float in [-8.25, 8.25]:
+		architecture.add_piece(Vector3(x, 2.0, -hz - 9.15), Vector3(0.32, 4.0, 0.52), Color("364650"))
+	architecture.add_piece(Vector3(0, 3.85, -hz - 9.15), Vector3(16.8, 0.38, 0.48), Color("364650"))
+	architecture.add_piece(Vector3(0, 3.66, -hz - 8.90), Vector3(16.5, 0.08, 0.055), COURT_EDGE)
+	architecture.attach(court_identity, "ArenaArchitecture")
+	if not fan_positions.is_empty():
+		_prepare_crowd_material()
+		var audience := _crowd_mesh(_fan_mesh(), fan_positions, fan_colors, rng)
+		audience.name = "ArenaSpectators"
+		court_spectators = audience.multimesh.instance_count
+		court_identity.add_child(audience)

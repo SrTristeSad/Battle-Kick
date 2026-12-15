@@ -170,6 +170,8 @@ func _attach_hair(key: String, c: Color, cut: int = -1) -> void:
 	for m in meshes:
 		var mi := m as MeshInstance3D
 		var skin_res := mi.skin
+		# The accessory is no longer owned by its temporary imported scene.
+		mi.owner = null
 		mi.get_parent().remove_child(mi)
 		skel.add_child(mi)
 		mi.skeleton = NodePath("..")

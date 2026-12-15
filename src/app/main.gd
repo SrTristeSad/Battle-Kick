@@ -10,7 +10,7 @@ func _ready() -> void:
 		_run_menu_smoke()
 		return
 	if args.has("--bk-smoke-street") or args.has("--bk-smoke-court"):
-		_run_startup_smoke(C.FIELD_STREET if args.has("--bk-smoke-street") else C.FIELD_COURT)
+		_run_startup_smoke(C.FIELD_STREET if args.has("--bk-smoke-street") else C.FIELD_COURT, args.has("--bk-smoke-touch"))
 		return
 	if OS.get_environment("OP_AUTOPLAY") != "":
 		var pair := TeamFactory.quick_pair(int(OS.get_environment("OP_SEED")) if OS.get_environment("OP_SEED") != "" else 3)
@@ -155,7 +155,11 @@ func _dur(st: int) -> float:
 	return C.DOWN_TIME
 
 
-func _run_startup_smoke(field: int) -> void:
+func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
+	if use_touch:
+		Game.settings["graphics"] = "low"
+		Game.settings["steering"] = "stick"
+		Game.apply_graphics()
 	# Launch the real menu and use the actual exhibition transition. This also
 	# runs from exported binaries, catching dependencies missing from the PCK.
 	Game.show_menu()
@@ -173,9 +177,9 @@ func _run_startup_smoke(field: int) -> void:
 		_smoke_fail("exhibition menu did not initialize")
 		return
 	setup_screen.cam_i = CameraRig.CAM_BROADCAST
-	# Use the same keyboard input path as the desktop player.
+	# Exercise the same real controller path as the selected target platform.
 	setup_screen.assign.clear()
-	setup_screen.assign["kb1"] = 1
+	setup_screen.assign["touch" if use_touch else "kb1"] = 1
 	setup_screen._start()
 	var deadline := Time.get_ticks_msec() + 100000
 	var mv: MatchView = null
@@ -211,6 +215,14 @@ func _run_startup_smoke(field: int) -> void:
 	if field == C.FIELD_STREET and (mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null or mv.arena.surface_detail == null):
 		_smoke_fail("street presentation incomplete")
 		return
+	if use_touch:
+		if mv.touch == null or not mv.touch.visible or not mv.devices.has("touch"):
+			_smoke_fail("touch controls missing")
+			return
+		if not _verify_touch_controls(mv):
+			_smoke_fail("touch controls did not accept button or stick input")
+			return
+		print("BK_SMOKE_TOUCH_OK")
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
@@ -274,3 +286,55 @@ func _run_menu_smoke() -> void:
 			return
 	print("BK_SMOKE_COMPACT_MENU_OK")
 	get_tree().quit(0)
+
+
+func _verify_touch_controls(mv: MatchView) -> bool:
+	# Synthetic events go through the actual TouchControls input handler.
+	# This is a desktop render/layout test, not a physical Android device test.
+	var pad := mv.touch
+	var safe := pad._safe_area()
+	var regions := pad.button_regions()
+	if regions.size() != 9:
+		return false
+	for region in regions:
+		var at: Vector2 = region["at"]
+		var r: float = region["radius"]
+		if not safe.encloses(Rect2(at - Vector2.ONE * r, Vector2.ONE * r * 2.0)):
+			return false
+		if pad._hit(at) != region["id"]:
+			return false
+	# Verify a very short pass tap (both edges before the next poll).
+	var press := InputEventScreenTouch.new()
+	press.index = 5
+	press.position = pad._button_center(1)
+	press.pressed = true
+	pad._input(press)
+	var release := InputEventScreenTouch.new()
+	release.index = 5
+	release.position = press.position
+	release.pressed = false
+	pad._input(release)
+	mv.router.poll(["touch"])
+	var frame := mv.router.consume("touch", mv.cam.screen_to_world)
+	if not frame.pass_pressed or frame.pass_held:
+		return false
+	# Verify the floating stick and release, with a second finger index.
+	var stick := InputEventScreenTouch.new()
+	stick.index = 7
+	stick.position = pad._stick_home()
+	stick.pressed = true
+	pad._input(stick)
+	var drag := InputEventScreenDrag.new()
+	drag.index = stick.index
+	drag.position = stick.position + Vector2(pad._stick_radius() * 0.7, 0)
+	pad._input(drag)
+	var movement: Vector2 = VirtualPads.get_pad("touch")["move"]
+	if movement.x < 0.5 or absf(movement.y) > 0.05:
+		return false
+	stick.pressed = false
+	pad._input(stick)
+	if VirtualPads.get_pad("touch")["move"] != Vector2.ZERO:
+		return false
+	pad.reset_input()
+	mv.router.discard_actions(["touch"])
+	return true

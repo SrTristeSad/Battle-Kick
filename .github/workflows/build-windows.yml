@@ -70,6 +70,17 @@ jobs:
             grep -F BK_SMOKE_COMPACT_MENU_OK "smoke/menu-$resolution.log"
             if grep -E 'SCRIPT ERROR|Parse Error|BK_SMOKE_FAILED' "smoke/menu-$resolution.log"; then exit 1; fi
           done
+      - name: Exercise touch controls in both exported matches
+        shell: bash
+        run: |
+          set -euo pipefail
+          for field in court street; do
+            OP_TOUCH=1 BK_SMOKE_SCREENSHOT="$PWD/smoke/touch-$field.png" xvfb-run -a -s "-screen 0 1600x900x24" timeout 160s build/linux/BattleKick.x86_64 --rendering-method gl_compatibility --resolution 1440x648 -- --bk-smoke-$field --bk-smoke-touch 2>&1 | tee "smoke/touch-$field.log"
+            grep -F BK_SMOKE_TOUCH_OK "smoke/touch-$field.log"
+            grep -F BK_SMOKE_MATCH_OK "smoke/touch-$field.log"
+            if grep -E 'SCRIPT ERROR|Parse Error|BK_SMOKE_FAILED|Shader compilation failed' "smoke/touch-$field.log"; then exit 1; fi
+            test -s "smoke/touch-$field.png"
+          done
       - name: Package Windows build
         shell: bash
         run: |

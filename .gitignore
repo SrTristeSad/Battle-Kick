@@ -29,3 +29,9 @@ docs/
 # Local scratch
 .local/
 build/
+
+# Android signing files and exports
+*.apk
+*.aab
+*.keystore
+*.jks

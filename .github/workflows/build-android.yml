@@ -1,0 +1,125 @@
+name: Build Android alpha
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: battlekick-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GODOT_VERSION: "4.7.2"
+      ANDROID_BUILD_TOOLS: "35.0.1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install pinned Godot and matching export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          engine="Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          templates="Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          for file in "$engine" "$templates" SHA512-SUMS.txt; do
+            curl --fail --retry 3 -sSL "$base/$file" -o "$RUNNER_TEMP/$file"
+          done
+          cd "$RUNNER_TEMP"
+          grep -F "$engine" SHA512-SUMS.txt | sha512sum -c -
+          grep -F "$templates" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$engine" -d "$RUNNER_TEMP/godot"
+          mv "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          unzip -q "$templates" -d "$RUNNER_TEMP/export_templates"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv "$RUNNER_TEMP/export_templates/templates" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+      - name: Configure Android SDK and Godot editor
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          test -d "$sdk"
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(command -v sdkmanager)"
+          fi
+          yes | "$sdkmanager" --sdk_root="$sdk" --licenses >/dev/null || true
+          "$sdkmanager" --sdk_root="$sdk" "platform-tools" "build-tools;$ANDROID_BUILD_TOOLS" "platforms;android-35"
+          test -x "$sdk/build-tools/$ANDROID_BUILD_TOOLS/apksigner"
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.7.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$sdk"
+          EOF
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+      - name: Restore disposable alpha signing key
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/battlekick-alpha.keystore
+          key: battlekick-android-debug-key-v1
+      - name: Prepare debug-only signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/battlekick-alpha.keystore"
+          if [ ! -s "$key" ]; then
+            keytool -genkeypair -keyalg RSA -keysize 2048 -alias androiddebugkey -keypass android -keystore "$key" -storepass android -dname "CN=Battle Kick Alpha,O=Debug Only,C=BR" -validity 9999
+          fi
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$key" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+      - name: Import and export signed ARM64 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/android smoke-android
+          godot --headless --import 2>&1 | tee smoke-android/import.log
+          if grep -E 'SCRIPT ERROR|Parse Error' smoke-android/import.log; then exit 1; fi
+          godot --headless --export-debug "Android" build/android/BattleKick.apk 2>&1 | tee smoke-android/export.log
+          test -s build/android/BattleKick.apk
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:.*(export|template)|Failed to export' smoke-android/export.log; then exit 1; fi
+      - name: Validate APK signature, manifest and packaged resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS"
+          apk="build/android/BattleKick.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee smoke-android/signature.txt
+          "$tools/aapt" dump badging "$apk" | tee smoke-android/manifest.txt
+          grep -F "package: name='io.github.srtristesad.battlekick'" smoke-android/manifest.txt
+          grep -F "'arm64-v8a'" smoke-android/manifest.txt
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile("build/android/BattleKick.apk") as apk:
+              assert apk.testzip() is None, "Corrupt APK entry"
+              names = apk.namelist()
+              assert "AndroidManifest.xml" in names
+              assert any(n.startswith("lib/arm64-v8a/") and n.endswith(".so") for n in names), "ARM64 libraries missing"
+              assert any(n.startswith("assets/") and not n.endswith("/") for n in names), "Game assets missing"
+          print("BK_ANDROID_PACKAGE_OK")
+          PY
+          cp LICENSE UPSTREAM.md assets/neighborhood/LICENSES.md build/android/
+          cp tools/android/LEIA-ME.txt build/android/
+          (cd build/android && sha256sum BattleKick.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BattleKick-Android-arm64
+          path: build/android/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BattleKick-Android-validation
+          path: smoke-android/
+          if-no-files-found: warn

@@ -18,6 +18,9 @@ const FINISH_FLIGHT_TIME := 4.0
 const PASS_REQUIRED := [2, 3, 3, 4]
 const PASS_AIM_TIME := 10.0
 const PASS_FLIGHT_TIME := 4.0
+const DEFENSE_REQUIRED := [2, 3, 3, 4]
+const DEFENSE_TIME := 8.0
+const DEFENSE_ESCAPE_X := -13.0
 
 var slot := -1
 var key := ""
@@ -29,6 +32,8 @@ var previous_value := 0
 var playing := false
 var sequence := false
 var precision := false
+var defending := false
+var defense_pass_touch := -1
 var passing := false
 var pass_baseline := 0
 var precision_errors: Array[float] = []
@@ -49,6 +54,8 @@ func configure(sim: MatchSim, options: Dictionary) -> bool:
 	dive_saves = 0
 	sequence = false
 	precision = false
+	defending = false
+	defense_pass_touch = -1
 	passing = false
 	pass_baseline = 0
 	precision_errors.clear()
@@ -72,6 +79,11 @@ func configure(sim: MatchSim, options: Dictionary) -> bool:
 		passing = true
 		difficulty = clampi(int(options.get("difficulty", 1)), 0, 3)
 		sim.passing_drill = true
+	if valid and key == "tkl" and slot > 0 and bool(options.get("defense_sequence", false)):
+		defending = true
+		difficulty = clampi(int(options.get("difficulty", 1)), 0, 3)
+		sim.defense_drill = true
+		sim.fouls_on = true
 	return valid
 
 
@@ -194,7 +206,61 @@ func _observe_passing(sim: MatchSim) -> void:
 		_resolve_trial(sim, "miss")
 
 
+static func defense_profile(index: int) -> Dictionary:
+	var i := clampi(index, 0, SERIES_SIZE - 1)
+	return {"pass": i == 1 or i == 3, "side": [1.0, -1.0, -1.0, 1.0, 1.0][i]}
+
+
+func _prepare_defense(sim: MatchSim) -> void:
+	if prepared or outcomes.size() >= SERIES_SIZE or sim.phase in [C.PH_KICKOFF, C.PH_FULLTIME]:
+		return
+	var profile := defense_profile(outcomes.size())
+	if sim.prepare_defense_trial(bool(profile["pass"]), float(profile["side"]), difficulty):
+		prepared = true
+		ready_time = DEFENSE_TIME
+		defense_pass_touch = -1
+		released = false
+
+
+func _observe_defense(sim: MatchSim) -> void:
+	if not prepared or outcomes.size() >= SERIES_SIZE:
+		return
+	# Body-first contact never earns a point, even if possession changes.
+	for event in sim.events:
+		if int(event.get("by", -1)) == slot and event.get("type") in ["foul", "trip"]:
+			_resolve_trial(sim, "foul")
+			return
+	for event in sim.events:
+		if event.get("type") == "tackle" and int(event.get("by", -1)) == slot and bool(event.get("won_ball", false)):
+			_resolve_trial(sim, "tackle")
+			return
+		if sim.defense_pass_trial and event.get("type") == "kick" and event.get("kind") == "pass" and int(event.get("by", -1)) == sim.defense_carrier:
+			defense_pass_touch = int(event.get("touch_id", -1))
+			released = defense_pass_touch >= 0
+	if released:
+		for event in sim.events:
+			if event.get("type") == "receive" and int(event.get("by", -1)) == slot and sim.ball.owner == slot and sim.touch_id == defense_pass_touch:
+				_resolve_trial(sim, "intercept")
+				return
+		if sim.ball.owner >= 0:
+			_resolve_trial(sim, "escaped" if sim.ball.owner >= 6 else "miss")
+			return
+		for event in sim.events:
+			if str(event.get("type", "")) in ["deflect", "wall", "post", "ball_out", "goal"]:
+				_resolve_trial(sim, "miss")
+				return
+	elif sim.ball.owner == sim.defense_carrier and (sim.players[sim.defense_carrier] as SimPlayer).pos.x <= DEFENSE_ESCAPE_X:
+		_resolve_trial(sim, "escaped")
+		return
+	ready_time = maxf(0.0, ready_time - C.TICK)
+	if ready_time <= 0.0:
+		_resolve_trial(sim, "miss")
+
+
 func prepare_tick(sim: MatchSim) -> void:
+	if defending:
+		_prepare_defense(sim)
+		return
 	if passing:
 		_prepare_passing(sim)
 		return
@@ -229,7 +295,7 @@ func _resolve_trial(sim: MatchSim, outcome: String) -> void:
 	if outcomes.size() >= SERIES_SIZE:
 		return
 	outcomes.append(outcome)
-	if outcome in ["save", "hit"]:
+	if outcome in ["save", "hit"] or (defending and outcome in ["tackle", "intercept"]):
 		progress += 1.0
 	prepared = false
 	launched = false
@@ -286,6 +352,9 @@ func before_tick(sim: MatchSim) -> void:
 
 
 func after_tick(sim: MatchSim) -> void:
+	if defending:
+		_observe_defense(sim)
+		return
 	if passing:
 		_observe_passing(sim)
 		return
@@ -318,6 +387,8 @@ func after_tick(sim: MatchSim) -> void:
 
 
 func completed() -> bool:
+	if defending:
+		return outcomes.size() == SERIES_SIZE and progress >= int(DEFENSE_REQUIRED[difficulty])
 	if passing:
 		return outcomes.size() == SERIES_SIZE and progress >= int(PASS_REQUIRED[difficulty])
 	if precision:
@@ -328,6 +399,8 @@ func completed() -> bool:
 
 
 func heading() -> String:
+	if defending:
+		return "DEFESA %d/%d · TENTATIVA %d/%d · %s" % [int(progress), int(DEFENSE_REQUIRED[difficulty]), mini(outcomes.size() + 1, SERIES_SIZE), SERIES_SIZE, SERIES_NAMES[difficulty]]
 	if passing:
 		return "PASSES %d/%d · TENTATIVA %d/%d · %s" % [int(progress), int(PASS_REQUIRED[difficulty]), mini(outcomes.size() + 1, SERIES_SIZE), SERIES_SIZE, SERIES_NAMES[difficulty]]
 	if precision:
@@ -343,13 +416,21 @@ func outcome_text() -> String:
 		if i >= outcomes.size():
 			marks.append("—")
 		else:
-			marks.append(str({"save": "D", "hit": "A", "goal": "G", "miss": "F", "wrong": "T", "intercept": "I"}.get(outcomes[i], "?")))
+			marks.append(str({"save": "D", "hit": "A", "goal": "G", "miss": "F", "wrong": "T", "intercept": "I", "tackle": "D", "foul": "X", "escaped": "E"}.get(outcomes[i], "?")))
+	if defending:
+		return "Tentativas: " + " · ".join(marks) + " (D desarme / I interceptação / X falta / E fuga / F falha)"
 	if passing:
 		return "Tentativas: " + " · ".join(marks) + " (A certo / T outro atleta / I interceptado / F falha)"
 	return "Tentativas: " + " · ".join(marks) + (" (A alvo / G gol / F falha)" if precision else " (D defesa / G gol / F falha)")
 
 
 func instruction(sim: MatchSim = null) -> String:
+	if defending:
+		var pass_trial := bool(defense_profile(outcomes.size())["pass"])
+		var cue := "Antecipe o passe" if pass_trial else "Feche o caminho do atacante"
+		if released:
+			cue = "Intercepte e domine a bola"
+		return "%s · %.1f s | Direcional · CHUTE: carrinho\n%s" % [cue, ready_time, outcome_text()]
 	if passing:
 		var profile := passing_profile(outcomes.size())
 		var cue := "Mire no atleta amarelo · %.0f m · %.1f s" % [float(profile["distance"]), ready_time]
@@ -383,6 +464,8 @@ func instruction(sim: MatchSim = null) -> String:
 
 
 func summary_text() -> String:
+	if defending:
+		return ("Defesa: %d/%d acertos · %d desarmes · %d interceptações · %d faltas · %d fugas" % [int(progress), SERIES_SIZE, outcomes.count("tackle"), outcomes.count("intercept"), outcomes.count("foul"), outcomes.count("escaped")]) + "\n" + outcome_text()
 	if passing:
 		return ("Passes: %d/%d corretos · %d necessários · %d interceptados · %d no atleta errado" % [int(progress), SERIES_SIZE, int(PASS_REQUIRED[difficulty]), outcomes.count("intercept"), outcomes.count("wrong")]) + "\n" + outcome_text()
 	if precision:
@@ -398,6 +481,10 @@ func summary_text() -> String:
 
 func result() -> Dictionary:
 	var report := {"slot": slot, "key": key, "progress": progress, "dive_saves": dive_saves, "manual_keeper": slot == 0, "completed": completed()}
+	if defending:
+		report["defending"] = true
+		report["difficulty"] = difficulty
+		report["outcomes"] = outcomes.duplicate()
 	if passing:
 		report["passing"] = true
 		report["difficulty"] = difficulty
@@ -416,6 +503,24 @@ func result() -> Dictionary:
 static func passed(report: Dictionary) -> bool:
 	var k := str(report.get("key", ""))
 	var value: Variant = report.get("progress", -1)
+	if bool(report.get("defending", false)):
+		var rows: Variant = report.get("outcomes", [])
+		var level: Variant = report.get("difficulty", -1)
+		var slot_id := int(report.get("slot", -1))
+		if k != "tkl" or slot_id < 1 or slot_id > 5 or not rows is Array or rows.size() != SERIES_SIZE:
+			return false
+		if not (level is int or level is float) or not is_finite(float(level)) or float(level) < 0.0 or float(level) > 3.0 or floorf(float(level)) != float(level):
+			return false
+		var hits := 0
+		for i in rows.size():
+			var row: Variant = rows[i]
+			if row not in ["tackle", "intercept", "foul", "escaped", "miss"]:
+				return false
+			if row == "intercept" and not bool(defense_profile(i)["pass"]):
+				return false
+			if row in ["tackle", "intercept"]:
+				hits += 1
+		return bool(report.get("completed", false)) and (value is int or value is float) and float(value) == float(hits) and hits >= int(DEFENSE_REQUIRED[int(level)])
 	if bool(report.get("passing", false)):
 		var rows: Variant = report.get("outcomes", [])
 		var level: Variant = report.get("difficulty", -1)

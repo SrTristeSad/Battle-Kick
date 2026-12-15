@@ -29,7 +29,7 @@ func test_career_drill_award_and_no_fixture_progress() -> void:
 	for i in 3:
 		pd.record_rating(7.0)
 	var token := c.fixture_token()
-	var key := str(c.training_choices(1)[0])
+	var key := "spd"
 	var report := {"slot": 1, "key": key, "progress": 20.0, "support": 1, "completed": true}
 	var result := {"aborted": false, "drill": report}
 	var before := pd.stat(key)
@@ -364,3 +364,87 @@ func test_passing_drill_idle_session_finishes() -> void:
 		if sim.phase == C.PH_FULLTIME:
 			break
 	runner.check(drill.outcomes.size() == 5 and sim.phase == C.PH_FULLTIME and not drill.completed(), "five idle attempts expire without reward")
+
+
+func test_defense_drill_real_opponent_movement_and_pass() -> void:
+	var pair := TeamFactory.quick_pair(431)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 1, "length": CareerDrill.DURATION, "street_combat": false})
+	var drill := CareerDrill.new()
+	runner.check(drill.configure(sim, {"slot": 1, "key": "tkl", "defense_sequence": true, "difficulty": 1}), "defense exercise configured")
+	sim.phase = C.PH_PLAY
+	drill.prepare_tick(sim)
+	var carrier := sim.players[sim.defense_carrier] as SimPlayer
+	var original := carrier.pos
+	for i in 30:
+		sim.tick({0: InputFrame.new()})
+		drill.after_tick(sim)
+	runner.check(carrier.pos.x < original.x - 0.2 and sim.ball.owner == carrier.index, "opponent dribbles using normal movement")
+	drill._resolve_trial(sim, "miss")
+	drill.prepare_tick(sim)
+	runner.check(sim.defense_pass_trial, "second attempt is interception")
+	for i in 180:
+		sim.tick({0: InputFrame.new()})
+		drill.after_tick(sim)
+		if drill.released or not drill.prepared:
+			break
+	runner.check(int(sim.pstats[sim.defense_carrier]["passes"]) >= 1, "opponent releases a real pass")
+	if drill.prepared and drill.released:
+		var defender := sim.players[1] as SimPlayer
+		sim.ball.owner = -1
+		sim.ball.pos = C.v3(defender.pos, C.BALL_R)
+		sim.ball.vel = Vector3.ZERO
+		sim.events.clear()
+		sim._acquire()
+		drill.after_tick(sim)
+		runner.check(drill.outcomes[1] == "intercept", "normal reception credits interception")
+	else:
+		runner.check(drill.outcomes.size() == 2, "released pass resolved once")
+
+
+func test_defense_drill_clean_contact_fouls_and_trial_reset() -> void:
+	var pair := TeamFactory.quick_pair(432)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 1, "street_combat": false})
+	var drill := CareerDrill.new()
+	drill.configure(sim, {"slot": 1, "key": "tkl", "defense_sequence": true, "difficulty": 1})
+	sim.phase = C.PH_PLAY
+	drill.prepare_tick(sim)
+	sim.events = [{"type": "tackle", "by": 1, "won_ball": true}, {"type": "foul", "by": 1}]
+	drill.after_tick(sim)
+	runner.check(drill.outcomes == ["foul"] and drill.progress == 0.0, "foul overrides tackle")
+	(sim.players[1] as SimPlayer).active = false
+	drill.prepare_tick(sim)
+	runner.check((sim.players[1] as SimPlayer).active and int(sim.humans[0]["player"]) == 1, "sent off athlete restored for next isolated attempt")
+	sim.events = [{"type": "tackle", "by": 1, "won_ball": true}]
+	drill.after_tick(sim)
+	drill.after_tick(sim)
+	runner.check(drill.outcomes == ["foul", "tackle"] and drill.progress == 1.0, "clean tackle counts exactly once")
+	drill.prepare_tick(sim)
+	sim.events = [{"type": "tackle", "by": 2, "won_ball": true}]
+	drill.after_tick(sim)
+	runner.check(drill.outcomes.size() == 2, "other player cannot score")
+	drill.ready_time = 0.0
+	sim.events.clear()
+	drill.after_tick(sim)
+	runner.check(drill.outcomes.back() == "miss", "timeout does not reward")
+
+
+func test_defense_drill_full_session_and_report_validation() -> void:
+	var pair := TeamFactory.quick_pair(433)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 1, "length": CareerDrill.DURATION, "street_combat": false})
+	var drill := CareerDrill.new()
+	drill.configure(sim, {"slot": 1, "key": "tkl", "defense_sequence": true, "difficulty": 2})
+	for i in 2900:
+		drill.prepare_tick(sim)
+		drill.before_tick(sim)
+		sim.tick({0: InputFrame.new()})
+		drill.after_tick(sim)
+		if sim.phase == C.PH_FULLTIME:
+			break
+	runner.check(drill.outcomes.size() == 5 and sim.phase == C.PH_FULLTIME, "all five defensive attempts finish")
+	var report := {"slot": 1, "key": "tkl", "defending": true, "difficulty": 3, "progress": 4, "completed": true, "outcomes": ["tackle", "intercept", "foul", "intercept", "tackle"]}
+	runner.check(CareerDrill.passed(report), "four expert defensive successes qualify")
+	report["outcomes"] = ["intercept", "intercept", "foul", "intercept", "tackle"]
+	runner.check(not CareerDrill.passed(report), "interception cannot be credited in dribbling attempt")

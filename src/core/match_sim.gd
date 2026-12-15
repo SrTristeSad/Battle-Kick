@@ -32,6 +32,14 @@ var drill_slot := -1 # optional fixed athlete, including keeper, for career dril
 var keeper_shot_drill := false
 var finishing_drill := false
 var finishing_aim_z := 0.0
+var defense_drill := false
+var defense_carrier := 11
+var defense_receiver := 9
+var defense_pass_trial := false
+var defense_level := 0
+var defense_side := 1.0
+var defense_elapsed := 0.0
+var defense_pass_sent := false
 var passing_drill := false
 var passing_receiver := -1
 var passing_decoy := -1
@@ -136,6 +144,9 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	keeper_shot_drill = false
 	finishing_drill = false
 	finishing_aim_z = 0.0
+	defense_drill = false
+	defense_elapsed = 0.0
+	defense_pass_sent = false
 	passing_drill = false
 	passing_receiver = -1
 	passing_decoy = -1
@@ -643,9 +654,14 @@ func _play_tick(dt: float) -> void:
 	_refresh_defense_after_input()
 	if passing_drill:
 		passing_elapsed += dt
+	if defense_drill:
+		defense_elapsed += dt
 	for p in players:
 		var sp := p as SimPlayer
 		if not sp.active:
+			continue
+		if defense_drill and sp.index != drill_slot:
+			_defense_partner_motion(sp, dt)
 			continue
 		if passing_drill and sp.index != drill_slot:
 			_passing_partner_motion(sp, dt)
@@ -3020,6 +3036,70 @@ func keeper_should_claim(p: SimPlayer) -> bool:
 		if rival.can_act() and intercept_time(rival) + 0.12 < arrival:
 			return false
 	return true
+
+
+func prepare_defense_trial(pass_trial: bool, side: float, difficulty: int) -> bool:
+	if not defense_drill or drill_slot <= 0 or humans.size() != 1 or not fixed_drill_controller(humans[0]):
+		return false
+	# Cards end an attempt, not the isolated five-attempt session.
+	var defender := players[drill_slot] as SimPlayer
+	defender.active = true
+	cards.erase(drill_slot)
+	start_kickoff(1)
+	phase = C.PH_PLAY
+	phase_t = 0.0
+	penalty_lock = false
+	pass_t = 0.0
+	defense_pass_trial = pass_trial
+	defense_level = clampi(difficulty, 0, 3)
+	defense_side = -1.0 if side < 0.0 else 1.0
+	defense_elapsed = 0.0
+	defense_pass_sent = false
+	for obj in players:
+		var athlete := obj as SimPlayer
+		athlete.pos = Vector2(13.0 + float(athlete.slot) * 1.4, -11.0 if athlete.team == 0 else 11.0)
+		athlete.vel = Vector2.ZERO
+		athlete.steal_guard = 0.0
+	var carrier := players[defense_carrier] as SimPlayer
+	carrier.pos = Vector2(6.0, defense_side * (5.0 if pass_trial else 4.2))
+	carrier.facing = Vector2.LEFT
+	carrier.steal_guard = 0.25
+	defender.pos = Vector2(-2.0, -defense_side * 2.0)
+	defender.facing = Vector2.RIGHT
+	if pass_trial:
+		var receiver := players[defense_receiver] as SimPlayer
+		receiver.pos = Vector2(-9.0, -defense_side * 4.5)
+		receiver.facing = Vector2.LEFT
+	ball.reset(carrier.pos)
+	ball.owner = carrier.index
+	ball.last_touch = carrier.index
+	_keep_ball_with_owner()
+	return true
+
+
+func _defense_partner_motion(p: SimPlayer, dt: float) -> void:
+	if p.state != C.ST_RUN:
+		return
+	if p.index == defense_carrier:
+		if ball.owner != p.index:
+			p.vel = Vector2.ZERO
+			return
+		if defense_pass_trial:
+			p.vel = Vector2.ZERO
+			p.facing = Vector2.LEFT
+			if not defense_pass_sent and defense_elapsed >= 1.8 - float(defense_level) * 0.22:
+				defense_pass_sent = true
+				pass_to(p, players[defense_receiver] as SimPlayer)
+		else:
+			var lateral := defense_side * cos(defense_elapsed * (1.2 + float(defense_level) * 0.32))
+			var pace := 3.3 + float(defense_level) * 0.55
+			p.steer(Vector2(-1.0, lateral * (0.30 + float(defense_level) * 0.12)).normalized() * pace, dt)
+		return
+	if defense_pass_trial and p.index == defense_receiver:
+		var target := Vector2(-9.0 - minf(defense_elapsed, 3.0) * 0.7, -defense_side * (4.5 + sin(defense_elapsed * 1.4) * 0.6))
+		p.steer(((target - p.pos) * 5.0).limit_length(3.0 + float(defense_level) * 0.45), dt)
+		return
+	p.vel = Vector2.ZERO
 
 
 func prepare_passing_trial(distance: float, side: float, difficulty: int) -> bool:

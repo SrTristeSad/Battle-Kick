@@ -43,6 +43,7 @@ static var _body_recency: Array[String] = []
 static var _accessory_meshes := {}
 const MAX_BODY_MESHES := 36
 static var _body_shader: Shader
+static var _compact_body_shader: Shader
 static var _hair := {}
 static var _hair_materials := {}
 static var _albedo: Texture2D
@@ -394,6 +395,19 @@ static func body_mesh(src: ArrayMesh, style: int = -1, goalkeeper: bool = false,
 	return out
 
 
+# Compile the compact variant without normal/roughness texture reads or
+# anisotropic filtering. Keep the same bind-space clothing masks and colors.
+static func compact_body_shader_source(source: String) -> String:
+	var result := source.replace("filter_linear_mipmap_anisotropic", "filter_linear_mipmap")
+	result = result.replace("uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap;\n", "")
+	result = result.replace("uniform sampler2D rough_tex : hint_roughness_r, filter_linear_mipmap;\n", "")
+	result = result.replace("uniform bool low_detail = false;\n", "")
+	result = result.replace("\tif (!low_detail) {\n\t\trough = texture(rough_tex, UV).r;\n\t\tnm = texture(normal_tex, UV).rgb;\n\t\tweave = 0.97 + 0.03 * hash(floor(UV * 360.0));\n\t}\n", "")
+	result = result.replace("\t\t\tif (!low_detail) {\n\t\t\t\trough = texture(rough_tex, UV).r;\n\t\t\t\tnm = texture(normal_tex, UV).rgb;\n\t\t\t}\n", "")
+	result = result.replace("\tNORMAL_MAP = nm;\n", "")
+	return result
+
+
 static func body_material(shirt: Color, shorts: Color, socks: Color, skin: Color, gloves: bool, street_style: int = -1, accent: Color = Color.WHITE, low_detail: bool = false, outfit: int = Looks.OUTFIT_LEGACY, shoes: Color = Color("252a32")) -> ShaderMaterial:
 	if _body_shader == null:
 		_body_shader = Shader.new()
@@ -597,11 +611,16 @@ void fragment() {
 	SPECULAR = 0.28;
 }
 """
+	if low_detail and _compact_body_shader == null:
+		_compact_body_shader = Shader.new()
+		_compact_body_shader.code = compact_body_shader_source(_body_shader.code)
 	var m := ShaderMaterial.new()
-	m.shader = _body_shader
+	m.shader = _compact_body_shader if low_detail else _body_shader
 	m.set_shader_parameter("albedo_tex", _albedo)
-	m.set_shader_parameter("normal_tex", _normal)
-	m.set_shader_parameter("rough_tex", _rough)
+	if not low_detail:
+		m.set_shader_parameter("normal_tex", _normal)
+		m.set_shader_parameter("rough_tex", _rough)
+		m.set_shader_parameter("low_detail", false)
 	m.set_shader_parameter("skin_tone", skin)
 	m.set_shader_parameter("shirt", shirt)
 	m.set_shader_parameter("shorts", shorts)
@@ -612,5 +631,4 @@ void fragment() {
 	m.set_shader_parameter("shoe_tone", shoes)
 	m.set_shader_parameter("ability_accent", accent)
 	m.set_shader_parameter("ability_active", 0.0)
-	m.set_shader_parameter("low_detail", low_detail)
 	return m

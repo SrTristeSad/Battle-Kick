@@ -1212,16 +1212,17 @@ func _lights() -> void:
 	# court. Keep exposure similar so player kits remain distinguishable.
 	key.light_energy = 0.94 if field_type == C.FIELD_STREET else 0.88
 	key.light_color = Color("ffebd0") if field_type == C.FIELD_STREET else Color("f4f6ff")
-	key.shadow_enabled = true
+	key.shadow_enabled = not _low
 	key.shadow_blur = 1.5
 	key.directional_shadow_max_distance = 80.0
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(key)
-	var fill := DirectionalLight3D.new()
-	fill.rotation = Vector3(deg_to_rad(-55), deg_to_rad(202), 0)
-	fill.light_energy = 0.30 if field_type == C.FIELD_STREET else 0.34
-	fill.light_color = Color("dae5ff") if field_type == C.FIELD_STREET else Color("f5f3ea")
-	add_child(fill)
+	if not _low:
+		var fill := DirectionalLight3D.new()
+		fill.rotation = Vector3(deg_to_rad(-55), deg_to_rad(202), 0)
+		fill.light_energy = 0.30 if field_type == C.FIELD_STREET else 0.34
+		fill.light_color = Color("dae5ff") if field_type == C.FIELD_STREET else Color("f5f3ea")
+		add_child(fill)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("7297b0") if street else Color("07090c")
@@ -1239,6 +1240,9 @@ func _lights() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("b2bcc8") if field_type == C.FIELD_STREET else Color("bac8d5")
 	env.ambient_light_energy = 0.63 if field_type == C.FIELD_STREET else (0.59 if street else 0.40)
+	if _low:
+		# Replace the secondary per-fragment light with a modest ambient fill.
+		env.ambient_light_energy += 0.10 if field_type == C.FIELD_STREET else 0.12
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.95
 	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -1250,10 +1254,9 @@ func _lights() -> void:
 	env.glow_bloom = 0.02
 	env.glow_hdr_threshold = 1.2
 	if _low:
-		# phones: no SSAO, one shadow split at short range, lighter glow
+		# Compact profile: no screen-space effects or real directional shadows.
 		env.ssao_enabled = false
 		env.glow_enabled = false
-		key.shadow_enabled = false
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.02
 	env.adjustment_saturation = 1.04 if street else 1.0

@@ -99,3 +99,31 @@ func test_skinned_physiques_share_resources_and_preserve_weights() -> void:
 	runner.check(CharacterLib._tailored_meshes.size() <= CharacterLib.MAX_BODY_MESHES, "bounded mesh cache")
 	for v in [first, second, third]:
 		v.free()
+
+
+func test_compact_body_shader_removes_texture_work_without_losing_kit() -> void:
+	var full := CharacterLib.body_material(Color.RED, Color.WHITE, Color.RED, Color.BISQUE, false, C.POWER_FIRE)
+	var low := CharacterLib.body_material(Color.RED, Color.WHITE, Color.RED, Color.BISQUE, false, C.POWER_FIRE, Color.ORANGE, true)
+	var other := CharacterLib.body_material(Color.BLUE, Color.WHITE, Color.BLUE, Color.BISQUE, false, C.POWER_FIRE, Color.ORANGE, true)
+	runner.check(full.shader != low.shader and low.shader == other.shader, "one cached shader per graphics profile")
+	var source := low.shader.code
+	runner.check(not source.contains("normal_tex") and not source.contains("rough_tex") and not source.contains("NORMAL_MAP") and not source.contains("low_detail") and not source.contains("anisotropic"), "compact shader has no extra texture path")
+	runner.check(full.shader.code.contains("normal_tex") and full.shader.code.contains("rough_tex"), "full shader retains original textures")
+	runner.check(source.contains("bind_signed") and source.contains("collar") and source.contains("EMISSION"), "kit patterns and ability highlights preserved")
+	low.set_shader_parameter("ability_active", 1.0)
+	runner.check(is_equal_approx(float(other.get_shader_parameter("ability_active")), 0.0), "individual player uniforms remain isolated")
+
+
+func test_compact_character_meshes_do_not_cast_shadows() -> void:
+	var root := Node3D.new()
+	var nested := Node3D.new()
+	var body := MeshInstance3D.new()
+	var hair := MeshInstance3D.new()
+	root.add_child(body)
+	root.add_child(nested)
+	nested.add_child(hair)
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	hair.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	PlayerView.disable_character_shadow_casters(root)
+	runner.check(body.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and hair.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "body and accessories skip shadow pass")
+	root.free()

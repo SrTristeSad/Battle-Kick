@@ -125,3 +125,36 @@ func test_live_interpolation_respects_restarts_and_teleports() -> void:
 	runner.check(KickPresentation.player_blend(Vector2.ZERO, Vector2(0.1, 0), 0.4, true) == 0.4, "normal player interpolation")
 	runner.check(KickPresentation.player_blend(Vector2.ZERO, Vector2(8, 0), 0.4, true) == 1.0, "athlete teleport cuts")
 	runner.check(KickPresentation.player_blend(Vector2.ZERO, Vector2(0.1, 0), 0.4, false) == 1.0, "restart cuts angle and state timer too")
+
+
+func test_compact_lighting_keeps_identity_with_one_directional_light() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var full := ArenaView.new()
+		var low := ArenaView.new()
+		for arena in [full, low]:
+			arena.field_type = field
+			arena.street = field == C.FIELD_STREET
+			arena._low = arena == low
+			arena._lights()
+		var full_lights := []
+		var low_lights := []
+		var full_env: Environment
+		var low_env: Environment
+		for child in full.get_children():
+			if child is DirectionalLight3D:
+				full_lights.append(child)
+			elif child is WorldEnvironment:
+				full_env = child.environment
+		for child in low.get_children():
+			if child is DirectionalLight3D:
+				low_lights.append(child)
+			elif child is WorldEnvironment:
+				low_env = child.environment
+		runner.check(full_lights.size() == 2 and low_lights.size() == 1, "compact arena eliminates secondary light")
+		if full_lights.size() == 2 and low_lights.size() == 1:
+			runner.check(full_lights[0].shadow_enabled and not low_lights[0].shadow_enabled, "only full profile casts directional shadows")
+			runner.check(full_lights[0].light_color == low_lights[0].light_color, "mode lighting color retained")
+		runner.check(full_env != null and low_env != null and low_env.ambient_light_energy > full_env.ambient_light_energy and low_env.ambient_light_energy < 1.0, "bounded ambient compensation")
+		runner.check(not low_env.ssao_enabled and not low_env.glow_enabled, "compact post effects disabled")
+		full.free()
+		low.free()

@@ -105,6 +105,8 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 		_attach_hair(style, hair_c, hair_cut)
 	if pd.beard > 0:
 		_attach_hair("beard", hair_c)
+	if low_detail:
+		disable_character_shadow_casters(model)
 	anim = AnimationPlayer.new()
 	model.add_child(anim)
 	anim.root_node = NodePath("..")
@@ -190,6 +192,15 @@ func _attach_hair(key: String, c: Color, cut: int = -1) -> void:
 			mi.mesh = CharacterLib.accessory_mesh(mi.mesh, face_shape if key == "beard" else 1, cut)
 		_tint(mi, c)
 	inst.free()
+
+
+static func disable_character_shadow_casters(root: Node) -> void:
+	# The compact arena uses a contact blob, so the imported skinned body,
+	# brows, hair and beard do not need to be registered as shadow casters.
+	if root is MeshInstance3D:
+		(root as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in root.get_children():
+		disable_character_shadow_casters(child)
 
 
 func _collect(n: Node, out: Array) -> void:

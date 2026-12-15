@@ -342,3 +342,37 @@ func test_personal_camera_center_unchanged_and_scenery_margins() -> void:
 	runner.check(CameraRig.personal_safe_point(C.FIELD_STREET, Vector3(0, 3, C.STREET_HZ + 1.4)), "empty sidewalk permitted")
 	runner.check(not CameraRig.personal_safe_point(C.FIELD_STREET, Vector3(0, 3, C.STREET_HZ + 2.4)), "house frontage prohibited")
 	runner.check(not CameraRig.personal_safe_point(C.FIELD_COURT, Vector3(C.HX - 0.3, 3, C.HZ - 0.3)), "rounded corner respected instead of rectangular clamp")
+
+
+func test_personal_ball_lens_is_bounded_and_does_not_rotate() -> void:
+	for field: int in [C.FIELD_STREET, C.FIELD_COURT]:
+		for side: float in [-1.0, 1.0]:
+			for mode: int in [CameraRig.CAM_SECOND_PERSON, CameraRig.CAM_THIRD_PERSON, CameraRig.CAM_ORBIT, CameraRig.CAM_MOBILE]:
+				var actor := Vector3.ZERO
+				var layout := CameraRig.personal_layout(mode, actor, side, field)
+				var axes: Basis = layout["basis"]
+				var eye: Vector3 = layout["position"]
+				var base := float(layout["fov"])
+				var center := eye - axes.z * 4.0
+				var edge := center + axes.x * (tan(deg_to_rad(base * 0.5)) * 4.0 * 1.4)
+				var wanted := CameraRig.personal_ball_fov(mode, layout, actor, edge, 4.0 / 3.0, field)
+				runner.check(wanted > base and wanted <= base + CameraRig.PERSONAL_EXTRA_FOV, "near lateral ball widens lens within cap")
+				runner.check(CameraRig.personal_ball_fov(mode, layout, actor, eye + axes.z, 16.0 / 9.0, field) == base, "behind-camera ball does not force zoom")
+				runner.check(CameraRig.personal_ball_fov(mode, layout, actor, actor + Vector3(40, 0, 0), 16.0 / 9.0, field) == base, "far ball uses guide instead")
+				runner.check(CameraRig.personal_ball_fov(mode, layout, actor, Vector3.INF, 16.0 / 9.0, field) == base, "no ball restores base lens")
+				runner.check(layout["basis"] == axes and layout["position"] == eye, "orientation and arm unchanged")
+	var first := CameraRig.personal_layout(CameraRig.CAM_FIRST_PERSON, Vector3.ZERO, 1.0)
+	runner.check(CameraRig.personal_ball_fov(CameraRig.CAM_FIRST_PERSON, first, Vector3.ZERO, Vector3(0, 2, 2), 1.0, C.FIELD_STREET) == 90.0, "first person remains stable")
+
+
+func test_personal_lens_smooths_with_asymmetric_rates() -> void:
+	var base := 68.0
+	var expanded := CameraRig.advance_personal_fov(base, 82.0, base, C.TICK)
+	var closing := CameraRig.advance_personal_fov(82.0, base, base, C.TICK)
+	runner.check(expanded > base and expanded < 82.0 and expanded - base > 82.0 - closing, "opening faster than closing")
+	runner.check(CameraRig.advance_personal_fov(expanded, base, base, 0.0) == expanded, "pause freezes lens")
+	var current := 82.0
+	for i in 240:
+		current = CameraRig.advance_personal_fov(current, base, base, C.TICK)
+	runner.check(current >= base and current - base < 0.002, "smooth return")
+	runner.check(CameraRig.advance_personal_fov(90.0, 200.0, base, 0.0, true) == 82.0, "reset respects lens cap")

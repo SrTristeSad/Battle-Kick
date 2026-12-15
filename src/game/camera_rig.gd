@@ -99,6 +99,10 @@ var player_subject := -1
 var orbit_yaw := 0.0
 var _personal_anchor := Vector3.ZERO
 var _personal_arm := 1.0
+var _personal_fov := 68.0
+const PERSONAL_EXTRA_FOV := 14.0
+const PERSONAL_LENS_OPEN_RATE := 10.0
+const PERSONAL_LENS_CLOSE_RATE := 2.5
 const PERSONAL_WALL_MARGIN := 0.26
 const STREET_CAMERA_SHOULDER := 1.50
 const ARM_RECOVERY_RATE := 5.0
@@ -280,7 +284,37 @@ static func constrained_personal_layout(layout: Dictionary, anchor: Vector3, arm
 	return {"position": eye, "target": eye + look, "basis": Basis.looking_at(look.normalized(), Vector3.UP), "fov": layout["fov"]}
 
 
-func frame_personal(which: int, athlete: Vector3, attack: float, subject: int, dt: float, immediate: bool = false) -> void:
+# Adapt only the lens: never rotate the camera or alter player input.
+static func personal_ball_fov(which: int, layout: Dictionary, athlete: Vector3, ball_world: Vector3, aspect: float, field: int) -> float:
+	var base := float(layout["fov"])
+	if which == CAM_FIRST_PERSON or not ball_world.is_finite():
+		return base
+	var horizontal := Vector2(ball_world.x - athlete.x, ball_world.z - athlete.z)
+	var reach := 9.0 if field == C.FIELD_STREET else 14.0
+	if horizontal.length_squared() > reach * reach:
+		return base
+	var eye: Vector3 = layout["position"]
+	var axes: Basis = layout["basis"]
+	var local := axes.transposed() * (ball_world - eye)
+	var depth := -local.z
+	if depth <= 0.35:
+		return base
+	var half_v := (absf(local.y) + C.BALL_R) / (depth * 0.88)
+	var half_h := (absf(local.x) + C.BALL_R) / (depth * maxf(aspect, 0.45) * 0.88)
+	var needed := rad_to_deg(2.0 * atan(maxf(half_v, half_h)))
+	return clampf(needed, base, base + PERSONAL_EXTRA_FOV)
+
+
+static func advance_personal_fov(current: float, desired: float, base: float, dt: float, reset: bool = false) -> float:
+	desired = clampf(desired, base, base + PERSONAL_EXTRA_FOV)
+	if reset:
+		return desired
+	current = clampf(current, base, base + PERSONAL_EXTRA_FOV)
+	var rate := PERSONAL_LENS_OPEN_RATE if desired > current else PERSONAL_LENS_CLOSE_RATE
+	return lerpf(current, desired, 1.0 - exp(-maxf(dt, 0.0) * rate))
+
+
+func frame_personal(which: int, athlete: Vector3, attack: float, subject: int, dt: float, immediate: bool = false, ball_world: Vector3 = Vector3.INF) -> void:
 	var reset := immediate or not _framed or _last_mode != which or player_subject != subject
 	# Smooth only translation. Rotating around a fixed anchor does not
 	# interpolate through the athlete or rotate movement without look input.
@@ -294,7 +328,12 @@ func frame_personal(which: int, athlete: Vector3, attack: float, subject: int, d
 	var axes: Basis = layout["basis"]
 	var position_now: Vector3 = layout["position"]
 	projection = Camera3D.PROJECTION_PERSPECTIVE
-	fov = float(layout["fov"])
+	var vp := get_viewport().get_visible_rect().size
+	var aspect := vp.x / maxf(vp.y, 1.0)
+	var base_fov := float(layout["fov"])
+	var wanted_fov := personal_ball_fov(which, layout, athlete, ball_world, aspect, field_type)
+	_personal_fov = advance_personal_fov(_personal_fov, wanted_fov, base_fov, dt, reset or which == CAM_FIRST_PERSON)
+	fov = _personal_fov
 	near = 0.045 if which == CAM_FIRST_PERSON else 0.10
 	shake = 0.0
 	focus = athlete

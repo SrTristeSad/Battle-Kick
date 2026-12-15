@@ -68,3 +68,17 @@ func test_ball_arrow_stays_on_safe_border() -> void:
 		var at: Vector2 = edge.get("at", Vector2(-999, -999))
 		var dir: Vector2 = edge.get("dir", Vector2.ZERO)
 		runner.check(area.has_point(at) and is_equal_approx(dir.length(), 1.0), "arrow inside usable viewport")
+
+
+func test_personal_guide_distance_labels_and_priority() -> void:
+	runner.check(PlayGuide.subject_distance(Vector3(1, 0, 1), Vector3(4, 7, 5)) == 5, "ground distance from athlete, not camera or altitude")
+	runner.check(PlayGuide.subject_distance(Vector3.ZERO, Vector3.INF) == -1, "invalid ball has no distance")
+	for area: Rect2 in [Rect2(14, 10, 612, 340), Rect2(24, 18, 1200, 660)]:
+		for dir: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN, Vector2(1, 1).normalized()]:
+			var edge := PlayGuide.edge_indicator(area, area.get_center() + dir * 3000.0)
+			var at: Vector2 = edge["at"]
+			var label_size := Vector2(54, 18)
+			var pos := PlayGuide.indicator_label_position(area, at, dir, label_size)
+			runner.check(area.encloses(Rect2(pos, label_size)), "whole label stays on usable screen")
+			runner.check(not PlayGuide.separate_edge_markers(at, at + Vector2(20, 20)), "ball has priority over crowded pass marker")
+			runner.check(PlayGuide.separate_edge_markers(at, at + Vector2(100, 0)), "separated receiver can be marked")

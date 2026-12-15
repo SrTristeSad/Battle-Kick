@@ -1318,7 +1318,7 @@ func _frame_live_camera(bp: Vector3, traffic_now: bool, dt: float, immediate: bo
 	if subject >= 0:
 		var athlete := sim.players[subject] as SimPlayer
 		var view := views[subject] as PlayerView
-		cam.frame_personal(cam.mode, view.global_position, sim.attack_dir(athlete.team), subject, dt, immediate)
+		cam.frame_personal(cam.mode, view.global_position, sim.attack_dir(athlete.team), subject, dt, immediate, bp if sim.phase == C.PH_PLAY else Vector3.INF)
 		arena.set_personal_camera_scenery(CameraRig.personal_safe_point(sim.field_type, cam.global_position))
 		# The next live/replay pose restores active visibility on every sample.
 		if cam.mode == CameraRig.CAM_FIRST_PERSON:

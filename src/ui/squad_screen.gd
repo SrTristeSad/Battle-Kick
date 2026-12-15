@@ -68,6 +68,14 @@ func _progress(t: TeamData, year: int) -> void:
 	content.add_child(UiTheme.label("Carreira: %d jogos avaliados · Média %s · Recorde %s · +%d atributos" % [
 		int(pd.career.get("rated_matches", 0)), PlayerData.average_rating(pd.career),
 		_best_text(pd.career), int(pd.career.get("upgrade_points", 0))], 20))
+	if not pd.training_records.is_empty():
+		content.add_child(Screen.section("Recordes pessoais de treinamento"))
+		for key in ["kep", "pas", "sht", "tkl", "spd", "spd_gk"]:
+			for level in 4:
+				var id := "%s:%d" % [key, level]
+				if pd.training_records.has(id):
+					var label := _training_record_line(key, level, pd.training_records[id])
+					content.add_child(label)
 	content.add_child(Screen.section("Histórico por temporada"))
 	content.add_child(_progress_line(year, pd.season, pd.overall(t.role_of(athlete_index)), true))
 	for i in range(pd.season_records.size() - 1, -1, -1):
@@ -93,13 +101,17 @@ func _training(c: Career) -> void:
 	content.add_child(Screen.section("Especializações por posição"))
 	for key: String in c.training_choices(athlete_index):
 		var v := pd.stat(key)
-		var btn := UiTheme.button("%s · %s %d → %d" % [Career.TRAINING_NAMES[key], C.STAT_SHORT[key], v, mini(v + 1, C.STAT_MAX)], func(): _train(c, key), 0)
+		var btn := UiTheme.button("%s · Evolução direta · %s %d → %d" % [Career.TRAINING_NAMES[key], C.STAT_SHORT[key], v, mini(v + 1, C.STAT_MAX)], func(): _train(c, key), 0)
 		btn.disabled = not c.can_train(athlete_index, key)
 		content.add_child(btn)
-		var drill := UiTheme.button("Jogar desafio · " + str(CareerDrill.TITLES[key]), func(): _start_drill(c, key), 0)
-		drill.disabled = not c.can_train(athlete_index, key)
+		var drill := UiTheme.button(("Jogar desafio · " if c.can_train(athlete_index, key) else "Praticar sem evolução · ") + str(CareerDrill.TITLES[key]), func(): _start_drill(c, key), 0)
+		drill.disabled = not c.can_practice(athlete_index, key)
 		content.add_child(drill)
-	var note := "Uma sessão a cada três partidas avaliadas do atleta. Cada sessão aumenta um atributo em um ponto, até o limite 20."
+		var level := clampi(int(c.opts.get("difficulty", 1)), 0, 3)
+		var id := PlayerData.training_record_id(key, level, athlete_index == 0)
+		if pd.training_records.has(id):
+			content.add_child(_training_record_line("spd_gk" if key == "spd" and athlete_index == 0 else key, level, pd.training_records[id]))
+	var note := "Uma sessão a cada três partidas avaliadas do atleta. Cada sessão aumenta um atributo em um ponto, até o limite 20. Pratique sem créditos ou com atributo máximo para melhorar recordes; isso não concede pontos."
 	if c.phase == "offseason" or c.next_user_fixture().is_empty():
 		note += " As sessões poderão ser usadas quando houver uma próxima partida."
 	content.add_child(UiTheme.label(note, 18, UiTheme.MUTED))
@@ -117,9 +129,9 @@ func _open_training(i: int, feedback: String = "") -> void:
 
 func _start_drill(c: Career, key: String) -> void:
 	var slot := athlete_index
-	if not c.can_train(slot, key):
+	var token := c.begin_training_drill(slot, key)
+	if token == "":
 		return
-	var token := c.fixture_token()
 	var fx := c.next_user_fixture()
 	var opponent := int(fx[1] if int(fx[0]) == c.user_team else fx[0])
 	var devices := InputRouter.connected_devices()
@@ -134,8 +146,12 @@ func _start_drill(c: Career, key: String) -> void:
 		"street_combat": false, "replays": false, "camera": Game.settings.get("camera_court", 0), "seed": randi(),
 		"title": "Desafio · " + str(CareerDrill.TITLES[key]), "quit_text": "Abandonar desafio"}
 	Game.play_match(cfg, func(result):
-		var awarded: bool = Game.career == c and c.finish_training_drill(slot, key, token, result)
-		var message := "Desafio concluído! +1 atributo." if awarded else "Desafio não premiado. A sessão continua disponível."
+		var receipt: Dictionary = c.finish_training_drill(slot, key, token, result) if Game.career == c else {}
+		var awarded := bool(receipt.get("awarded", false))
+		var recorded := bool(receipt.get("recorded", false))
+		var message := "Desafio concluído! +1 atributo." if awarded else ("Resultado registrado, sem aumento de atributo." if recorded else "Desafio não registrado. Nenhuma sessão consumida.")
+		if bool(receipt.get("personal_best", false)):
+			message += " Novo recorde pessoal!"
 		if key == "kep":
 			var report: Dictionary = result.get("drill", {})
 			if bool(report.get("sequence", false)):
@@ -156,7 +172,7 @@ func _start_drill(c: Career, key: String) -> void:
 			var agility_report: Dictionary = result.get("drill", {})
 			if bool(agility_report.get("agility", false)):
 				message += " Circuito: %d/%d pontos." % [int(agility_report.get("progress", 0)), CareerDrill.AGILITY_GATES]
-		if awarded and not Game.save_career():
+		if recorded and not Game.save_career():
 			message += " Gravação não confirmada."
 		_open_training(slot, message))
 
@@ -165,6 +181,17 @@ func _train(c: Career, key: String) -> void:
 	if c.train_player(athlete_index, key):
 		Game.save_career()
 		_open_training(athlete_index)
+
+
+func _training_record_line(key: String, level: int, row: Dictionary) -> Label:
+	var base := "spd" if key == "spd_gk" else key
+	var name := "Agilidade do goleiro" if key == "spd_gk" else str(Career.TRAINING_NAMES.get(base, base))
+	var best := "%d/5" % int(row["best_score"])
+	if base == "spd" and int(row["best_ticks"]) > 0:
+		best = "%.2f s" % (float(row["best_ticks"]) * C.TICK)
+	var label := UiTheme.label("%s · %s · Recorde %s (T%d) · %d/%d aprovados · %d evoluções" % [name, CareerDrill.SERIES_NAMES[level], best, int(row["best_year"]), int(row["successes"]), int(row["attempts"]), int(row["awards"])], 17, UiTheme.MUTED)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return label
 
 
 func _best_text(data: Dictionary) -> String:

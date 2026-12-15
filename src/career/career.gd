@@ -32,6 +32,8 @@ var achievements := {}           # permanent trophy id -> first proven season
 var rivalry_archive := {}        # completed seasons only, opponent id -> aggregate
 var rivalry_since := 1           # first season with known match-by-match records
 var news: Array = []            # end-of-season lines
+var _training_serial := 0       # ephemeral, never saved
+var _training_pending: Dictionary = {}
 
 
 # ------------------------------------------------------------------ creation
@@ -715,10 +717,12 @@ func training_available(i: int) -> int:
 	return maxi(0, earned - int(pd.career.get("training_sessions", 0)))
 
 
+func can_practice(i: int, key: String) -> bool:
+	return not pending_summary and phase != "offseason" and not next_user_fixture().is_empty() and training_choices(i).has(key)
+
+
 func can_train(i: int, key: String) -> bool:
-	if pending_summary or phase == "offseason" or next_user_fixture().is_empty():
-		return false
-	if not training_choices(i).has(key) or training_available(i) <= 0:
+	if not can_practice(i, key) or training_available(i) <= 0:
 		return false
 	var pd: PlayerData = user().players[i]
 	return pd.stat(key) < C.STAT_MAX
@@ -737,25 +741,41 @@ func train_player(i: int, key: String) -> bool:
 	return true
 
 
-func finish_training_drill(i: int, key: String, token: String, result: Dictionary) -> bool:
-	if token == "" or token != fixture_token() or bool(result.get("aborted", true)):
-		return false
+func begin_training_drill(i: int, key: String) -> String:
+	if not can_practice(i, key):
+		return ""
+	_training_serial += 1
+	var fixture := fixture_token()
+	var token := "%s/treino/%d" % [fixture, _training_serial]
+	_training_pending = {"token": token, "fixture": fixture, "slot": i, "key": key,
+		"difficulty": clampi(int(opts.get("difficulty", 1)), 0, 3), "player": user().players[i]}
+	return token
+
+
+func finish_training_drill(i: int, key: String, token: String, result: Dictionary) -> Dictionary:
+	var response := {"recorded": false, "awarded": false, "personal_best": false}
+	if token == "" or token != str(_training_pending.get("token", "")):
+		return response
+	# Consume the launch token before inspecting the report. One callback,
+	# including an aborted or malformed result, can resolve this launch.
+	var attempt := _training_pending
+	_training_pending = {}
+	if bool(result.get("aborted", true)) or attempt["fixture"] != fixture_token() or attempt["slot"] != i or attempt["key"] != key or not can_practice(i, key):
+		return response
+	if user().players[i] != attempt["player"] or int(attempt["difficulty"]) != clampi(int(opts.get("difficulty", 1)), 0, 3):
+		return response
 	var report: Variant = result.get("drill", {})
-	if not report is Dictionary or int(report.get("slot", -1)) != i or str(report.get("key", "")) != key:
-		return false
-	if key == "kep" and (not bool(report.get("sequence", false)) or int(report.get("difficulty", -1)) != clampi(int(opts.get("difficulty", 1)), 0, 3)):
-		return false
-	if key == "sht" and (not bool(report.get("precision", false)) or int(report.get("difficulty", -1)) != clampi(int(opts.get("difficulty", 1)), 0, 3)):
-		return false
-	if key == "pas" and (not bool(report.get("passing", false)) or int(report.get("difficulty", -1)) != clampi(int(opts.get("difficulty", 1)), 0, 3)):
-		return false
-	if key == "tkl" and (not bool(report.get("defending", false)) or int(report.get("difficulty", -1)) != clampi(int(opts.get("difficulty", 1)), 0, 3)):
-		return false
-	if key == "spd" and (not bool(report.get("agility", false)) or int(report.get("difficulty", -1)) != clampi(int(opts.get("difficulty", 1)), 0, 3)):
-		return false
-	if not CareerDrill.passed(report):
-		return false
-	return train_player(i, key)
+	if not report is Dictionary:
+		return response
+	var summary := CareerDrill.record_summary(report)
+	if summary.is_empty() or int(summary["slot"]) != i or str(summary["key"]) != key or int(summary["difficulty"]) != int(attempt["difficulty"]):
+		return response
+	var awarded := bool(summary["passed"]) and train_player(i, key)
+	var pd: PlayerData = user().players[i]
+	response["recorded"] = true
+	response["awarded"] = awarded
+	response["personal_best"] = pd.record_training(key, int(summary["difficulty"]), i == 0, season, int(summary["score"]), bool(summary["passed"]), awarded, int(summary["ticks"]))
+	return response
 
 
 # ------------------------------------------------------------------ leaders

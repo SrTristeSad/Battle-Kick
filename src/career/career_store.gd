@@ -73,6 +73,8 @@ static func _valid_player(value: Variant) -> bool:
 	var spent := int(career.get("training_sessions", 0))
 	if spent * Career.TRAINING_MATCHES > int(career.get("rated_matches", 0)) or int(season.get("training_sessions", 0)) > spent:
 		return false
+	if not PlayerData.valid_training_records(value.get("training_records", {}), spent):
+		return false
 	var records: Variant = value.get("season_records", [])
 	if not records is Array or records.size() > PlayerData.HISTORY_LIMIT:
 		return false

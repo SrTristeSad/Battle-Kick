@@ -615,82 +615,81 @@ func result() -> Dictionary:
 	return report
 
 
-static func passed(report: Dictionary) -> bool:
+static func _whole(value: Variant, low: int, high: int) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value) >= float(low) and float(value) <= float(high) and floorf(float(value)) == float(value)
+
+
+static func record_summary(report: Dictionary) -> Dictionary:
+	# Only finished, structured exercises can be archived or rewarded.
+	# Failures are legitimate records; partial/contradictory reports are not.
 	var k := str(report.get("key", ""))
+	var slot_value: Variant = report.get("slot", -1)
+	var level_value: Variant = report.get("difficulty", -1)
 	var value: Variant = report.get("progress", -1)
-	if bool(report.get("agility", false)):
-		var slot_id := int(report.get("slot", -1))
-		var level: Variant = report.get("difficulty", -1)
+	var declared: Variant = report.get("completed")
+	if not _whole(slot_value, 0, 5) or not _whole(level_value, 0, 3) or not _whole(value, 0, 5) or not declared is bool:
+		return {}
+	var athlete := int(slot_value)
+	var level := int(level_value)
+	var score := int(value)
+	var mode: String = {"kep": "sequence", "sht": "precision", "pas": "passing", "tkl": "defending", "spd": "agility"}.get(k, "")
+	if mode == "" or (k == "kep" and athlete != 0) or (k in ["sht", "tkl"] and athlete == 0):
+		return {}
+	for flag in ["sequence", "precision", "passing", "defending", "agility"]:
+		var enabled: Variant = report.get(flag, false)
+		if not enabled is bool or enabled != (flag == mode):
+			return {}
+	var success := false
+	var adjusted := 0
+	if k == "spd":
 		var elapsed: Variant = report.get("elapsed_ticks", -1)
 		var contacts: Variant = report.get("cone_contacts", -1)
-		if k != "spd" or slot_id < 0 or slot_id > 5 or report.get("reason") != "complete" or not bool(report.get("completed", false)):
-			return false
-		for number in [level, elapsed, contacts, value]:
-			if not (number is int or number is float) or not is_finite(float(number)) or float(number) < 0.0 or float(number) != floorf(float(number)):
-				return false
-		if float(level) > 3.0 or float(elapsed) < 1.0 or float(elapsed) > float(agility_limit_ticks(int(level), slot_id == 0)) or float(contacts) > float(agility_cones(slot_id == 0).size()) or float(value) != float(AGILITY_GATES):
-			return false
-		return int(elapsed) + int(contacts) * AGILITY_PENALTY_TICKS <= agility_limit_ticks(int(level), slot_id == 0)
-	if bool(report.get("defending", false)):
+		var limit := agility_limit_ticks(level, athlete == 0)
+		if not _whole(elapsed, 1, roundi(DURATION / C.TICK)) or not _whole(contacts, 0, agility_cones(athlete == 0).size()):
+			return {}
+		adjusted = int(elapsed) + int(contacts) * AGILITY_PENALTY_TICKS
+		var reason := str(report.get("reason", ""))
+		if reason == "complete":
+			if score != AGILITY_GATES or adjusted > limit:
+				return {}
+			success = true
+		elif reason == "timeout":
+			if adjusted < limit:
+				return {}
+		elif reason != "lost" or athlete == 0:
+			return {}
+	else:
 		var rows: Variant = report.get("outcomes", [])
-		var level: Variant = report.get("difficulty", -1)
-		var slot_id := int(report.get("slot", -1))
-		if k != "tkl" or slot_id < 1 or slot_id > 5 or not rows is Array or rows.size() != SERIES_SIZE:
-			return false
-		if not (level is int or level is float) or not is_finite(float(level)) or float(level) < 0.0 or float(level) > 3.0 or floorf(float(level)) != float(level):
-			return false
+		if not rows is Array or rows.size() != SERIES_SIZE:
+			return {}
+		var allowed: Array = {"kep": ["save", "goal", "miss"], "sht": ["hit", "goal", "miss"], "pas": ["hit", "wrong", "intercept", "miss"], "tkl": ["tackle", "intercept", "foul", "escaped", "miss"]}[k]
 		var hits := 0
 		for i in rows.size():
 			var row: Variant = rows[i]
-			if row not in ["tackle", "intercept", "foul", "escaped", "miss"]:
-				return false
-			if row == "intercept" and not bool(defense_profile(i)["pass"]):
-				return false
-			if row in ["tackle", "intercept"]:
+			if not row is String or row not in allowed:
+				return {}
+			if k == "tkl" and row == "intercept" and not bool(defense_profile(i)["pass"]):
+				return {}
+			if (k == "kep" and row == "save") or (k == "tkl" and row in ["tackle", "intercept"]) or (k in ["sht", "pas"] and row == "hit"):
 				hits += 1
-		return bool(report.get("completed", false)) and (value is int or value is float) and float(value) == float(hits) and hits >= int(DEFENSE_REQUIRED[int(level)])
-	if bool(report.get("passing", false)):
-		var rows: Variant = report.get("outcomes", [])
-		var level: Variant = report.get("difficulty", -1)
-		var slot_id := int(report.get("slot", -1))
-		if k != "pas" or slot_id < 0 or slot_id > 5 or not rows is Array or rows.size() != SERIES_SIZE:
-			return false
-		if not (level is int or level is float) or not is_finite(float(level)) or float(level) < 0.0 or float(level) > 3.0 or floorf(float(level)) != float(level):
-			return false
-		var hits := 0
-		for row in rows:
-			if row not in ["hit", "wrong", "intercept", "miss"]:
-				return false
-			if row == "hit":
-				hits += 1
-		return bool(report.get("completed", false)) and (value is int or value is float) and float(value) == float(hits) and hits >= int(PASS_REQUIRED[int(level)])
-	if bool(report.get("precision", false)):
-		var rows: Variant = report.get("outcomes", [])
-		var level: Variant = report.get("difficulty", -1)
-		var slot_id := int(report.get("slot", -1))
-		if k != "sht" or slot_id < 1 or slot_id > 5 or not rows is Array or rows.size() != SERIES_SIZE:
-			return false
-		if not (level is int or level is float) or not is_finite(float(level)) or float(level) < 0.0 or float(level) > 3.0 or floorf(float(level)) != float(level):
-			return false
-		var hits := 0
-		for row in rows:
-			if row not in ["hit", "goal", "miss"]:
-				return false
-			if row == "hit":
-				hits += 1
-		return bool(report.get("completed", false)) and (value is int or value is float) and float(value) == float(hits) and hits >= int(FINISH_REQUIRED[int(level)])
-	if bool(report.get("sequence", false)):
-		var rows: Variant = report.get("outcomes", [])
-		var level: Variant = report.get("difficulty", -1)
-		if k != "kep" or int(report.get("slot", -1)) != 0 or not bool(report.get("manual_keeper", false)) or not rows is Array or rows.size() != SERIES_SIZE:
-			return false
-		if not (level is int or level is float) or not is_finite(float(level)) or float(level) < 0.0 or float(level) > 3.0 or floorf(float(level)) != float(level):
-			return false
-		var saves := 0
-		for row in rows:
-			if row not in ["save", "goal", "miss"]:
-				return false
-			if row == "save":
-				saves += 1
-		return bool(report.get("completed", false)) and (value is int or value is float) and float(value) == float(saves) and saves >= required_saves(int(level))
+		if k == "kep" and report.get("manual_keeper", false) != true:
+			return {}
+		if hits != score:
+			return {}
+		var required: Array = {"kep": SERIES_REQUIRED, "sht": FINISH_REQUIRED, "pas": PASS_REQUIRED, "tkl": DEFENSE_REQUIRED}[k]
+		success = hits >= int(required[level])
+	if declared != success:
+		return {}
+	return {"slot": athlete, "key": k, "difficulty": level, "score": score, "passed": success, "ticks": adjusted if success else 0}
+
+
+static func passed(report: Dictionary) -> bool:
+	for flag in ["sequence", "precision", "passing", "defending", "agility"]:
+		if report.has(flag):
+			var summary := record_summary(report)
+			return not summary.is_empty() and bool(summary["passed"])
+	# Standalone legacy counter exercises remain usable by their tests,
+	# but the career requires the complete structured report above.
+	var k := str(report.get("key", ""))
+	var value: Variant = report.get("progress", -1)
 	return TARGETS.has(k) and bool(report.get("completed", false)) and (value is int or value is float) and is_finite(float(value)) and float(value) >= float(TARGETS[k]) and (k != "kep" or (int(report.get("slot", -1)) == 0 and bool(report.get("manual_keeper", false))))

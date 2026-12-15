@@ -23,6 +23,8 @@ const HISTORY_LIMIT := 10
 const RECORD_KEYS := ["year", "apps", "goals", "assists", "tackles", "saves", "rated_matches", "rating_tenths", "best_rating", "upgrade_points", "overall_tenths"]
 var season_records: Array[Dictionary] = []
 var training_focus := ""
+var training_records: Dictionary = {}
+const TRAINING_RECORD_TYPES := ["kep", "pas", "sht", "tkl", "spd", "spd_gk"]
 
 
 func _init() -> void:
@@ -119,6 +121,66 @@ static func valid_season_record(value: Variant) -> bool:
 	return int(value["year"]) > 0
 
 
+static func training_record_id(key: String, level: int, keeper: bool) -> String:
+	return ("%s:%d" % ["spd_gk" if key == "spd" and keeper else key, level])
+
+
+static func _record_integer(value: Variant, low: int, high: int) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value) >= float(low) and float(value) <= float(high) and floorf(float(value)) == float(value)
+
+
+static func valid_training_records(value: Variant, sessions: int) -> bool:
+	if not value is Dictionary or value.size() > TRAINING_RECORD_TYPES.size() * 4:
+		return false
+	var award_sum := 0
+	for id in value:
+		if not id is String:
+			return false
+		var parts := str(id).split(":")
+		if parts.size() != 2 or not TRAINING_RECORD_TYPES.has(parts[0]) or parts[1] not in ["0", "1", "2", "3"]:
+			return false
+		var row: Variant = value[id]
+		if not row is Dictionary:
+			return false
+		for key in ["attempts", "successes", "awards"]:
+			if not _record_integer(row.get(key), 0, 1000000000):
+				return false
+		if not _record_integer(row.get("best_score"), 0, 5) or not _record_integer(row.get("best_ticks"), 0, 1080) or not _record_integer(row.get("best_year"), 1, 1000000):
+			return false
+		var attempts := int(row["attempts"])
+		var successes := int(row["successes"])
+		var awards := int(row["awards"])
+		var ticks := int(row["best_ticks"])
+		var score := int(row["best_score"])
+		var agility := parts[0] in ["spd", "spd_gk"]
+		if attempts < 1 or awards > successes or successes > attempts:
+			return false
+		if agility:
+			if (successes > 0 and (ticks <= 0 or score != 5)) or (successes == 0 and ticks != 0):
+				return false
+		elif ticks != 0:
+			return false
+		award_sum += awards
+	return award_sum <= sessions
+
+
+func record_training(key: String, level: int, keeper: bool, year: int, score: int, success: bool, awarded: bool, ticks: int = 0) -> bool:
+	var id := training_record_id(key, level, keeper)
+	var row: Dictionary = training_records.get(id, {"attempts": 0, "successes": 0, "awards": 0, "best_score": 0, "best_ticks": 0, "best_year": year})
+	var best := int(row["attempts"]) == 0 or score > int(row["best_score"])
+	if success and ticks > 0 and (int(row["best_ticks"]) == 0 or ticks < int(row["best_ticks"])):
+		row["best_ticks"] = ticks
+		best = true
+	row["best_score"] = maxi(int(row["best_score"]), score)
+	row["attempts"] = int(row["attempts"]) + 1
+	row["successes"] = int(row["successes"]) + (1 if success else 0)
+	row["awards"] = int(row["awards"]) + (1 if awarded else 0)
+	if best:
+		row["best_year"] = year
+	training_records[id] = row
+	return best
+
+
 func to_dict() -> Dictionary:
 	return {
 		"name": name, "number": number, "stats": stats.duplicate(),
@@ -126,6 +188,7 @@ func to_dict() -> Dictionary:
 		"body_shape": body_shape, "face_shape": face_shape,
 		"season": season.duplicate(), "career": career.duplicate(),
 		"season_records": season_records.duplicate(true), "training_focus": training_focus,
+		"training_records": training_records.duplicate(true),
 	}
 
 
@@ -150,6 +213,9 @@ static func from_dict(d: Dictionary) -> PlayerData:
 		p.career[k] = int(ca.get(k, 0))
 	var focus := str(d.get("training_focus", ""))
 	p.training_focus = focus if C.STAT_KEYS.has(focus) else ""
+	var training: Variant = d.get("training_records", {})
+	if valid_training_records(training, int(p.career["training_sessions"])):
+		p.training_records = training.duplicate(true)
 	var records: Variant = d.get("season_records", [])
 	if records is Array:
 		var last_year := 0

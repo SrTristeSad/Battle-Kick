@@ -26,18 +26,21 @@ func test_career_drill_slot_and_simulated_actions() -> void:
 func test_career_drill_award_and_no_fixture_progress() -> void:
 	var c := Career.create(418)
 	var pd: PlayerData = c.user().players[1]
-	for i in 3:
+	for i in 6:
 		pd.record_rating(7.0)
-	var token := c.fixture_token()
+	var fixture := c.fixture_token()
 	var key := "spd"
+	var token := c.begin_training_drill(1, key)
 	var report := {"slot": 1, "key": key, "agility": true, "difficulty": int(c.opts.get("difficulty", 1)), "progress": 5.0, "elapsed_ticks": 300, "cone_contacts": 0, "reason": "complete", "completed": true}
 	var result := {"aborted": false, "drill": report}
 	var before := pd.stat(key)
-	runner.check(not c.finish_training_drill(1, key, token, {"aborted": true, "drill": report}), "abandoned challenge cannot reward")
-	runner.check(not c.finish_training_drill(1, key, "old", result), "stale fixture rejected")
-	runner.check(c.finish_training_drill(1, key, token, result), "valid challenge spends earned session")
-	runner.check(pd.stat(key) == before + 1 and c.fixture_token() == token and c.matchday == 0, "no official match recorded")
-	runner.check(not c.finish_training_drill(1, key, token, result), "spent session cannot reward twice")
+	runner.check(not c.finish_training_drill(1, key, token, {"aborted": true, "drill": report})["recorded"], "abandoned challenge cannot reward")
+	runner.check(not c.finish_training_drill(1, key, token, result)["recorded"], "aborted launch consumed")
+	token = c.begin_training_drill(1, key)
+	runner.check(not c.finish_training_drill(1, key, "old", result)["recorded"], "stale launch rejected")
+	runner.check(c.finish_training_drill(1, key, token, result)["awarded"], "valid challenge spends earned session")
+	runner.check(pd.stat(key) == before + 1 and c.fixture_token() == fixture and c.matchday == 0, "no official match recorded")
+	runner.check(c.training_available(1) == 1 and not c.finish_training_drill(1, key, token, result)["awarded"], "replayed callback cannot spend second credit")
 	runner.check(not CareerDrill.passed({"slot": 0, "key": "kep", "progress": 2, "manual_keeper": false, "completed": true}), "keeper AI alone insufficient")
 
 
@@ -159,14 +162,16 @@ func test_keeper_series_career_reward_uses_difficulty_and_earned_session() -> vo
 	var p: PlayerData = c.user().players[0]
 	for i in 3:
 		p.record_rating(7.0)
-	var token := c.fixture_token()
+	var fixture := c.fixture_token()
 	var report := {"slot": 0, "key": "kep", "manual_keeper": true, "sequence": true, "difficulty": 1, "progress": 3, "completed": true, "outcomes": ["save", "save", "goal", "miss", "save"]}
 	var before := p.stat("kep")
 	c.opts["difficulty"] = 3
-	runner.check(not c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report}), "difficulty mismatch")
+	var token := c.begin_training_drill(0, "kep")
+	runner.check(not c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report})["recorded"], "difficulty mismatch")
 	c.opts["difficulty"] = 1
-	runner.check(c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report}), "series spends one session")
-	runner.check(p.stat("kep") == before + 1 and c.fixture_token() == token and not c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report}), "isolated reward only once")
+	token = c.begin_training_drill(0, "kep")
+	runner.check(c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report})["awarded"], "series spends one session")
+	runner.check(p.stat("kep") == before + 1 and c.fixture_token() == fixture and not c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report})["awarded"], "isolated reward only once")
 
 
 func test_keeper_dive_input_buffer_and_expiration() -> void:
@@ -532,3 +537,85 @@ func test_agility_lost_ball_no_reward() -> void:
 	drill.before_tick(sim)
 	drill.after_tick(sim)
 	runner.check(drill.agility_done and drill.agility_reason == "lost" and not CareerDrill.passed(drill.result()), "possession loss ends outfield course")
+
+
+func test_training_records_free_practice_and_save_roundtrip() -> void:
+	var c := Career.create(437)
+	var pd: PlayerData = c.user().players[1]
+	c.opts["difficulty"] = 1
+	var before := pd.stat("spd")
+	var key := "spd"
+	var report := {"slot": 1, "key": key, "agility": true, "difficulty": 1, "progress": 5, "elapsed_ticks": 420, "cone_contacts": 1, "reason": "complete", "completed": true}
+	runner.check(c.can_practice(1, key) and not c.can_train(1, key), "free practice allowed before any credits")
+	var receipt := c.finish_training_drill(1, key, c.begin_training_drill(1, key), {"aborted": false, "drill": report})
+	runner.check(receipt["recorded"] and receipt["personal_best"] and not receipt["awarded"] and pd.stat(key) == before, "free successful attempt only earns record")
+	var id := PlayerData.training_record_id(key, 1, false)
+	runner.check(int(pd.training_records[id]["best_ticks"]) == 510, "record includes cone penalty")
+	report["elapsed_ticks"] = 380
+	report["cone_contacts"] = 0
+	for i in 3:
+		pd.record_rating(7.0)
+	receipt = c.finish_training_drill(1, key, c.begin_training_drill(1, key), {"aborted": false, "drill": report})
+	runner.check(receipt["recorded"] and receipt["personal_best"] and receipt["awarded"] and pd.stat(key) == before + 1, "credit spent on successful new attempt")
+	report["progress"] = 3
+	report["elapsed_ticks"] = 900
+	report["reason"] = "timeout"
+	report["completed"] = false
+	receipt = c.finish_training_drill(1, key, c.begin_training_drill(1, key), {"aborted": false, "drill": report})
+	var row: Dictionary = pd.training_records[id]
+	runner.check(receipt["recorded"] and not receipt["awarded"] and not receipt["personal_best"] and int(row["attempts"]) == 3 and int(row["successes"]) == 2 and int(row["awards"]) == 1 and int(row["best_ticks"]) == 380, "failure recorded without replacing personal best")
+	var snapshot := JSON.parse_string(JSON.stringify(c.to_dict()))
+	runner.check(CareerStore.valid(snapshot), "records survive strict save validation")
+	var restored := Career.from_dict(snapshot)
+	var rp: PlayerData = restored.user().players[1]
+	runner.check(rp.training_records[id] == row and restored.training_available(1) == 0, "records and credits survive roundtrip")
+	rp.reset_season()
+	runner.check(rp.training_records[id] == row, "personal best survives season reset")
+	var legacy := c.to_dict().duplicate(true)
+	legacy["teams"][c.user_team]["players"][1].erase("training_records")
+	runner.check(CareerStore.valid(legacy), "old saves remain valid")
+	var invalid := c.to_dict().duplicate(true)
+	invalid["teams"][c.user_team]["players"][1]["training_records"][id]["awards"] = 2
+	runner.check(not CareerStore.valid(invalid), "record cannot claim excess awarded sessions")
+
+
+func test_training_report_audit_all_specializations() -> void:
+	var cases := [
+		{"slot": 0, "key": "kep", "sequence": true, "manual_keeper": true, "outcomes": ["save", "save", "save", "save", "save"]},
+		{"slot": 5, "key": "sht", "precision": true, "outcomes": ["hit", "hit", "hit", "hit", "hit"]},
+		{"slot": 0, "key": "pas", "passing": true, "outcomes": ["hit", "hit", "hit", "hit", "hit"]},
+		{"slot": 1, "key": "tkl", "defending": true, "outcomes": ["tackle", "intercept", "tackle", "intercept", "tackle"]},
+		{"slot": 0, "key": "spd", "agility": true, "elapsed_ticks": 300, "cone_contacts": 0, "reason": "complete"},
+		{"slot": 5, "key": "spd", "agility": true, "elapsed_ticks": 300, "cone_contacts": 0, "reason": "complete"},
+	]
+	for level in 4:
+		for template in cases:
+			var report: Dictionary = template.duplicate(true)
+			report["difficulty"] = level
+			report["progress"] = 5
+			report["completed"] = true
+			runner.check(CareerDrill.passed(report) and not CareerDrill.record_summary(report).is_empty(), "valid full report for every specialization and difficulty")
+			var malformed := report.duplicate(true)
+			malformed["difficulty"] = 1.5
+			runner.check(CareerDrill.record_summary(malformed).is_empty(), "fractional difficulty rejected")
+			malformed = report.duplicate(true)
+			malformed["completed"] = false
+			runner.check(CareerDrill.record_summary(malformed).is_empty(), "contradictory success rejected")
+			malformed = report.duplicate(true)
+			malformed["progress"] = 6
+			runner.check(CareerDrill.record_summary(malformed).is_empty(), "out-of-range score rejected")
+
+
+func test_training_record_difficulty_isolation_and_max_attribute() -> void:
+	var c := Career.create(438)
+	var pd: PlayerData = c.user().players[1]
+	pd.stats["spd"] = C.STAT_MAX
+	for i in 6:
+		pd.record_rating(7.0)
+	for level in [0, 3]:
+		c.opts["difficulty"] = level
+		var report := {"slot": 1, "key": "spd", "agility": true, "difficulty": level, "progress": 5, "elapsed_ticks": 300, "cone_contacts": 0, "reason": "complete", "completed": true}
+		var token := c.begin_training_drill(1, "spd")
+		var receipt := c.finish_training_drill(1, "spd", token, {"aborted": false, "drill": report})
+		runner.check(receipt["recorded"] and not receipt["awarded"] and receipt["personal_best"], "maxed player can practice without spending credit")
+	runner.check(pd.training_records.size() == 2 and c.training_available(1) == 2, "records separate by difficulty; no credits wasted")

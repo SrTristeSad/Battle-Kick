@@ -157,16 +157,27 @@ func buffer(action: int, dir: Vector2) -> void:
 	buf_dir = dir
 
 
-func steer(desired: Vector2, dt: float, speed_mul: float = 1.0) -> void:
+func steer(desired: Vector2, dt: float, speed_mul: float = 1.0, response_mul: float = 1.0) -> void:
 	## Accelerates toward desired velocity (desired is a velocity, not a direction).
 	var maxv := max_speed() * speed_mul
 	if desired.length() > maxv:
 		desired = desired.normalized() * maxv
 	var dv := desired - vel
-	var step := accel() * dt
+	var step := accel() * maxf(dt, 0.0) * response_mul
 	if dv.length() > step:
 		dv = dv.normalized() * step
 	vel += dv
+
+
+func steer_controlled(desired: Vector2, dt: float) -> void:
+	# Keep AI and special movement tuning unchanged. A released stick brakes
+	# faster, while a deliberate cut across the current velocity reacts sooner.
+	var response := 1.0
+	if desired.length_squared() < 0.0001:
+		response = C.CONTROL_BRAKE_MUL
+	elif vel.length_squared() > 0.16 and vel.dot(desired) <= 0.0:
+		response = C.CONTROL_TURN_MUL
+	steer(desired, dt, 1.0, response)
 
 
 func update_facing(dt: float) -> void:

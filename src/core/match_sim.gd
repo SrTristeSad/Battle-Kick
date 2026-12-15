@@ -740,7 +740,7 @@ func _human_control(h: Dictionary, dt: float) -> void:
 			p.steer(p.skill_dir * p.max_speed() * burst * mul, dt, burst)
 			return
 		p.skill_t = 0.0
-	p.steer(mv * p.max_speed() * mul, dt)
+	p.steer_controlled(mv * p.max_speed() * mul, dt)
 	var dir := human_pass_direction(p, mv)
 	if has_ball:
 		if inp.pass_pressed:
@@ -1290,6 +1290,23 @@ func _street_steal_multiplier(carrier: SimPlayer, challenger: SimPlayer, at: Vec
 	return 1.0
 
 
+func _court_control_target(p: SimPlayer) -> Vector2:
+	# Preserve the centre mark while stationary, extend the running touch and
+	# alternate feet only while moving. AI and dead-ball positioning stay unchanged.
+	var ratio := clampf(p.vel.length() / maxf(p.max_speed(), 0.01), 0.0, 1.0)
+	var cadence := sin(time_played * TAU * 2.2 + float(p.index) * 0.4)
+	return p.pos + p.facing * lerpf(C.DRIBBLE_OFFSET, C.COURT_DRIBBLE_RUN, ratio) + p.facing.orthogonal() * (C.COURT_DRIBBLE_LATERAL * cadence * ratio)
+
+
+static func controlled_ball_step(current: Vector2, target: Vector2, carrier: Vector2, velocity: Vector2, dt: float = C.TICK) -> Vector2:
+	# Transport the existing touch with the runner before correcting towards
+	# the next foot. This avoids a persistent trailing ball at running speed.
+	# Bound the offset after sharp direction changes or possession transfers.
+	var carried := current + velocity * maxf(dt, 0.0) * C.CONTROL_BALL_LEAD
+	var next := carried.lerp(target, C.CONTROL_BALL_CORRECTION)
+	return carrier + (next - carrier).limit_length(C.CONTROL_BALL_MAX_REACH)
+
+
 func _keep_ball_with_owner() -> void:
 	if ball.owner < 0:
 		return
@@ -1299,7 +1316,10 @@ func _keep_ball_with_owner() -> void:
 		ball.pos = Vector3(hp.x, 1.05, hp.y)
 		ball.vel = Vector3.ZERO
 		return
+	var controlled_run := p.human >= 0 and phase == C.PH_PLAY and p.state == C.ST_RUN
 	var target := _street_dribble_target(p) if field_type == C.FIELD_STREET else p.pos + p.facing * C.DRIBBLE_OFFSET
+	if controlled_run and field_type == C.FIELD_COURT:
+		target = _court_control_target(p)
 	if p.skill_t > 0.0:
 		# Close ball control during the feint; retain the ordinary ball clamp.
 		target = p.pos + p.skill_dir * 0.43
@@ -1321,8 +1341,14 @@ func _keep_ball_with_owner() -> void:
 		return
 	target.x = clampf(target.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
 	target.y = clampf(target.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
-	ball.pos.x = lerpf(ball.pos.x, target.x, 0.55)
-	ball.pos.z = lerpf(ball.pos.z, target.y, 0.55)
+	# Do not modify the existing shielding, skill, wind-up or set-piece rules.
+	if controlled_run and p.skill_t <= 0.0 and not is_shielding(p) and not penalty_lock:
+		var next := controlled_ball_step(ball_flat(), target, p.pos, p.vel)
+		ball.pos.x = clampf(next.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
+		ball.pos.z = clampf(next.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
+	else:
+		ball.pos.x = lerpf(ball.pos.x, target.x, 0.55)
+		ball.pos.z = lerpf(ball.pos.z, target.y, 0.55)
 	ball.pos.y = C.BALL_R
 	ball.vel = Vector3(p.vel.x, 0.0, p.vel.y)
 	ball.spin += p.vel.length() * C.TICK / C.BALL_R

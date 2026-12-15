@@ -105,10 +105,18 @@ const PLAYER_ACCEL := 30.0
 const BASE_SPEED := 4.6
 const SPEED_PER_STAT := 0.19      # speed 5 -> 5.6 m/s, 10 -> 6.5, 15 -> 7.5, 20 -> 8.4
 const ACCEL_PER_STAT := 0.6
+# Human input response: more deliberate stops and sharper cuts without raising top speed.
+const CONTROL_BRAKE_MUL := 1.45
+const CONTROL_TURN_MUL := 1.30
 const CARRY_SPEED_MUL := 0.84     # running with the ball is clearly slower than the pass
 const CONTROL_DIST := 0.72
 const CONTROL_MAX_Y := 0.9
 const DRIBBLE_OFFSET := 0.58
+const COURT_DRIBBLE_RUN := 0.75
+const COURT_DRIBBLE_LATERAL := 0.065
+const CONTROL_BALL_MAX_REACH := 0.92
+const CONTROL_BALL_LEAD := 0.8
+const CONTROL_BALL_CORRECTION := 0.55
 # Street footwork is tuned independently of the six-a-side court.
 const STREET_DRIBBLE_CLOSE := 0.47
 const STREET_DRIBBLE_RUN := 0.69

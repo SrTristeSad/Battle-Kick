@@ -4,6 +4,7 @@ extends Screen
 
 var show_career := false
 var show_progress := false
+var show_training := false
 var athlete_index := 0
 
 
@@ -11,11 +12,17 @@ func _ready() -> void:
 	var c: Career = Game.career
 	var t := c.user()
 	base("Elenco", "%s · %s · nível %.1f" % [t.name, UiTheme.stars_text(t.stars()), t.rating()], 960.0)
-	content.add_child(Screen.cycler("Estatísticas", ["Temporada", "Carreira", "Evolução"], 2 if show_progress else (1 if show_career else 0), func(i):
+	content.add_child(Screen.cycler("Estatísticas", ["Temporada", "Carreira", "Evolução", "Treinamento"], 3 if show_training else (2 if show_progress else (1 if show_career else 0)), func(i):
 		var s := SquadScreen.new()
 		s.show_career = i == 1
 		s.show_progress = i == 2
+		s.show_training = i == 3
 		Game.show_menu(s), 360))
+	if show_training:
+		_training(c)
+		footer.add_child(UiTheme.button("Voltar", back, 200))
+		focus_first()
+		return
 	if show_progress:
 		_progress(t, c.season)
 		footer.add_child(UiTheme.button("Voltar", back, 200))
@@ -66,6 +73,45 @@ func _progress(t: TeamData, year: int) -> void:
 		var row: Dictionary = pd.season_records[i]
 		content.add_child(_progress_line(int(row["year"]), row, float(row["overall_tenths"]) / 10.0, false))
 	content.add_child(UiTheme.label("Até dez temporadas concluídas. Notas e ganhos só são registrados a partir dos dados disponíveis.", 17, UiTheme.MUTED))
+
+
+func _training(c: Career) -> void:
+	var t := c.user()
+	var names: Array = []
+	for i in 6:
+		var player: PlayerData = t.players[i]
+		names.append("%d · %s" % [player.number, player.name])
+	content.add_child(Screen.cycler("Atleta", names, athlete_index, func(i): _open_training(i), 500))
+	var pd: PlayerData = t.players[athlete_index]
+	content.add_child(UiTheme.label("%s · Nível %.1f" % [C.role_name(t.role_of(athlete_index)), pd.overall(t.role_of(athlete_index))], 24, UiTheme.ACCENT2))
+	var available := c.training_available(athlete_index)
+	content.add_child(UiTheme.label("Sessões disponíveis: %d · Concluídas na carreira: %d" % [available, int(pd.career.get("training_sessions", 0))], 22))
+	content.add_child(UiTheme.label("Último foco: " + str(Career.TRAINING_NAMES.get(pd.training_focus, "Nenhum")), 18, UiTheme.MUTED))
+	content.add_child(Screen.section("Especializações por posição"))
+	for key: String in c.training_choices(athlete_index):
+		var v := pd.stat(key)
+		var btn := UiTheme.button("%s · %s %d → %d" % [Career.TRAINING_NAMES[key], C.STAT_SHORT[key], v, mini(v + 1, C.STAT_MAX)], func(): _train(c, key), 0)
+		btn.disabled = not c.can_train(athlete_index, key)
+		content.add_child(btn)
+	var note := "Uma sessão a cada três partidas avaliadas do atleta. Cada sessão aumenta um atributo em um ponto, até o limite 20."
+	if c.phase == "offseason" or c.next_user_fixture().is_empty():
+		note += " As sessões poderão ser usadas quando houver uma próxima partida."
+	content.add_child(UiTheme.label(note, 18, UiTheme.MUTED))
+	if Game.career_save_error:
+		content.add_child(UiTheme.label("Gravação não confirmada. Salve antes de sair.", 18, Color("fca5a5")))
+
+
+func _open_training(i: int) -> void:
+	var screen := SquadScreen.new()
+	screen.show_training = true
+	screen.athlete_index = i
+	Game.show_menu(screen)
+
+
+func _train(c: Career, key: String) -> void:
+	if c.train_player(athlete_index, key):
+		Game.save_career()
+		_open_training(athlete_index)
 
 
 func _best_text(data: Dictionary) -> String:

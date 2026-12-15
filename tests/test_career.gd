@@ -176,3 +176,32 @@ func test_player_history_and_rating() -> void:
 	old["career"].erase("rating_tenths")
 	var legacy := PlayerData.from_dict(old)
 	runner.check(legacy.season_records.is_empty() and PlayerData.average_rating(legacy.career) == "—", "no invented legacy ratings")
+
+
+func test_individual_training_earned_sessions_and_limits() -> void:
+	var c := _new()
+	var pd: PlayerData = c.user().players[0]
+	var before := pd.stat("kep")
+	runner.check(not c.train_player(0, "kep"), "no unearned sessions")
+	for i in 3:
+		pd.record_rating(7.0)
+	runner.check(c.training_available(0) == 1 and not c.can_train(1, "kep"), "credits are individual")
+	runner.check(not c.train_player(0, "sht") and not c.train_player(-1, "kep"), "role and slot validated")
+	runner.check(c.train_player(0, "kep") and pd.stat("kep") == before + 1, "training raises chosen attribute")
+	runner.check(c.training_available(0) == 0 and not c.train_player(0, "kep"), "cannot repeat spent session")
+	runner.check(int(pd.career["training_sessions"]) == 1 and int(pd.career["upgrade_points"]) == 1 and pd.training_focus == "kep", "training tracked")
+	var restored := Career.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	var rp: PlayerData = restored.user().players[0]
+	runner.check(restored.training_available(0) == 0 and rp.training_focus == "kep" and CareerStore.valid(restored.to_dict()), "training persists")
+	for i in 3:
+		rp.record_rating(7.0)
+	rp.stats["kep"] = C.STAT_MAX
+	runner.check(not restored.train_player(0, "kep") and restored.training_available(0) == 1, "maxed attribute cannot waste credit")
+	var fx := restored.next_user_fixture()
+	restored.record_user_match({"score": [1, 1]})
+	runner.check(not fx.is_empty() and not restored.train_player(0, "pas"), "pending match reward blocks training")
+	restored.confirm_upgrades([])
+	runner.check(restored.train_player(0, "pas"), "training available after confirmation")
+	var bad := restored.to_dict().duplicate(true)
+	bad["teams"][restored.user_team]["players"][0]["career"]["training_sessions"] = 999
+	runner.check(not CareerStore.valid(bad), "overspent training saves rejected")

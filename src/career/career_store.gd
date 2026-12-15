@@ -65,6 +65,14 @@ static func _valid_player(value: Variant) -> bool:
 		for number in data.values():
 			if not _integer(number, 0, 1000000000):
 				return false
+	var focus: Variant = value.get("training_focus", "")
+	if not focus is String or (focus != "" and not C.STAT_KEYS.has(focus)):
+		return false
+	var career: Dictionary = value.get("career", {})
+	var season: Dictionary = value.get("season", {})
+	var spent := int(career.get("training_sessions", 0))
+	if spent * Career.TRAINING_MATCHES > int(career.get("rated_matches", 0)) or int(season.get("training_sessions", 0)) > spent:
+		return false
 	var records: Variant = value.get("season_records", [])
 	if not records is Array or records.size() > PlayerData.HISTORY_LIMIT:
 		return false

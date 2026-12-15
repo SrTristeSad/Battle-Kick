@@ -55,6 +55,10 @@ func _ready() -> void:
 		["Calendário", func(): Game.show_menu(CareerCalendar.new())],
 		["Metas e troféus", func(): Game.show_menu(CareerGoalsScreen.new())],
 		["Retrospectos", func(): Game.show_menu(CareerRivalriesScreen.new())],
+		["Treinamento", func():
+			var screen := SquadScreen.new()
+			screen.show_training = true
+			Game.show_menu(screen)],
 	]
 	for l: Array in links:
 		var nb := UiTheme.button(l[0], l[1], 195)

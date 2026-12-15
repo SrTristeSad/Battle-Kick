@@ -683,6 +683,60 @@ func confirm_upgrades(choices: Array = []) -> bool:
 	return true
 
 
+# ------------------------------------------------------------------ individual training
+
+const TRAINING_MATCHES := 3
+const TRAINING_FOCUS := {
+	"GK": ["kep", "pas", "spd"],
+	"DEF": ["tkl", "spd", "pas"],
+	"MID": ["pas", "tkl", "sht", "spd"],
+	"FWD": ["sht", "spd", "pas"],
+}
+const TRAINING_NAMES := {
+	"kep": "Reflexos e defesas",
+	"pas": "Distribuição e passes",
+	"spd": "Agilidade e velocidade",
+	"tkl": "Marcação e desarmes",
+	"sht": "Finalização",
+}
+
+
+func training_choices(i: int) -> Array:
+	if i < 0 or i >= 6:
+		return []
+	return TRAINING_FOCUS.get(user().role_of(i), []).duplicate()
+
+
+func training_available(i: int) -> int:
+	if i < 0 or i >= 6:
+		return 0
+	var pd: PlayerData = user().players[i]
+	var earned := floori(float(pd.career.get("rated_matches", 0)) / float(TRAINING_MATCHES))
+	return maxi(0, earned - int(pd.career.get("training_sessions", 0)))
+
+
+func can_train(i: int, key: String) -> bool:
+	if pending_summary or phase == "offseason" or next_user_fixture().is_empty():
+		return false
+	if not training_choices(i).has(key) or training_available(i) <= 0:
+		return false
+	var pd: PlayerData = user().players[i]
+	return pd.stat(key) < C.STAT_MAX
+
+
+func train_player(i: int, key: String) -> bool:
+	if not can_train(i, key):
+		return false
+	var pd: PlayerData = user().players[i]
+	var gain := pd.add_stat(key, 1)
+	if gain <= 0:
+		return false
+	pd.training_focus = key
+	pd.count("training_sessions")
+	pd.count("upgrade_points", gain)
+	return true
+
+
 # ------------------------------------------------------------------ leaders
 
 func leaders(key: String, d: int = -1, n: int = 10) -> Array:

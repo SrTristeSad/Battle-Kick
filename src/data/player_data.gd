@@ -18,10 +18,11 @@ var face_shape: int = 1
 var season: Dictionary = {}
 var career: Dictionary = {}
 
-const COUNTERS := ["apps", "goals", "assists", "shots", "tackles", "saves", "rated_matches", "rating_tenths", "best_rating", "upgrade_points"]
+const COUNTERS := ["apps", "goals", "assists", "shots", "tackles", "saves", "rated_matches", "rating_tenths", "best_rating", "upgrade_points", "training_sessions"]
 const HISTORY_LIMIT := 10
 const RECORD_KEYS := ["year", "apps", "goals", "assists", "tackles", "saves", "rated_matches", "rating_tenths", "best_rating", "upgrade_points", "overall_tenths"]
 var season_records: Array[Dictionary] = []
+var training_focus := ""
 
 
 func _init() -> void:
@@ -124,7 +125,7 @@ func to_dict() -> Dictionary:
 		"skin": skin, "hair": hair, "hair_color": hair_color, "beard": beard,
 		"body_shape": body_shape, "face_shape": face_shape,
 		"season": season.duplicate(), "career": career.duplicate(),
-		"season_records": season_records.duplicate(true),
+		"season_records": season_records.duplicate(true), "training_focus": training_focus,
 	}
 
 
@@ -147,6 +148,8 @@ static func from_dict(d: Dictionary) -> PlayerData:
 	for k in COUNTERS:
 		p.season[k] = int(se.get(k, 0))
 		p.career[k] = int(ca.get(k, 0))
+	var focus := str(d.get("training_focus", ""))
+	p.training_focus = focus if C.STAT_KEYS.has(focus) else ""
 	var records: Variant = d.get("season_records", [])
 	if records is Array:
 		var last_year := 0

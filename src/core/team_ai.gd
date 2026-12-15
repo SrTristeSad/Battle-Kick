@@ -34,7 +34,11 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 			return
 	if team_has:
 		target = attack_spot(sim, p)
-		if sim.street_support_targets.has(p.index) or sim.court_support_targets.has(p.index):
+		if sim.attack_run_active(p.index):
+			target = sim.combination_spot
+			mul = 0.95
+			spread = false
+		elif sim.street_support_targets.has(p.index) or sim.court_support_targets.has(p.index):
 			spread = false
 	elif sim.pass_target == p.index and owner < 0:
 		target = sim.intercept_point(p)
@@ -246,6 +250,8 @@ static func _depth_limits(role: String, attacking: bool) -> Vector2:
 
 
 static func attack_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
+	if sim.attack_run_active(p.index):
+		return sim.combination_spot
 	if sim.field_type == C.FIELD_STREET and sim.street_support_targets.has(p.index):
 		return sim.street_support_targets[p.index]
 	if sim.field_type == C.FIELD_COURT and sim.court_support_targets.has(p.index):
@@ -304,6 +310,7 @@ static func _street_options(sim: MatchSim, anchor: SimPlayer, p: SimPlayer, adva
 					clear = minf(clear, rival.pos.distance_to(spot))
 			var lane_open := sim.lane_open(anchor.pos, spot, p.team)
 			var score := lane_open * 1.35 + clear * 0.9 - p.pos.distance_to(spot) * 0.22
+			score += OffensiveCombination.support_adjustment(sim, p, anchor, spot, lane_open)
 			score -= absf(offset.length() - (4.0 if advance else 3.2)) * 0.32
 			score += clampf(offset.x * dirx * (1.0 if advance else -1.0), 0.0, 4.0) * 0.24
 			if advance and sim.counterattacking(p.team):
@@ -341,6 +348,19 @@ static func street_support_plan(sim: MatchSim, anchor: SimPlayer) -> Dictionary:
 		return {}
 	var result := {}
 	var best_score := -INF
+	if sim.attack_run_active(sim.combination_runner) and sim.combination_receiver == anchor.index:
+		var run := sim.players[sim.combination_runner] as SimPlayer
+		if mates.has(run):
+			result[run.index] = sim.combination_spot
+			for p in mates:
+				if p.index == run.index:
+					continue
+				for option in _street_options(sim, anchor, p, false):
+					var spot: Vector2 = option["spot"]
+					if spot.distance_to(sim.combination_spot) >= 2.5 and (spot.x - anchor.pos.x) * sim.attack_dir(anchor.team) < -0.5 and float(option["score"]) > best_score:
+						best_score = float(option["score"])
+						result[p.index] = spot
+			return result
 	if mates.size() == 1:
 		var p := mates[0]
 		for advance in [true, false]:
@@ -574,6 +594,7 @@ static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPla
 						clearance = minf(clearance, rival.pos.distance_to(spot))
 				var lane_clear := sim.lane_open(carrier.pos, spot, carrier.team)
 				var score := lane_clear * 1.4 + clearance * 0.8
+				score += OffensiveCombination.support_adjustment(sim, p, carrier, spot, lane_clear)
 				if ahead and sim.counterattacking(p.team):
 					score += DefensiveTransition.counter_bonus((spot.x - carrier.pos.x) * direction, lane_clear, clearance, C.FIELD_COURT)
 				score -= p.pos.distance_to(spot) * 0.34
@@ -604,6 +625,15 @@ static func court_support_plan(sim: MatchSim, carrier: SimPlayer) -> Dictionary:
 	if mates.is_empty():
 		return {}
 	var result := {}
+	if sim.attack_run_active(sim.combination_runner) and sim.combination_receiver == carrier.index:
+		var runner := sim.players[sim.combination_runner] as SimPlayer
+		if mates.has(runner):
+			mates.erase(runner)
+			result[runner.index] = sim.combination_spot
+			var outlet := _court_outlet(sim, carrier, mates, false, sim.combination_spot, true)
+			if not outlet.is_empty():
+				result[int(outlet["index"])] = outlet["spot"]
+			return result
 	var first := _court_outlet(sim, carrier, mates, true, Vector2.ZERO, false)
 	if first.is_empty():
 		first = _court_outlet(sim, carrier, mates, false, Vector2.ZERO, false)
@@ -710,11 +740,13 @@ static func individual_pass_option(sim: MatchSim, p: SimPlayer, pressure: float)
 			score -= 4.0
 		if sim.counterattacking(p.team):
 			score += DefensiveTransition.counter_bonus(gain, lane, space, sim.field_type)
+		var combination := OffensiveCombination.return_bonus(sim, p, mate, gain, lane, space)
+		score += combination
 		if sim.pass_from == mate.index and gain < 0.5 and pressure > 2.5:
 			score -= 1.1 # discourage needless immediate return passes
 		if score > best:
 			best = score
-			result = {"index": mate.index, "aim": aim, "lane": lane, "space": space, "gain": gain, "score": score}
+			result = {"index": mate.index, "aim": aim, "lane": lane, "space": space, "gain": gain, "score": score, "combination": combination > 0.0}
 	return result
 
 
@@ -836,7 +868,7 @@ static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Di
 		var gain := float(pass_option["gain"])
 		var forward_open := gain > (1.8 if street else 3.0) and float(pass_option["lane"]) > 1.6
 		var counter_open := sim.counterattacking(p.team) and DefensiveTransition.counter_bonus(gain, float(pass_option["lane"]), float(pass_option["space"]), sim.field_type) > 0.0
-		if pressure < 2.5 or (can_shoot and not clear_shot) or counter_open or (forward_open and sim.rng.randf() < 0.72):
+		if pressure < 2.5 or (can_shoot and not clear_shot) or counter_open or bool(pass_option.get("combination", false)) or (forward_open and sim.rng.randf() < 0.72):
 			sim.pass_to(p, mate)
 			return
 	if _individual_skill(sim, p, p.ai_run_dir, pressure, lvl):

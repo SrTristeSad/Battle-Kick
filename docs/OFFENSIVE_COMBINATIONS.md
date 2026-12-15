@@ -1,0 +1,9 @@
+# Tabelinhas e movimentação ofensiva
+
+Após um passe rasteiro dirigido e realmente dominado pelo companheiro, a IA pode escolher uma corrida à frente para quem passou, desde que seja um atleta de linha disponível e não controlado manualmente. A seleção considera distância alcançável em até 1,8 s, corredor para a corrida, espaço do recebedor, linha de devolução, limites do campo e ocupação pelos companheiros. Não há teleporte ou alteração de atributos. O jogador que passou pode concluir sua recuperação do chute antes de correr; se continuar sob controle humano, não recebe direção automática.
+
+No Fut Fight e no Gozinho, a corrida reserva uma opção de passe avançada e preserva uma opção de recuo quando há um segundo companheiro disponível e espaço suficiente. Os restantes continuam na formação. O plano de apoio também avalia a movimentação próxima dos defensores e evita ocupar o espaço de atletas controlados manualmente ou indisponíveis.
+
+O portador da bola controlado pela IA prefere a devolução apenas quando o corredor está livre, o recebedor tem espaço e a corrida avançou de verdade. A devolução usa o sistema normal de passe, sem garantia de precisão ou posse. O usuário humano decide o próprio passe. O aviso TABELINHA aparece somente quando a devolução dirigida é efetivamente recebida, e a mesma devolução não dispara uma nova corrida recursiva. Passe interceptado ou desviado, lançamento alto, perda de posse, interrupções, controle manual do corredor, espaço bloqueado e fim da janela não sustentam uma tabelinha. CPU contra CPU e treino não usam a nova lógica.
+
+Cinco testes cobrem liberação/recepção, apoio, devolução, cancelamento, espaço e modos. A duração e pesos de seleção são parâmetros iniciais; o comportamento em partidas reais e com controles físicos ainda precisa de avaliação.

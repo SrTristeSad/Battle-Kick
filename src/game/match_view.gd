@@ -496,6 +496,10 @@ func _handle_events() -> void:
 				(views[p.index] as PlayerView).begin_feint(float(e.get("side", 0.0)), bool(e["dribble"]), kind)
 				if p.human >= 0 and bool(e["dribble"]):
 					_combat_popup(p.pos, SkillTechnique.name_for(kind).to_upper(), Color("a5e9f3"))
+			"combination":
+				var receiver := sim.players[int(e["by"])] as SimPlayer
+				if sim.team_has_human(receiver.team):
+					_combat_popup(receiver.pos, "TABELINHA", Color("a5e9f3"))
 			"tackle":
 				if bool(e.get("won_ball", true)):
 					var defender := sim.players[int(e["by"])] as SimPlayer

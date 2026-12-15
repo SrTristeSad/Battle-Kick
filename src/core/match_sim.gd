@@ -552,6 +552,7 @@ func _play_tick(dt: float) -> void:
 	if ball.owner < 0:
 		ball_path = ball.predict(PATH_N, PATH_DT)
 	_update_transition(dt)
+	_update_attack_combination(dt)
 	_compute_chase_order()
 	if field_type == C.FIELD_STREET:
 		_update_street_support(dt)
@@ -630,6 +631,13 @@ func _play_tick(dt: float) -> void:
 	_auto_switch()
 
 
+var combination_release_touch := -1
+var combination_return_touch := -1
+var combination_runner := -1
+var combination_receiver := -1
+var combination_remaining := 0.0
+var combination_origin := Vector2.ZERO
+var combination_spot := Vector2.ZERO
 var transition_owner := -1       # last confirmed possession, not a pass destination
 var transition_team := -1
 var transition_remaining := 0.0
@@ -649,7 +657,70 @@ var court_tactics_roles := Vector2i(-1, -1)
 var court_tactics_refresh := 0.0
 
 
+func clear_attack_combination(clear_release: bool = true) -> void:
+	if combination_runner >= 0:
+		court_tactics_refresh = 0.0
+		street_support_refresh = 0.0
+	combination_runner = -1
+	combination_receiver = -1
+	combination_remaining = 0.0
+	combination_origin = Vector2.ZERO
+	combination_spot = Vector2.ZERO
+	if clear_release:
+		combination_release_touch = -1
+		combination_return_touch = -1
+
+
+func attack_run_active(index: int) -> bool:
+	if index < 0 or index != combination_runner or combination_remaining <= 0.0 or not OffensiveCombination.enabled(self):
+		return false
+	if ball.owner != combination_receiver or combination_receiver < 0:
+		return false
+	var p := players[index] as SimPlayer
+	var receiver := players[combination_receiver] as SimPlayer
+	return OffensiveCombination.eligible_runner(p) and p.team == receiver.team and receiver.active and receiver.state in [C.ST_RUN, C.ST_KICK]
+
+
+func _update_attack_combination(dt: float) -> void:
+	if combination_runner < 0:
+		return
+	combination_remaining = maxf(0.0, combination_remaining - maxf(0.0, dt))
+	if not attack_run_active(combination_runner):
+		clear_attack_combination()
+		return
+	var p := players[combination_runner] as SimPlayer
+	var receiver := players[combination_receiver] as SimPlayer
+	# End if the intended space is no longer ahead or safe to run into.
+	if (combination_spot.x - receiver.pos.x) * attack_dir(p.team) < 0.5 or TeamAI.receiving_space(self, combination_spot, p.team) < 0.65:
+		clear_attack_combination()
+
+
+func _attack_pass_received(receiver: SimPlayer, source: int) -> void:
+	var returned := source >= 0 and combination_return_touch == touch_id
+	var eligible := source >= 0 and combination_release_touch == touch_id
+	clear_attack_combination()
+	if not OffensiveCombination.enabled(self):
+		return
+	if returned:
+		events.append({"type": "combination", "by": receiver.index, "from": source})
+		return # a completed give-and-go cannot recursively start another
+	if not eligible:
+		return
+	var runner := players[source] as SimPlayer
+	var plan := OffensiveCombination.choose_run(self, runner, receiver)
+	if plan.is_empty():
+		return
+	combination_runner = runner.index
+	combination_receiver = receiver.index
+	combination_remaining = OffensiveCombination.WINDOW
+	combination_origin = runner.pos
+	combination_spot = plan["spot"]
+	court_tactics_refresh = 0.0
+	street_support_refresh = 0.0
+
+
 func reset_transition(team: int = -1) -> void:
+	clear_attack_combination()
 	transition_owner = team
 	transition_team = -1
 	transition_remaining = 0.0
@@ -1113,6 +1184,9 @@ func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1) -> 
 
 
 func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
+	var ground_link := OffensiveCombination.enabled(self) and kind == "pass" and visual_pending_kicker == p.index and visual_pending_receiver >= 0
+	var returning := ground_link and p.index == combination_receiver and visual_pending_receiver == combination_runner and attack_run_active(combination_runner)
+	clear_attack_combination()
 	ball.owner = -1
 	if v.length() > C.BALL_MAX_SPEED:
 		v = v.normalized() * C.BALL_MAX_SPEED
@@ -1130,6 +1204,11 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 		visual_pass_target = visual_pending_receiver
 		visual_pass_from = p.index
 		visual_pass_touch = touch_id
+		if ground_link:
+			if returning:
+				combination_return_touch = touch_id
+			else:
+				combination_release_touch = touch_id
 	else:
 		visual_pass_target = -1
 		visual_pass_from = -1
@@ -1789,6 +1868,8 @@ func _gain(p: SimPlayer) -> void:
 	shot_live = false
 	if pass_target == p.index:
 		pass_target = -1
+	if not humans.is_empty() and not practice:
+		_attack_pass_received(p, completed_from)
 	if prev != p.team:
 		events.append({"type": "control", "by": p.index})
 
@@ -1975,6 +2056,7 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 
 
 func _invalidate_tackle_path() -> void:
+	clear_attack_combination()
 	# A tackle is a new contact. Do not keep the previous pass's receiver,
 	# fire-shot token or shot attribution after the ball changes hands.
 	touch_id += 1
@@ -2644,6 +2726,7 @@ func _keeper_saves() -> void:
 
 
 func _catch(p: SimPlayer) -> void:
+	clear_attack_combination()
 	_report_pass(verified_pass_from(p))
 	ball.owner = p.index
 	ball.last_touch = p.index

@@ -15,6 +15,9 @@ var cam: CameraRig
 var hud: MatchHud
 var sfx: Sfx
 var router := InputRouter.new()
+var rumble := PadRumble.new()
+var _rumble_player_teams := {}
+var _rumble_human_teams := {}
 var touch: TouchControls
 var devices: Array = []
 var human_device := {}       # human id -> device
@@ -75,6 +78,10 @@ func _ready() -> void:
 		"humans": humans,
 		"kickoff": cfg.get("kickoff", 0),
 	})
+	for p in sim.players:
+		_rumble_player_teams[p.index] = p.team
+	for h in sim.humans:
+		_rumble_human_teams[h["id"]] = h["team"]
 	t0 = _mark("load_sim", t0)
 	arena = ArenaView.new()
 	add_child(arena)
@@ -241,7 +248,20 @@ func _physics_body() -> void:
 			elif f.lob_pressed:
 				sim.set_celebration(2)
 	var before_phase := sim.phase
+	var intensity := clampf(float(Game.settings.get("pad_vibration", PadRumble.DEFAULT_INTENSITY)), 0.0, 1.0)
+	var owners := {}
+	var has_pad := false
+	if intensity > 0.0:
+		for h in sim.humans:
+			if h["player"] >= 0:
+				owners[h["player"]] = h["id"]
+			if PadRumble.joy_id(str(human_device.get(h["id"], ""))) >= 0:
+				has_pad = true
 	sim.tick(inputs)
+	if has_pad and not sim.events.is_empty():
+		rumble.dispatch(PadRumble.collect(sim.events, owners, human_device, _rumble_human_teams, _rumble_player_teams), intensity)
+	elif intensity <= 0.0:
+		rumble.stop_all()
 	if before_phase == C.PH_TRAFFIC and sim.phase != C.PH_TRAFFIC:
 		_clear_gameplay_inputs()
 	_handle_events()
@@ -369,6 +389,7 @@ func _handle_events() -> void:
 				cam.shake = 1.0
 				replay_pending = bool(cfg.get("replays", true))
 			"fulltime":
+				rumble.stop_all()
 				sfx.play("whistle_end", -2.0)
 				hud.flash("FIM DE JOGO", "", 1.5)
 				_show_fulltime()
@@ -457,6 +478,7 @@ func _bind_device(human_id: int, next: String) -> void:
 	var old: String = human_device.get(human_id, "")
 	if old == next:
 		return
+	rumble.stop_device(PadRumble.joy_id(old))
 	router.forget_device(old)
 	human_device[human_id] = next
 	router.forget_device(next)
@@ -804,6 +826,7 @@ func _manual_replay() -> void:
 
 
 func _clear_gameplay_inputs() -> void:
+	rumble.stop_all()
 	if touch != null:
 		touch.reset_input()
 	router.discard_actions(devices)
@@ -905,3 +928,7 @@ func handle_back_request() -> void:
 		_end_replay()
 		return
 	_toggle_pause()
+
+
+func _exit_tree() -> void:
+	rumble.stop_all()

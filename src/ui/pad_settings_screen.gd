@@ -3,6 +3,8 @@ extends Screen
 ## Inspect actual input state and safely customize the eight standard buttons.
 const ACTION_LABELS := {"pass": "Passe", "shoot": "Chute", "lob": "Passe alto", "aerial": "Voleio", "switch": "Trocar", "skill": "Finta", "attack": "Golpe", "power": "Poder", "block": "Defesa", "pause": "Pausa"}
 var router := InputRouter.new()
+var rumble := PadRumble.new()
+var vibration_status: Label
 var status: Label
 var live: Label
 var buttons := {}
@@ -23,6 +25,16 @@ func _ready() -> void:
 	live.custom_minimum_size.y = 66.0
 	content.add_child(live)
 	content.add_child(UiTheme.primary(UiTheme.button("Testar comandos", _start_test, 0)))
+	content.add_child(Screen.section("Vibração"))
+	var nearest := OptionsScreen._nearest(PadRumble.LEVELS, float(Game.settings.get("pad_vibration", PadRumble.DEFAULT_INTENSITY)))
+	content.add_child(Screen.cycler("Intensidade", ["Desativada", "Leve", "Normal", "Forte"], nearest, func(i):
+		rumble.stop_all()
+		Game.settings["pad_vibration"] = PadRumble.LEVELS[i]
+		Game.save_settings()))
+	content.add_child(UiTheme.button("Testar vibração", _test_rumble, 0))
+	vibration_status = UiTheme.label("", 17, UiTheme.MUTED)
+	vibration_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(vibration_status)
 	content.add_child(Screen.section("Configurar botões"))
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -59,6 +71,7 @@ func _refresh() -> void:
 		var b := buttons[action] as Button
 		b.text = "%s: %s" % [ACTION_LABELS[action], InputRouter.BUTTON_NAMES[bindings[action]]]
 	if id < 0:
+		rumble.stop_all()
 		capture = ""
 		testing = false
 		status.text = "Nenhum joystick detectado. Conecte por USB ou Bluetooth."
@@ -148,3 +161,20 @@ func back() -> void:
 		_refresh()
 		return
 	Game.show_menu(OptionsScreen.new())
+
+
+func _test_rumble() -> void:
+	var id := _device()
+	rumble.stop_all()
+	var strength := float(Game.settings.get("pad_vibration", PadRumble.DEFAULT_INTENSITY))
+	if strength <= 0.0:
+		vibration_status.text = "Ative a vibração para testar."
+	elif not PadRumble.device_supported(id):
+		vibration_status.text = "O controle selecionado não informa suporte a vibração."
+	else:
+		rumble.dispatch({id: PadRumble.TEST}, strength)
+		vibration_status.text = "Pulso enviado. Confira se o joystick vibrou."
+
+
+func _exit_tree() -> void:
+	rumble.stop_all()

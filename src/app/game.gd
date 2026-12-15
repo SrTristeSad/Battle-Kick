@@ -19,6 +19,7 @@ var settings := {
 	"steering": "stick",      # touch screen: "stick" or "tilt"
 	"pad_tilt": false,        # gamepads with motion sensors steer by tilting
 	"pad_deadzone": 0.20,     # radial analog-stick deadzone
+	"pad_vibration": PadRumble.DEFAULT_INTENSITY,
 	"pad_buttons": {},       # optional complete physical button permutation
 	"phone_link": true,       # accept phones as controllers over Wi-Fi
 	"graphics": "auto",       # auto / high / low
@@ -256,6 +257,7 @@ func _notification(what: int) -> void:
 			elif _current is Screen and _current.is_node_ready():
 				(_current as Screen).back()
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
+			PadRumble.stop_connected()
 			if _loading_match:
 				_pause_after_load = true
 			elif _current is MatchView and _current.is_node_ready():

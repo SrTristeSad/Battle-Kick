@@ -96,3 +96,28 @@ func test_career_highlight_survives_save_without_changing_upgrade() -> void:
 	var restored := Career.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
 	runner.check(restored.last_summary["highlight"]["rating"] == 8.2 and restored.last_summary["level"] == summary["level"], "highlight persisted, upgrade unchanged")
 	runner.check(MatchReport.compact_result({"aborted": true, "report": {"best": {"name": "X", "rating": 10.0}}}).is_empty(), "no forfeit highlight")
+
+
+func test_report_leaders_share_ties_and_credit_confirmed_blocks() -> void:
+	var sim := _sim()
+	for index in [1, 2, 3]:
+		sim.pstats[index]["play_ticks"] = 120
+	sim.pstats[1]["shot_blocks"] = 2
+	sim.pstats[2]["shot_blocks"] = 2
+	sim.pstats[1]["completed_passes"] = 3
+	sim.pstats[2]["completed_passes"] = 3
+	sim.pstats[3]["completed_passes"] = 1
+	sim.pstats[1]["manual_ticks"] = 60
+	sim.pstats[1]["possession_ticks"] = 30
+	var rows := MatchReport.players(sim)
+	var leaders := MatchReport.leaders(rows, C.FIELD_COURT)
+	runner.check(leaders.size() == 2, "only positive action categories awarded")
+	for award in leaders:
+		runner.check(award["players"].size() == 2, "equal totals share award")
+	runner.check(MatchReport.rating({"shot_blocks": 2}) > 6.0 and MatchReport.rating({"shot_blocks": 999}) <= 6.7, "confirmed blocks contribute bounded rating")
+	runner.check(MatchReport.athlete_metrics(rows[0]).contains("Controle humano 00:01"), "actual manual control time displayed")
+	runner.check(MatchReport.athlete_text(rows[0]).contains("Bloqueios 2"), "individual block count")
+	var p := sim.players[1] as SimPlayer
+	sim._report_count(p, "crosses")
+	sim._report_count(p, "aerial_shots")
+	runner.check(sim.pstats[p.index]["crosses"] == 1 and sim.stats[p.team]["crosses"] == 1 and sim.pstats[p.index]["aerial_shots"] == 1, "new confirmed counters aggregate correctly")

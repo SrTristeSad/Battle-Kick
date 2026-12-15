@@ -14,7 +14,7 @@ static func possession(a: int, b: int) -> Array[String]:
 	return ["%d%%" % home, "%d%%" % (100 - home)]
 
 
-static func rating(row: Dictionary) -> float:
+static func raw_rating(row: Dictionary) -> float:
 	# A compact match rating, not a talent/stat estimate. Bounded component
 	# contributions prevent spamming passes or fights from dominating goals.
 	var goals := float(row.get("goals", 0))
@@ -26,13 +26,19 @@ static func rating(row: Dictionary) -> float:
 	var tackles := float(row.get("tackles", 0))
 	var saves := float(row.get("saves", 0))
 	var guard := float(row.get("guards", 0))
+	var blocks := float(row.get("shot_blocks", 0))
 	var score := 6.0 + goals * 0.85 + assists * 0.55
 	score += minf(0.80, passes * 0.07) - minf(0.55, missed * 0.04)
 	score += minf(0.60, target * 0.16) + minf(1.05, tackles * 0.18)
 	score += minf(1.70, saves * 0.30) + minf(0.20, guard * 0.05)
+	score += minf(0.65, blocks * 0.18)
 	score -= own * 0.80 + float(row.get("fouls", 0)) * 0.09
 	score -= float(row.get("yellow", 0)) * 0.25 + float(row.get("red", 0)) * 0.90
-	return snappedf(clampf(score, 1.0, 10.0), 0.1)
+	return clampf(score, 1.0, 10.0)
+
+
+static func rating(row: Dictionary) -> float:
+	return snappedf(raw_rating(row), 0.1)
 
 
 static func players(sim: MatchSim) -> Array[Dictionary]:
@@ -49,14 +55,23 @@ static func players(sim: MatchSim) -> Array[Dictionary]:
 		row["role"] = C.role_name(p.role)
 		row["seconds"] = int(row["play_ticks"]) * C.TICK
 		row["rating"] = rating(row)
+		row["rating_raw"] = raw_rating(row)
+		row["possession_seconds"] = int(row.get("possession_ticks", 0)) * C.TICK
+		row["manual_seconds"] = int(row.get("manual_ticks", 0)) * C.TICK
 		rows.append(row)
 	rows.sort_custom(func(a, b):
 		if a["rating"] != b["rating"]:
 			return a["rating"] > b["rating"]
+		if not is_equal_approx(float(a["rating_raw"]), float(b["rating_raw"])):
+			return float(a["rating_raw"]) > float(b["rating_raw"])
 		if a["goals"] != b["goals"]:
 			return a["goals"] > b["goals"]
 		if a["assists"] != b["assists"]:
 			return a["assists"] > b["assists"]
+		var defence_a := int(a.get("saves", 0)) + int(a.get("shot_blocks", 0)) + int(a.get("tackles", 0))
+		var defence_b := int(b.get("saves", 0)) + int(b.get("shot_blocks", 0)) + int(b.get("tackles", 0))
+		if defence_a != defence_b:
+			return defence_a > defence_b
 		return int(a["index"]) < int(b["index"]))
 	return rows
 
@@ -68,10 +83,40 @@ static func best(rows: Array[Dictionary]) -> Dictionary:
 	return rows[0]
 
 
+static func leaders(rows: Array[Dictionary], field: int) -> Array[Dictionary]:
+	# Equal positive totals share the award. No award for zero actions.
+	var categories := [["Artilharia", "goals"], ["Criação", "assists"], ["Passes certos", "completed_passes"], ["Desarmes", "tackles"], ["Bloqueios", "shot_blocks"]]
+	if field == C.FIELD_COURT:
+		categories.append(["Defesas", "saves"])
+	var result: Array[Dictionary] = []
+	for category in categories:
+		var key := str(category[1])
+		var maximum := 0
+		var winners: Array[Dictionary] = []
+		for row in rows:
+			var value := int(row.get(key, 0))
+			if value <= 0 or value < maximum:
+				continue
+			if value > maximum:
+				maximum = value
+				winners.clear()
+			winners.append({"name": row["name"], "team": row["team"], "number": row["number"]})
+		if maximum > 0:
+			result.append({"label": category[0], "value": maximum, "players": winners})
+	return result
+
+
+static func athlete_metrics(row: Dictionary) -> String:
+	return "No alvo %d/%d · Precisão de passe %s · Posse %s · Controle humano %s" % [
+		int(row.get("released_on_target", 0)), int(row.get("released_shots", 0)),
+		percentage(int(row.get("completed_passes", 0)), int(row.get("passes", 0))),
+		time_text(float(row.get("possession_seconds", 0.0))), time_text(float(row.get("manual_seconds", 0.0)))]
+
+
 static func snapshot(sim: MatchSim) -> Dictionary:
 	var athletes := players(sim)
 	return {"players": athletes, "best": best(athletes), "teams": sim.stats.duplicate(true),
-		"seconds": sim.time_played, "field": sim.field_type}
+		"seconds": sim.time_played, "field": sim.field_type, "leaders": leaders(athletes, sim.field_type)}
 
 
 static func time_text(seconds: float) -> String:
@@ -83,6 +128,7 @@ static func athlete_text(row: Dictionary, combat: bool = false) -> String:
 	var line := "Gols %d · Assist. %d · Chutes %d · Passes %d/%d · Desarmes %d" % [
 		int(row.get("goals", 0)), int(row.get("assists", 0)), int(row.get("released_shots", 0)),
 		int(row.get("completed_passes", 0)), int(row.get("passes", 0)), int(row.get("tackles", 0))]
+	line += " · Bloqueios %d · Cruzamentos %d · Aéreas %d" % [int(row.get("shot_blocks", 0)), int(row.get("crosses", 0)), int(row.get("aerial_shots", 0))]
 	if int(row.get("saves", 0)) > 0:
 		line += " · Defesas %d" % int(row["saves"])
 	if combat:

@@ -156,13 +156,13 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 			players.append(p)
 			pstats.append({"goals": 0, "assists": 0, "shots": 0, "tackles": 0, "saves": 0,
 				"released_shots": 0, "released_on_target": 0, "passes": 0, "completed_passes": 0,
-				"play_ticks": 0, "own_goals": 0, "fouls": 0, "yellow": 0, "red": 0,
-				"skills": 0, "powers": 0, "combat_hits": 0, "guards": 0})
+				"play_ticks": 0, "manual_ticks": 0, "possession_ticks": 0, "own_goals": 0, "fouls": 0, "yellow": 0, "red": 0,
+				"skills": 0, "powers": 0, "combat_hits": 0, "guards": 0, "shot_blocks": 0, "crosses": 0, "aerial_shots": 0})
 	stats = []
 	for t in 2:
 		stats.append({"shots": 0, "on_target": 0, "tackles": 0, "saves": 0, "poss": 0, "fouls": 0, "yellow": 0, "red": 0,
 			"released_shots": 0, "released_on_target": 0, "passes": 0, "completed_passes": 0,
-			"skills": 0, "powers": 0, "combat_hits": 0, "guards": 0})
+			"skills": 0, "powers": 0, "combat_hits": 0, "guards": 0, "shot_blocks": 0, "crosses": 0, "aerial_shots": 0})
 	humans.clear()
 	for h in opts.get("humans", []):
 		humans.append({"id": int(h["id"]), "team": int(h["team"]), "player": -1, "input": InputFrame.new(), "switch_cd": 0.0})
@@ -396,6 +396,7 @@ func clear_human_commands() -> void:
 # ------------------------------------------------------------------ main tick
 
 func tick(inputs: Dictionary = {}) -> void:
+	var prior_phase := phase
 	events.clear()
 	tick_n += 1
 	var dt := C.TICK
@@ -464,7 +465,8 @@ func tick(inputs: Dictionary = {}) -> void:
 				sp_street_kind = C.RESTART_NONE
 				penalty_lock = sp_penalty
 				events.append({"type": "whistle"})
-	if phase != C.PH_FULLTIME:
+	# The final live tick may contain a save/block at the whistle.
+	if phase != C.PH_FULLTIME or prior_phase == C.PH_PLAY:
 		_record()
 
 
@@ -555,6 +557,8 @@ func _play_tick(dt: float) -> void:
 		if not sp.active:
 			continue
 		pstats[sp.index]["play_ticks"] += 1
+		if sp.human >= 0:
+			pstats[sp.index]["manual_ticks"] += 1
 		if street_combat:
 			sp.combat_tick(dt)
 			sp.power_tick(dt)
@@ -655,6 +659,7 @@ func _play_tick(dt: float) -> void:
 	var pt := possession_team()
 	if pt >= 0:
 		stats[pt]["poss"] += 1
+		pstats[ball.owner]["possession_ticks"] += 1
 	_auto_switch()
 
 
@@ -1365,6 +1370,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String, presentation: int = -
 		visual_pass_touch = touch_id
 		if crossed:
 			cross_touch = touch_id
+			_report_count(p, "crosses")
 			events.append({"type": "cross", "by": p.index, "receiver": visual_pass_target, "position": ball.pos, "velocity": v, "touch_id": touch_id})
 		if ground_link:
 			if returning:
@@ -2228,6 +2234,7 @@ func _shot_blocks(previous: Array[Vector2], prior_ball: Vector3) -> void:
 	best.touch_cd = maxf(best.touch_cd, 0.20)
 	_invalidate_tackle_path()
 	_mark_rebound(shooter.team)
+	_report_count(best, "shot_blocks")
 	events.append({"type": "shot_block", "by": best.index, "from": shooter.index, "attacking_team": shooter.team, "position": hit, "speed": incoming.length(), "touch_id": touch_id})
 
 
@@ -2847,6 +2854,7 @@ func _aerials() -> void:
 		if is_shot:
 			_register_shot(p)
 			_report_shot(p)
+			_report_count(p, "aerial_shots")
 		events.append({"type": "aerial", "kind": kind, "by": p.index, "team": p.team, "position": contact,
 			"velocity": ball.vel, "shot": is_shot, "cross": crossed, "touch_id": touch_id, "prior_touch": prior_touch})
 		return

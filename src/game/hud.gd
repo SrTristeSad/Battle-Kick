@@ -4,6 +4,7 @@ extends CanvasLayer
 
 signal resume_requested
 signal replay_requested
+signal highlight_requested(id: int)
 signal camera_requested
 signal quit_requested
 signal continue_requested
@@ -56,6 +57,11 @@ var ft_panel: PanelContainer
 var ft_layer: ColorRect
 var ft_scroll: ScrollContainer
 var ft_continue: Button
+var highlight_overlay: PanelContainer
+var highlight_title: Label
+var highlight_return: Button
+var _highlight_hidden: Array[Control] = []
+var _highlight_focus: Control
 var interruption_btn: Button
 var quit_text := "Sair da partida"
 var combat_bars: Array[ProgressBar] = []
@@ -308,6 +314,7 @@ func _layout_hud() -> void:
 	if root.size.x < 1.0 or root.size.y < 1.0:
 		return
 	var area := _safe_area()
+	_layout_highlight()
 	_layout_scoreboard(area)
 	match_title.position = area.position + Vector2(2, scoreboard.size.y + 3)
 	var header_bottom := maxf(area.position.y + 62.0, match_title.position.y + match_title.get_combined_minimum_size().y)
@@ -694,7 +701,7 @@ func show_power(screen_pos: Vector2, v: float) -> void:
 			power.hide()
 
 
-func show_fulltime(sim: MatchSim, extra: String = "") -> void:
+func show_fulltime(sim: MatchSim, extra: String = "", highlights: Array = []) -> void:
 	if ft_panel != null:
 		return
 	# Fixed header/footer and independently scrolling statistics keep Continue
@@ -730,6 +737,29 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 	names.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	names.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(names)
+	var athletes := MatchReport.players(sim)
+	var best := MatchReport.best(athletes)
+	if not best.is_empty():
+		body.add_child(Screen.section("Destaque da partida"))
+		var destaque := UiTheme.label("#%d  %s · %s · Nota %.1f" % [int(best["number"]), str(best["name"]), (sim.teams[int(best["team"])] as TeamData).short, float(best["rating"])], 22, UiTheme.ACCENT2)
+		destaque.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(destaque)
+		var detail := UiTheme.label(MatchReport.athlete_text(best, sim.street_combat), 15, UiTheme.MUTED)
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(detail)
+	if not highlights.is_empty():
+		body.add_child(Screen.section("Melhores momentos"))
+		for clip in highlights:
+			var title := "%s · %s" % [MatchReport.time_text(float(clip["time"])), str(clip["title"])]
+			if str(clip["name"]) != "":
+				title += " · " + str(clip["name"])
+			var id := int(clip["id"])
+			var button := UiTheme.button(title, func(): highlight_requested.emit(id), 0)
+			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			button.tooltip_text = title
+			button.add_theme_font_size_override("font_size", 16)
+			body.add_child(button)
+	body.add_child(Screen.section("Estatísticas das equipes"))
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 12)
@@ -743,6 +773,9 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 		["Passes certos", "%d/%d" % [sim.stats[0]["completed_passes"], sim.stats[0]["passes"]], "%d/%d" % [sim.stats[1]["completed_passes"], sim.stats[1]["passes"]]],
 		["Precisão dos passes", MatchReport.percentage(int(sim.stats[0]["completed_passes"]), int(sim.stats[0]["passes"])), MatchReport.percentage(int(sim.stats[1]["completed_passes"]), int(sim.stats[1]["passes"]))],
 		["Desarmes", sim.stats[0]["tackles"], sim.stats[1]["tackles"]],
+		["Bloqueios de chute", sim.stats[0]["shot_blocks"], sim.stats[1]["shot_blocks"]],
+		["Cruzamentos", sim.stats[0]["crosses"], sim.stats[1]["crosses"]],
+		["Finalizações aéreas", sim.stats[0]["aerial_shots"], sim.stats[1]["aerial_shots"]],
 		["Faltas", sim.stats[0]["fouls"], sim.stats[1]["fouls"]],
 		["Cartões (A/V)", "%d / %d" % [sim.stats[0]["yellow"], sim.stats[0]["red"]], "%d / %d" % [sim.stats[1]["yellow"], sim.stats[1]["red"]]],
 	]
@@ -779,13 +812,16 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 		var label := UiTheme.label(line, 17, UiTheme.TEXT)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		body.add_child(label)
-	var athletes := MatchReport.players(sim)
-	var best := MatchReport.best(athletes)
-	if not best.is_empty():
-		body.add_child(Screen.section("Destaque da partida"))
-		var destaque := UiTheme.label("%s · %s · Nota %.1f" % [str(best["name"]), (sim.teams[int(best["team"])] as TeamData).short, float(best["rating"])], 21, UiTheme.ACCENT2)
-		destaque.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.add_child(destaque)
+	var leaders := MatchReport.leaders(athletes, sim.field_type)
+	if not leaders.is_empty():
+		body.add_child(Screen.section("Líderes da partida"))
+		for award in leaders:
+			var people := PackedStringArray()
+			for row in award["players"]:
+				people.append("%s (%s)" % [row["name"], (sim.teams[int(row["team"])] as TeamData).short])
+			var label := UiTheme.label("%s · %d · %s" % [award["label"], award["value"], ", ".join(people)], 16, UiTheme.TEXT)
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			body.add_child(label)
 	body.add_child(Screen.section("Desempenho individual"))
 	var explanation := UiTheme.label("Nota de jogo (1–10), calculada pelas ações registradas. Não altera atributos.", 15, UiTheme.MUTED)
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -795,12 +831,15 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 		body.add_child(panel)
 		var stack := VBoxContainer.new()
 		panel.add_child(stack)
-		var title := UiTheme.label("%s · %s · %s · %.1f" % [(sim.teams[int(row["team"])] as TeamData).short, str(row["name"]), MatchReport.time_text(float(row["seconds"])), float(row["rating"])], 18, UiTheme.TEXT)
+		var title := UiTheme.label("#%d %s · %s · %s · %s · %.1f" % [int(row["number"]), str(row["name"]), (sim.teams[int(row["team"])] as TeamData).short, str(row["role"]), MatchReport.time_text(float(row["seconds"])), float(row["rating"])], 18, UiTheme.TEXT)
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		stack.add_child(title)
 		var detail := UiTheme.label(MatchReport.athlete_text(row, sim.street_combat), 15, UiTheme.MUTED)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		stack.add_child(detail)
+		var metrics := UiTheme.label(MatchReport.athlete_metrics(row), 15, UiTheme.MUTED)
+		metrics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		stack.add_child(metrics)
 	if extra != "":
 		var note := UiTheme.label(extra, 18, UiTheme.ACCENT2)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -818,3 +857,51 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 	fit.call()
 	fit.call_deferred()
 	ft_continue.grab_focus.call_deferred()
+
+
+func show_highlight_replay(on: bool, title: String = "") -> void:
+	if ft_layer == null:
+		return
+	if on:
+		if highlight_overlay != null:
+			return
+		_highlight_focus = root.get_viewport().gui_get_focus_owner() if root.is_inside_tree() else null
+		_highlight_hidden.clear()
+		for child in root.get_children():
+			if child is Control and child.visible:
+				_highlight_hidden.append(child as Control)
+				child.hide()
+		highlight_overlay = PanelContainer.new()
+		root.add_child(highlight_overlay)
+		var stack := VBoxContainer.new()
+		highlight_overlay.add_child(stack)
+		highlight_title = UiTheme.label("REPRISE · " + title, 18, UiTheme.ACCENT2)
+		highlight_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		highlight_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		stack.add_child(highlight_title)
+		highlight_return = UiTheme.button("Voltar ao relatório", func(): interruption_requested.emit(), 0)
+		stack.add_child(highlight_return)
+		_layout_highlight()
+		highlight_return.grab_focus.call_deferred()
+	else:
+		if highlight_overlay != null:
+			highlight_overlay.hide()
+			highlight_overlay.queue_free()
+			highlight_overlay = null
+		for child in _highlight_hidden:
+			if is_instance_valid(child):
+				child.show()
+		_highlight_hidden.clear()
+		if is_instance_valid(_highlight_focus) and _highlight_focus.is_visible_in_tree():
+			_highlight_focus.grab_focus.call_deferred()
+		elif ft_continue != null:
+			ft_continue.grab_focus.call_deferred()
+		_highlight_focus = null
+
+
+func _layout_highlight() -> void:
+	if highlight_overlay == null:
+		return
+	var area := _safe_area()
+	highlight_overlay.size = Vector2(minf(420.0, area.size.x), 0.0)
+	highlight_overlay.position = Vector2(area.get_center().x - highlight_overlay.size.x * 0.5, area.position.y)

@@ -40,3 +40,7 @@ A matriz original de 12 partidas continua intacta. Um segundo comando (`godot --
 ## Efeitos especiais da etapa 69
 
 O mesmo MultiMesh de impactos recebe partículas de poeira e faíscas, sem novos emissores permanentes ou luzes. Permanecem os limites de 48 partículas/6 anéis/1 luz no perfil completo, 20 partículas/3 anéis/0 luz no reduzido e zero partículas/anéis/luzes no mínimo. Eventos fracos não substituem impactos importantes no pool. A câmera usa um deslocamento lateral temporário de até 0,085 m e recalcula o enquadramento de segurança sem gravar esse ajuste no zoom normal. Campo inteiro, efeitos mínimos e opção de tremor desativada suprimem o deslocamento. A antecipação utiliza uma projeção curta de até 0,65 s e apenas um ponto de interesse adicional para chutes liberados verificados; nenhuma simulação extra da bola é criada. Não há medição de ganho ou perda de FPS nesta etapa.
+
+## Arquivo limitado de melhores momentos (etapa 73)
+
+Até seis listas de 216 snapshots existentes (referências a arrays imutáveis), sem duplicar o motor de replay ou a simulação. Cada snapshot atual de 12 atletas tem 178 floats, de modo que os dados retidos têm ordem de grandeza de 0,9 MB no limite, sem incluir contêineres e alocador. A captura só consulta o anel quando há evento elegível e prioridade disponível; nenhum arquivo de vídeo ou memória persistente. Resultados exportam apenas metadados pequenos. O arquivo é liberado com os demais recursos ao sair. Não há medição de memória real ou FPS nesta etapa.

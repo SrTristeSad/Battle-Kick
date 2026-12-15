@@ -23,6 +23,9 @@ var practice_coach: PracticeCoach
 var match_intro: MatchIntro
 var _intro_offsets := {}
 var match_finale: MatchFinale
+var highlights := MatchHighlights.new()
+var highlight_replaying := false
+var highlight_hold := 0.0
 var _commentary_started := false
 var router := InputRouter.new()
 var rumble := PadRumble.new()
@@ -207,6 +210,7 @@ func _ready() -> void:
 	hud.camera_requested.connect(_cycle_camera)
 	hud.quit_requested.connect(_quit)
 	hud.continue_requested.connect(_continue)
+	hud.highlight_requested.connect(_play_highlight)
 	if VirtualPads.touch_available() or devices.has("touch"):
 		var layer := CanvasLayer.new()
 		layer.layer = 5
@@ -444,6 +448,8 @@ func _physics_body() -> void:
 	if practice_coach != null:
 		practice_coach.before_tick(sim, inputs)
 	sim.tick(inputs)
+	if MatchHighlights.enabled(sim, cfg):
+		highlights.observe(sim)
 	if touch_human >= 0 and not sim.events.is_empty():
 		touch.confirm_actions(TouchControls.confirmed_actions(sim.events, touch_human, touch_actor))
 	if practice_coach != null:
@@ -683,7 +689,7 @@ func _finish_fulltime_presentation() -> void:
 	if MatchCelebration.champion(sim, cfg):
 		var team := sim.teams[sim.winner()] as TeamData
 		note = MatchCelebration.finale_title(sim, cfg) + " · " + team.name + ("\n" + note if note != "" else "")
-	hud.show_fulltime(sim, note)
+	hud.show_fulltime(sim, note, highlights.summary())
 	if OS.get_environment("OP_AUTOCONTINUE") != "":
 		_continue()
 	if OS.get_environment("OP_SHOT_ON") == "fulltime":
@@ -864,6 +870,9 @@ func _process_body(dt: float) -> void:
 			_finish_fulltime_presentation()
 		else:
 			_present_match_finale(dt)
+		return
+	if highlight_replaying:
+		_present_highlight(dt, pause_edge or Input.is_action_just_pressed("ui_cancel"))
 		return
 	# Escape can also be ui_cancel. Resolve both as a single pause request.
 	if not done and (pause_edge or (paused and Input.is_action_just_pressed("ui_cancel"))):
@@ -1185,6 +1194,42 @@ func _update_power() -> void:
 		hud.show_power(Vector2.ZERO, -1.0)
 
 
+func _play_highlight(id: int) -> void:
+	if not done or result_emitted or in_replay or match_finale != null or hud.ft_panel == null:
+		return
+	var frames := highlights.frames_for(id)
+	if frames.size() < MatchHighlights.MIN_FRAMES:
+		return
+	var title := "Melhor momento"
+	for row in highlights.summary():
+		if int(row["id"]) == id:
+			title = "%s · %s" % [MatchReport.time_text(float(row["time"])), row["title"]]
+			break
+	highlight_replaying = true
+	highlight_hold = 0.0
+	_start_replay(frames)
+	hud.show_highlight_replay(true, title)
+	if commentary != null:
+		commentary.stop_lines()
+
+
+func _present_highlight(dt: float, cancel: bool) -> void:
+	if cancel or (replay_pos > 30.0 and router.any_button_pressed(devices)):
+		_end_replay()
+		return
+	var step := clampf(dt, 0.0, 0.1)
+	replay_pos = minf(float(replay_frames.size() - 1), replay_pos + step * 60.0 * REPLAY_SPEED)
+	var index := mini(int(replay_pos), replay_frames.size() - 2)
+	var frame := MatchSim.interpolate_replay(replay_frames[index], replay_frames[index + 1], replay_pos - float(index), views.size())
+	_pose_from_snapshot(frame, step * REPLAY_SPEED if replay_pos < replay_frames.size() - 1 else 0.0)
+	cam.frame_action(_camera_points(ball_view.mesh.position, false), step)
+	router.discard_actions(devices)
+	if replay_pos >= replay_frames.size() - 1:
+		highlight_hold += step
+		if highlight_hold >= 0.65:
+			_end_replay()
+
+
 func _start_replay(frames: Array) -> void:
 	if frames.size() < 30:
 		return
@@ -1210,6 +1255,9 @@ func _start_replay(frames: Array) -> void:
 
 
 func _end_replay() -> void:
+	var was_highlight := highlight_replaying
+	highlight_replaying = false
+	highlight_hold = 0.0
 	_clear_gameplay_inputs()
 	in_replay = false
 	sfx.reset_footsteps()
@@ -1223,7 +1271,9 @@ func _end_replay() -> void:
 	cam.snap_to(sim.ball.pos)
 	cam.frame_action(_camera_points(ball_view.mesh.position, sim.phase == C.PH_TRAFFIC), 0.0, true)
 	hud.update_interruption(false, false)
-	if paused:
+	if was_highlight:
+		hud.show_highlight_replay(false)
+	elif paused:
 		hud.show_pause(true, CameraRig.NAMES[cam.mode])
 
 
@@ -1306,6 +1356,8 @@ func _quit() -> void:
 
 
 func _continue() -> void:
+	if highlight_replaying:
+		return
 	_finish_once(false)
 
 
@@ -1336,6 +1388,7 @@ func _result(aborted: bool) -> Dictionary:
 		"pstats": sim.pstats.duplicate(true),
 		"goals": sim.goals_log.duplicate(true),
 		"report": MatchReport.snapshot(sim) if not aborted else {},
+		"highlights": highlights.summary() if not aborted else [],
 		"overtime": sim.overtime,
 	}
 
@@ -1352,6 +1405,11 @@ func _update_mouse_anchor() -> void:
 
 
 func pause_from_app() -> void:
+	if highlight_replaying:
+		_end_replay()
+		if sfx != null:
+			sfx.pause_audio(true)
+		return
 	# Backgrounding a ceremony opens the report, never commits the result.
 	if match_finale != null:
 		_finish_fulltime_presentation()
@@ -1389,6 +1447,9 @@ func handle_back_request() -> void:
 	if match_intro != null:
 		_finish_match_intro()
 		return
+	if highlight_replaying:
+		_end_replay()
+		return
 	if done:
 		if hud.ft_panel != null and hud.ft_panel.is_visible_in_tree():
 			_continue()
@@ -1408,6 +1469,8 @@ func _release_match_resources() -> void:
 	replay_pos = 0.0
 	replay_pending = false
 	in_replay = false
+	highlight_replaying = false
+	highlights.clear()
 	if sim != null:
 		sim.replay_buf.clear()
 		sim.replay_head = 0

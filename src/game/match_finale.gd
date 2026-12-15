@@ -74,6 +74,11 @@ func build(sim: MatchSim, cfg: Dictionary) -> void:
 	var home := sim.teams[0] as TeamData
 	var away := sim.teams[1] as TeamData
 	column.add_child(_label("%s  %d – %d  %s" % [home.short, sim.score[0], sim.score[1], away.short], 22, Color.WHITE))
+	var best := MatchReport.best(MatchReport.players(sim))
+	if not best.is_empty():
+		var star := _label("DESTAQUE · %s · %.1f" % [str(best["name"]), float(best["rating"])], 17, UiTheme.ACCENT2)
+		star.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		column.add_child(star)
 	progress = ProgressBar.new()
 	progress.max_value = duration
 	progress.show_percentage = false

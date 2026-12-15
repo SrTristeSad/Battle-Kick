@@ -15,6 +15,9 @@ const SERIES_NAMES := ["Iniciante", "Normal", "Difícil", "Especialista"]
 const FINISH_REQUIRED := [2, 2, 3, 3]
 const FINISH_AIM_TIME := 10.0
 const FINISH_FLIGHT_TIME := 4.0
+const PASS_REQUIRED := [2, 3, 3, 4]
+const PASS_AIM_TIME := 10.0
+const PASS_FLIGHT_TIME := 4.0
 
 var slot := -1
 var key := ""
@@ -26,6 +29,8 @@ var previous_value := 0
 var playing := false
 var sequence := false
 var precision := false
+var passing := false
+var pass_baseline := 0
 var precision_errors: Array[float] = []
 var difficulty := 1
 var outcomes: Array[String] = []
@@ -44,6 +49,8 @@ func configure(sim: MatchSim, options: Dictionary) -> bool:
 	dive_saves = 0
 	sequence = false
 	precision = false
+	passing = false
+	pass_baseline = 0
 	precision_errors.clear()
 	outcomes.clear()
 	prepared = false
@@ -61,6 +68,10 @@ func configure(sim: MatchSim, options: Dictionary) -> bool:
 		precision = true
 		difficulty = clampi(int(options.get("difficulty", 1)), 0, 3)
 		sim.finishing_drill = true
+	if valid and key == "pas" and bool(options.get("passing_sequence", false)):
+		passing = true
+		difficulty = clampi(int(options.get("difficulty", 1)), 0, 3)
+		sim.passing_drill = true
 	return valid
 
 
@@ -134,7 +145,59 @@ func _observe_finishing(sim: MatchSim) -> void:
 		_resolve_trial(sim, "miss")
 
 
+static func passing_profile(index: int) -> Dictionary:
+	var i := clampi(index, 0, SERIES_SIZE - 1)
+	return {"distance": [5.0, 7.0, 9.0, 11.0, 13.0][i], "side": [-1.0, 1.0, -1.0, 1.0, -1.0][i]}
+
+
+func _prepare_passing(sim: MatchSim) -> void:
+	if prepared or outcomes.size() >= SERIES_SIZE or sim.phase not in [C.PH_PLAY, C.PH_GOAL]:
+		return
+	var profile := passing_profile(outcomes.size())
+	if sim.prepare_passing_trial(float(profile["distance"]), float(profile["side"]), difficulty):
+		prepared = true
+		released = false
+		ready_time = PASS_AIM_TIME
+		shot_time = 0.0
+		pass_baseline = int(sim.pstats[slot]["completed_passes"])
+
+
+func _observe_passing(sim: MatchSim) -> void:
+	if not prepared or outcomes.size() >= SERIES_SIZE:
+		return
+	for event in sim.events:
+		if event.get("type") == "kick" and event.get("kind") in ["pass", "lob"] and int(event.get("by", -1)) == slot:
+			released = true
+	if not released:
+		ready_time = maxf(0.0, ready_time - C.TICK)
+		if ready_time <= 0.0:
+			_resolve_trial(sim, "miss")
+		return
+	shot_time += C.TICK
+	if sim.ball.owner >= 0:
+		var owner := sim.ball.owner
+		var verified := int(sim.pstats[slot]["completed_passes"]) > pass_baseline
+		if owner == sim.passing_receiver and verified:
+			_resolve_trial(sim, "hit")
+		elif owner == sim.passing_decoy and verified:
+			_resolve_trial(sim, "wrong")
+		elif owner >= 6:
+			_resolve_trial(sim, "intercept")
+		else:
+			_resolve_trial(sim, "miss")
+		return
+	for event in sim.events:
+		if str(event.get("type", "")) in ["wall", "post", "ball_out", "goal", "deflect"]:
+			_resolve_trial(sim, "miss")
+			return
+	if shot_time >= PASS_FLIGHT_TIME:
+		_resolve_trial(sim, "miss")
+
+
 func prepare_tick(sim: MatchSim) -> void:
+	if passing:
+		_prepare_passing(sim)
+		return
 	if precision:
 		_prepare_finishing(sim)
 		return
@@ -223,6 +286,9 @@ func before_tick(sim: MatchSim) -> void:
 
 
 func after_tick(sim: MatchSim) -> void:
+	if passing:
+		_observe_passing(sim)
+		return
 	if precision:
 		_observe_finishing(sim)
 		return
@@ -252,6 +318,8 @@ func after_tick(sim: MatchSim) -> void:
 
 
 func completed() -> bool:
+	if passing:
+		return outcomes.size() == SERIES_SIZE and progress >= int(PASS_REQUIRED[difficulty])
 	if precision:
 		return outcomes.size() == SERIES_SIZE and progress >= int(FINISH_REQUIRED[difficulty])
 	if sequence:
@@ -260,6 +328,8 @@ func completed() -> bool:
 
 
 func heading() -> String:
+	if passing:
+		return "PASSES %d/%d · TENTATIVA %d/%d · %s" % [int(progress), int(PASS_REQUIRED[difficulty]), mini(outcomes.size() + 1, SERIES_SIZE), SERIES_SIZE, SERIES_NAMES[difficulty]]
 	if precision:
 		return "ALVOS %d/%d · CHUTE %d/%d · %s" % [int(progress), int(FINISH_REQUIRED[difficulty]), mini(outcomes.size() + 1, SERIES_SIZE), SERIES_SIZE, SERIES_NAMES[difficulty]]
 	if sequence:
@@ -273,11 +343,21 @@ func outcome_text() -> String:
 		if i >= outcomes.size():
 			marks.append("—")
 		else:
-			marks.append(str({"save": "D", "hit": "A", "goal": "G", "miss": "F"}.get(outcomes[i], "?")))
+			marks.append(str({"save": "D", "hit": "A", "goal": "G", "miss": "F", "wrong": "T", "intercept": "I"}.get(outcomes[i], "?")))
+	if passing:
+		return "Tentativas: " + " · ".join(marks) + " (A certo / T outro atleta / I interceptado / F falha)"
 	return "Tentativas: " + " · ".join(marks) + (" (A alvo / G gol / F falha)" if precision else " (D defesa / G gol / F falha)")
 
 
 func instruction(sim: MatchSim = null) -> String:
+	if passing:
+		var profile := passing_profile(outcomes.size())
+		var cue := "Mire no atleta amarelo · %.0f m · %.1f s" % [float(profile["distance"]), ready_time]
+		if released:
+			cue = "Acompanhe a recepção"
+		elif sim != null and sim.passing_choice >= 0:
+			cue = ("Alvo selecionado" if sim.passing_choice == sim.passing_receiver else "Outro atleta selecionado") + " · %.1f s" % ready_time
+		return cue + " | Direcional · PASSE / ALTO\n" + outcome_text()
 	if precision:
 		var profile := finishing_profile(outcomes.size(), difficulty)
 		var cue := "Mire na faixa · %.0f m · %.1f s" % [float(profile["distance"]), ready_time]
@@ -303,6 +383,8 @@ func instruction(sim: MatchSim = null) -> String:
 
 
 func summary_text() -> String:
+	if passing:
+		return ("Passes: %d/%d corretos · %d necessários · %d interceptados · %d no atleta errado" % [int(progress), SERIES_SIZE, int(PASS_REQUIRED[difficulty]), outcomes.count("intercept"), outcomes.count("wrong")]) + "\n" + outcome_text()
 	if precision:
 		var total := 0.0
 		for error in precision_errors:
@@ -316,6 +398,10 @@ func summary_text() -> String:
 
 func result() -> Dictionary:
 	var report := {"slot": slot, "key": key, "progress": progress, "dive_saves": dive_saves, "manual_keeper": slot == 0, "completed": completed()}
+	if passing:
+		report["passing"] = true
+		report["difficulty"] = difficulty
+		report["outcomes"] = outcomes.duplicate()
 	if precision:
 		report["precision"] = true
 		report["difficulty"] = difficulty
@@ -330,6 +416,21 @@ func result() -> Dictionary:
 static func passed(report: Dictionary) -> bool:
 	var k := str(report.get("key", ""))
 	var value: Variant = report.get("progress", -1)
+	if bool(report.get("passing", false)):
+		var rows: Variant = report.get("outcomes", [])
+		var level: Variant = report.get("difficulty", -1)
+		var slot_id := int(report.get("slot", -1))
+		if k != "pas" or slot_id < 0 or slot_id > 5 or not rows is Array or rows.size() != SERIES_SIZE:
+			return false
+		if not (level is int or level is float) or not is_finite(float(level)) or float(level) < 0.0 or float(level) > 3.0 or floorf(float(level)) != float(level):
+			return false
+		var hits := 0
+		for row in rows:
+			if row not in ["hit", "wrong", "intercept", "miss"]:
+				return false
+			if row == "hit":
+				hits += 1
+		return bool(report.get("completed", false)) and (value is int or value is float) and float(value) == float(hits) and hits >= int(PASS_REQUIRED[int(level)])
 	if bool(report.get("precision", false)):
 		var rows: Variant = report.get("outcomes", [])
 		var level: Variant = report.get("difficulty", -1)

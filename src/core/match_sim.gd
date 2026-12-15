@@ -32,6 +32,16 @@ var drill_slot := -1 # optional fixed athlete, including keeper, for career dril
 var keeper_shot_drill := false
 var finishing_drill := false
 var finishing_aim_z := 0.0
+var passing_drill := false
+var passing_receiver := -1
+var passing_decoy := -1
+var passing_choice := -1
+var passing_defender := -1
+var passing_origin := Vector2.ZERO
+var passing_distance := 0.0
+var passing_side := 1.0
+var passing_level := 0
+var passing_elapsed := 0.0
 var auto_switch := true
 var fouls_on := true
 var street_combat := false
@@ -126,6 +136,12 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	keeper_shot_drill = false
 	finishing_drill = false
 	finishing_aim_z = 0.0
+	passing_drill = false
+	passing_receiver = -1
+	passing_decoy = -1
+	passing_choice = -1
+	passing_defender = -1
+	passing_elapsed = 0.0
 	auto_switch = bool(opts.get("auto_switch", true))
 	street_combat = bool(opts.get("street_combat", false))
 	var raw_field := int(opts.get("field_type", C.FIELD_COURT))
@@ -625,9 +641,14 @@ func _play_tick(dt: float) -> void:
 			continue
 		_human_control(h, dt)
 	_refresh_defense_after_input()
+	if passing_drill:
+		passing_elapsed += dt
 	for p in players:
 		var sp := p as SimPlayer
 		if not sp.active:
+			continue
+		if passing_drill and sp.index != drill_slot:
+			_passing_partner_motion(sp, dt)
 			continue
 		if (keeper_shot_drill and sp.index != 0) or (finishing_drill and sp.index != drill_slot):
 			sp.vel = Vector2.ZERO
@@ -1165,6 +1186,9 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	var p := players[idx] as SimPlayer
 	var inp: InputFrame = h["input"]
 	p.control_move = Vector2.ZERO
+	if passing_drill and p.index == drill_slot:
+		_passing_control(p, inp, dt)
+		return
 	if finishing_drill and p.index == drill_slot:
 		_finishing_control(p, inp, dt)
 		return
@@ -2998,6 +3022,92 @@ func keeper_should_claim(p: SimPlayer) -> bool:
 	return true
 
 
+func prepare_passing_trial(distance: float, side: float, difficulty: int) -> bool:
+	if not passing_drill or humans.size() != 1 or not fixed_drill_controller(humans[0]):
+		return false
+	start_kickoff(0)
+	phase = C.PH_PLAY
+	phase_t = 0.0
+	penalty_lock = false
+	passing_origin = own_goal(0) + Vector2(2.0, 0.0) if drill_slot == 0 else Vector2(-10.0, 0.0)
+	passing_distance = clampf(distance, 5.0, 13.0)
+	passing_side = -1.0 if side < 0.0 else 1.0
+	passing_level = clampi(difficulty, 0, 3)
+	passing_elapsed = 0.0
+	passing_choice = -1
+	var partners: Array[int] = []
+	for i in range(1, 6):
+		if i != drill_slot:
+			partners.append(i)
+	passing_receiver = partners[0]
+	passing_decoy = partners[1]
+	passing_defender = 8 if passing_level > 0 else -1
+	for obj in players:
+		var athlete := obj as SimPlayer
+		athlete.pos = Vector2(13.0 + float(athlete.slot) * 1.4, -11.0 if athlete.team == 0 else 11.0)
+		athlete.vel = Vector2.ZERO
+		if athlete.index in [passing_receiver, passing_decoy, passing_defender]:
+			athlete.pos = _passing_position(athlete.index)
+	var passer := players[drill_slot] as SimPlayer
+	passer.pos = passing_origin
+	passer.facing = Vector2.RIGHT
+	passer.steal_guard = 12.0
+	ball.reset(passing_origin)
+	ball.owner = passer.index
+	ball.last_touch = passer.index
+	if passer.is_gk():
+		passer.set_state(C.ST_HOLD, 0.0)
+		passer.gk_hold_t = 12.0
+	_keep_ball_with_owner()
+	return true
+
+
+func _passing_position(index: int) -> Vector2:
+	var wave := sin(passing_elapsed * (1.1 + float(passing_level) * 0.32))
+	if index == passing_receiver:
+		return passing_origin + Vector2(passing_distance, passing_side * (3.0 + wave * 1.3))
+	if index == passing_decoy:
+		return passing_origin + Vector2(passing_distance - 0.8, -passing_side * (3.2 - wave * 0.9))
+	return passing_origin + Vector2(passing_distance * 0.53, passing_side * (1.3 + wave * (1.6 + float(passing_level) * 0.3)))
+
+
+func _passing_partner_motion(p: SimPlayer, dt: float) -> void:
+	if p.index not in [passing_receiver, passing_decoy, passing_defender]:
+		p.vel = Vector2.ZERO
+		return
+	if p.state != C.ST_RUN:
+		return
+	var pace := 3.5 + float(passing_level) * 0.6
+	var destination := _passing_position(p.index)
+	p.steer(((destination - p.pos) * 6.0).limit_length(pace), dt)
+
+
+func _passing_control(p: SimPlayer, inp: InputFrame, _dt: float) -> void:
+	p.vel = Vector2.ZERO
+	p.facing = Vector2.RIGHT
+	if not p.can_act() or ball.owner != p.index:
+		return
+	if inp.move.length() > 0.15:
+		var best := 0.12
+		var chosen := -1
+		for i in [passing_receiver, passing_decoy]:
+			if i < 0:
+				continue
+			var q := players[i] as SimPlayer
+			var alignment := (q.pos - p.pos).normalized().dot(inp.move.normalized())
+			if alignment > best:
+				best = alignment
+				chosen = i
+		passing_choice = chosen
+	if passing_choice < 0:
+		return
+	var receiver := players[passing_choice] as SimPlayer
+	if inp.pass_pressed:
+		pass_to(p, receiver)
+	elif inp.lob_pressed:
+		lob_to(p, moving_lob_aim(receiver), receiver.index)
+
+
 func prepare_finishing_trial(origin: Vector2) -> bool:
 	if not finishing_drill or drill_slot <= 0 or humans.size() != 1 or not fixed_drill_controller(humans[0]):
 		return false
@@ -3230,7 +3340,7 @@ static func keeper_guard_spot(goal: Vector2, threat: Vector2, direction: float, 
 
 
 func _keeper_saves() -> void:
-	if finishing_drill or field_type == C.FIELD_STREET:
+	if passing_drill or finishing_drill or field_type == C.FIELD_STREET:
 		return
 	## A keeper gets one try per touch, decided when the ball first comes within reach.
 	## The decision uses the ball's closest approach to his body over the next moment,

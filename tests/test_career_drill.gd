@@ -288,3 +288,79 @@ func test_finishing_precision_idle_session_finishes_without_rewards() -> void:
 			break
 	runner.check(drill.outcomes.size() == 5 and sim.phase == C.PH_FULLTIME, "idle attempts expire")
 	runner.check(not drill.completed() and not CareerDrill.passed(drill.result()), "no free progression")
+
+
+func test_passing_drill_real_release_and_verified_receiver() -> void:
+	var pair := TeamFactory.quick_pair(428)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 2, "length": CareerDrill.DURATION})
+	var drill := CareerDrill.new()
+	runner.check(drill.configure(sim, {"slot": 2, "key": "pas", "passing_sequence": true, "difficulty": 0}), "passing exercise configured")
+	sim.phase = C.PH_PLAY
+	drill.prepare_tick(sim)
+	var receiver := sim.players[sim.passing_receiver] as SimPlayer
+	var original := receiver.pos
+	for i in 30:
+		sim.tick({0: InputFrame.new()})
+		drill.after_tick(sim)
+	runner.check(receiver.pos.distance_to(original) > 0.1, "receiver physically moves")
+	var input := InputFrame.new()
+	input.move = (receiver.pos - sim.passing_origin).normalized()
+	input.pass_pressed = true
+	sim.tick({0: input})
+	drill.after_tick(sim)
+	input.pass_pressed = false
+	for i in 30:
+		if drill.released or not drill.outcomes.is_empty():
+			break
+		sim.tick({0: input})
+		drill.after_tick(sim)
+	runner.check(int(sim.pstats[2]["passes"]) == 1 and sim.passing_choice == receiver.index, "real directed pass released")
+	if drill.released and drill.outcomes.is_empty():
+		sim.ball.owner = -1
+		sim.ball.pos = C.v3(receiver.pos, C.BALL_R)
+		sim.ball.vel = Vector3.ZERO
+		sim._acquire()
+		drill.after_tick(sim)
+	runner.check(drill.outcomes.size() == 1 and drill.outcomes[0] == "hit", "verified receiver credited")
+
+
+func test_passing_drill_wrong_recipient_and_interception() -> void:
+	var pair := TeamFactory.quick_pair(429)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 0})
+	var drill := CareerDrill.new()
+	drill.configure(sim, {"slot": 0, "key": "pas", "passing_sequence": true, "difficulty": 3})
+	sim.phase = C.PH_PLAY
+	drill.prepare_tick(sim)
+	runner.check(sim.keeper(0).state == C.ST_HOLD and sim.passing_defender >= 6, "keeper distribution and defender configured")
+	sim.events = [{"type": "kick", "kind": "pass", "by": 0}]
+	sim.ball.owner = sim.passing_decoy
+	sim.pstats[0]["completed_passes"] += 1
+	drill.after_tick(sim)
+	runner.check(drill.outcomes == ["wrong"] and drill.progress == 0.0, "wrong receiver gives no point")
+	drill.prepare_tick(sim)
+	sim.events = [{"type": "kick", "kind": "lob", "by": 0}]
+	sim.ball.owner = sim.passing_defender
+	drill.after_tick(sim)
+	runner.check(drill.outcomes == ["wrong", "intercept"] and drill.progress == 0.0, "interception gives no point")
+	var report := {"slot": 0, "key": "pas", "passing": true, "difficulty": 3, "progress": 4, "completed": true, "outcomes": ["hit", "hit", "intercept", "hit", "hit"]}
+	runner.check(CareerDrill.passed(report), "four expert passes qualify")
+	report["progress"] = 5
+	runner.check(not CareerDrill.passed(report), "inconsistent score rejected")
+
+
+func test_passing_drill_idle_session_finishes() -> void:
+	var pair := TeamFactory.quick_pair(430)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 1, "length": CareerDrill.DURATION})
+	var drill := CareerDrill.new()
+	drill.configure(sim, {"slot": 1, "key": "pas", "passing_sequence": true, "difficulty": 2})
+	for i in 3500:
+		drill.prepare_tick(sim)
+		drill.before_tick(sim)
+		sim.tick({0: InputFrame.new()})
+		drill.after_tick(sim)
+		if sim.phase == C.PH_FULLTIME:
+			break
+	runner.check(drill.outcomes.size() == 5 and sim.phase == C.PH_FULLTIME and not drill.completed(), "five idle attempts expire without reward")

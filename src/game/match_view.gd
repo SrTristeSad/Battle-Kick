@@ -23,6 +23,8 @@ var practice_coach: PracticeCoach
 var career_drill: CareerDrill
 var precision_target: Node3D
 var precision_cursor: MeshInstance3D
+var passing_marker: MeshInstance3D
+var passing_cursor: MeshInstance3D
 var match_intro: MatchIntro
 var _intro_offsets := {}
 var match_finale: MatchFinale
@@ -137,6 +139,9 @@ func _ready() -> void:
 	arena.build(cfg["teams"][0], cfg["teams"][1], true, sim.field_type, sim.surface_type, sim.goal_marker_types)
 	if career_drill != null and career_drill.precision:
 		_build_precision_target()
+	if career_drill != null and career_drill.passing:
+		passing_marker = _make_pass_marker(Color("facc15"), 0.22)
+		passing_cursor = _make_pass_marker(Color("67e8f9"), 0.14)
 	if sim.traffic_enabled:
 		traffic_car = TrafficCar.new()
 		add_child(traffic_car)
@@ -204,7 +209,7 @@ func _ready() -> void:
 	cam.mode = clampi(int(cfg.get("camera", 0)), 0, CameraRig.NAMES.size() - 1)
 	cam.end_dir = -1.0 if (humans.size() > 0 and humans[0]["team"] == 1) else 1.0
 	cam.current = true
-	cam.keeper_view = career_drill != null and (career_drill.sequence or career_drill.precision)
+	cam.keeper_view = career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing)
 	cam.snap_to(sim.ball.pos)
 	if cam.keeper_view:
 		cam.frame_action(_camera_points(sim.ball.pos, false), 0.0, true)
@@ -621,7 +626,7 @@ func _show_fulltime() -> void:
 	_clear_gameplay_inputs()
 	if touch != null:
 		touch.hide()
-	if (career_drill != null and (career_drill.sequence or career_drill.precision)) or not MatchCelebration.finale_enabled(sim, Game.settings, cfg):
+	if (career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing)) or not MatchCelebration.finale_enabled(sim, Game.settings, cfg):
 		_finish_fulltime_presentation()
 		return
 	match_finale = MatchFinale.new()
@@ -707,7 +712,7 @@ func _finish_fulltime_presentation() -> void:
 	hud.banner.text = ""
 	hud.sub_banner.text = ""
 	var note := str(cfg.get("fulltime_note", ""))
-	if career_drill != null and (career_drill.sequence or career_drill.precision):
+	if career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing):
 		note = career_drill.summary_text()
 	if MatchCelebration.champion(sim, cfg):
 		var team := sim.teams[sim.winner()] as TeamData
@@ -961,6 +966,8 @@ func _process_body(dt: float) -> void:
 		hud.show_training(career_drill.heading(), career_drill.instruction(sim), not paused and not done and not in_replay, career_drill.completed())
 		if career_drill.precision:
 			_update_precision_target()
+		if career_drill.passing:
+			_update_pass_markers()
 	hud.update_traffic(sim, not paused and not done and not in_replay)
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
@@ -1153,9 +1160,49 @@ func _update_precision_target() -> void:
 	precision_cursor.position = Vector3(sim.goal_pos(0).x - 0.15, 0.25, sim.finishing_aim_z)
 
 
+func _make_pass_marker(color: Color, radius: float) -> MeshInstance3D:
+	var marker := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	marker.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = color
+	marker.material_override = material
+	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(marker)
+	marker.hide()
+	return marker
+
+
+func _update_pass_markers() -> void:
+	var active := career_drill.prepared and not paused and not done
+	passing_marker.visible = active and sim.passing_receiver >= 0
+	passing_cursor.visible = active and not career_drill.released and sim.passing_choice >= 0
+	if passing_marker.visible:
+		passing_marker.position = (views[sim.passing_receiver] as PlayerView).position + Vector3.UP * 2.6
+	if passing_cursor.visible:
+		passing_cursor.position = (views[sim.passing_choice] as PlayerView).position + Vector3.UP * 3.1
+
+
 func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
+	if career_drill != null and career_drill.passing and sim.passing_receiver >= 0 and not in_replay:
+		var points := PackedVector3Array([bp, C.v3(sim.passing_origin, 0.0)])
+		for i in [career_drill.slot, sim.passing_receiver, sim.passing_decoy, sim.passing_defender]:
+			if i < 0:
+				continue
+			var athlete := sim.players[i] as SimPlayer
+			points.append(C.v3(athlete.pos, 0.0))
+			points.append(C.v3(athlete.pos, 3.4))
+		for z: float in [-5.5, 5.5]:
+			points.append(C.v3(sim.passing_origin + Vector2(0.0, z), 0.0))
+			points.append(C.v3(sim.passing_origin + Vector2(sim.passing_distance + 2.0, z), 0.0))
+		return points
 	if cam.keeper_view and career_drill != null and career_drill.precision:
 		return CameraRig.finishing_points(sim.goal_pos(0), (sim.players[career_drill.slot] as SimPlayer).pos, bp)
+	if cam.keeper_view and career_drill != null and career_drill.passing:
+		return PackedVector3Array([bp, bp + Vector3(10.0, 2.2, 5.0), bp + Vector3(10.0, 0.0, -5.0)])
 	if cam.keeper_view:
 		return CameraRig.keeper_points(sim.own_goal(0), sim.keeper(0).pos, bp)
 	if traffic_now or cam.mode == CameraRig.CAM_TOP:
@@ -1417,11 +1464,13 @@ func _toggle_pause() -> void:
 
 
 func _camera_name() -> String:
+	if cam.keeper_view and career_drill != null and career_drill.passing:
+		return "Atrás do passador"
 	return ("Atrás do cobrador" if career_drill != null and career_drill.precision else "Atrás do goleiro") if cam.keeper_view else str(CameraRig.NAMES[cam.mode])
 
 
 func _cycle_camera() -> void:
-	if career_drill != null and (career_drill.sequence or career_drill.precision):
+	if career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing):
 		cam.keeper_view = not cam.keeper_view
 		cam.shake = 0.0
 		cam.frame_action(_camera_points(sim.ball.pos, false), 0.0, true)

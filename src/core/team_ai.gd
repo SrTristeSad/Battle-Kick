@@ -103,6 +103,11 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 	if spread:
 		target = _spread(sim, p, target)
 	# aerial chance: high loose ball dropping near this player
+	if coordinated and is_presser and not incoming_team_pass and sim.rebound_active(p.team):
+		var rebound := FinishingPlay.rebound_contact(sim, p)
+		if not rebound.is_empty():
+			p.buffer(C.ACT_SHOOT, Vector2.ZERO, sim.touch_id)
+			p.buf_t = minf(p.buf_t, sim.rebound_remaining)
 	var aerial_responsible := not coordinated or (p.index == pass_receiver if incoming_team_pass else is_presser)
 	if owner < 0 and sim.ball.pos.y > 0.7 and p.buf_action == C.ACT_NONE and aerial_responsible:
 		var d2 := p.pos.distance_to(bf)
@@ -809,6 +814,8 @@ static func individual_lob_option(sim: MatchSim, p: SimPlayer) -> Dictionary:
 
 
 static func individual_shot_option(sim: MatchSim, p: SimPlayer) -> Dictionary:
+	if OffensiveCombination.enabled(sim):
+		return FinishingPlay.option_at(sim, p, sim.ball_flat())
 	var start := sim.ball_flat()
 	var goal := sim.goal_pos(p.team)
 	var width := C.goal_half_width(sim.field_type)
@@ -909,7 +916,8 @@ static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Di
 	var pass_option := individual_pass_option(sim, p, pressure)
 	var safe_pass := not pass_option.is_empty() and float(pass_option["lane"]) >= 1.0 and float(pass_option["space"]) >= 1.1
 	var clear_shot := float(shot["lane"]) >= (0.60 if street else 0.85)
-	var can_shoot := distance < shoot_range and angle_ok
+	var opening := float(shot.get("opening", 1.0))
+	var can_shoot := distance < shoot_range and angle_ok and opening >= (0.10 if street else 0.16)
 	if can_shoot and (clear_shot or (distance < 4.5 and not safe_pass)):
 		if sim.street_combat and street_carrier_power(sim, p, distance, pressure):
 			return
@@ -919,7 +927,8 @@ static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Di
 		if distance < 4.5 and clear_shot:
 			desire = maxf(desire, 0.85)
 		if sim.rng.randf() < desire:
-			sim.shoot(p, Vector2.ZERO, sim.rng.randf_range(0.7, 1.0), float(shot["aim"]))
+			var charge := FinishingPlay.ai_charge(sim, p, shot, pressure) if OffensiveCombination.enabled(sim) else sim.rng.randf_range(0.7, 1.0)
+			sim.shoot(p, Vector2.ZERO, charge, float(shot["aim"]))
 			return
 	if safe_pass:
 		var mate := sim.players[int(pass_option["index"])] as SimPlayer

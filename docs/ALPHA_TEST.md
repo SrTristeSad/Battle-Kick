@@ -48,3 +48,7 @@ O editor de botões permite escolher tamanho individual (75% a 140% do raio padr
 ## Resposta dos comandos na recuperação
 
 A janela existente de 0,42 s aceita um comando de futebol no fim da recuperação ou do acompanhamento de um chute já liberado. A posse e o contato atual precisam continuar válidos; o comando mais recente tem prioridade e a execução usa o tempo normal de chute. Comandos preparados para bola em movimento são ligados ao identificador de contato. Um novo toque/desvio ou mudança de posse invalida o comando; a recepção normal ainda pode acontecer. A transferência de controle também limpa a intenção anterior da IA. Não há fila ilimitada, cancelamento de derrubadas nem redução do tempo físico de recuperação. Teste manualmente passes de primeira, tap/hold de chute, finta seguida de passe, reposições, desarmes e troca de atleta em ambos os campos.
+
+## Finalizações e rebotes
+
+Em Fut Fight e Gozinho, compare toque rápido e chute carregado perto do gol, parado, em corrida e sob marcação. O chute colocado usa a carga já existente, não exige novo botão. Verifique chutes de primeira, poderes, penalidades, reação dos goleiros e rebotes em ambas as superfícies. O teste automatizado cobre perfis, seleção de alvo e validade da oportunidade; não mede a sensação subjetiva de precisão ou dificuldade.

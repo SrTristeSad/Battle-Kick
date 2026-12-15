@@ -76,6 +76,10 @@ var shot_live: bool = false
 # Analytics uses a released-kick token, separate from the AI shot intent.
 var report_shooter := -1
 var report_shot_touch := -1
+var rebound_team := -1
+var rebound_touch := -1
+var rebound_remaining := 0.0
+var _last_rebound_touch := -1
 var ball_path := PackedVector3Array()
 var chase_order: Array = [[], []]
 
@@ -545,6 +549,7 @@ func traffic_car_z(index: int = 0) -> float:
 
 
 func _play_tick(dt: float) -> void:
+	_update_rebound(dt)
 	for p in players:
 		var sp := p as SimPlayer
 		if not sp.active:
@@ -621,6 +626,8 @@ func _play_tick(dt: float) -> void:
 	else:
 		for e in ball.step(dt):
 			events.append({"type": e, "speed": ball.vel.length()})
+			if e == "post":
+				_mark_rebound(_released_shot_team())
 			if e in ["wall", "post", "net", "netsfx", "ball_out"]:
 				straight_shot_path = false
 	if ball.in_goal != 0:
@@ -763,6 +770,7 @@ func _attack_pass_received(receiver: SimPlayer, source: int) -> void:
 
 
 func reset_transition(team: int = -1) -> void:
+	clear_rebound()
 	pending_cross = false
 	cross_touch = -1
 	clear_attack_combination()
@@ -1327,6 +1335,7 @@ func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1, is_
 
 
 func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
+	clear_rebound()
 	var counter := counterattacking(p.team) and kind in ["pass", "lob", "shot"] and v.x * attack_dir(p.team) > 3.0
 	var crossed := pending_cross and kind == "lob" and visual_pending_kicker == p.index and visual_pending_receiver >= 0
 	pending_cross = false
@@ -1423,11 +1432,20 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 	if fire:
 		speed = C.STREET_POWER_FIRE_SPEED if field_type == C.FIELD_STREET else C.POWER_FIRE_SPEED
 		sigma *= 0.55
+	var low := 0.25 if field_type == C.FIELD_COURT else 0.19
+	var high := 1.9 if field_type == C.FIELD_COURT else 0.42
+	var height_noise := 1.0
+	if OffensiveCombination.enabled(self) and not first_time and not fire and ball.owner == p.index:
+		var profile := FinishingPlay.profile(self, p, power01, dist, d.normalized())
+		sigma *= float(profile["sigma_scale"])
+		low = float(profile["height_low"])
+		high = float(profile["height_high"])
+		height_noise = float(profile["height_noise"])
 	var dir := _noise_dir(d.normalized(), sigma)
 	var t := dist / speed
-	var h := rng.randf_range(0.25, 1.9) if field_type == C.FIELD_COURT else rng.randf_range(0.19, 0.42)
+	var h := rng.randf_range(low, high)
 	var vy := (h - kick_origin_height(p) + 0.5 * C.GRAVITY * t * t) / maxf(t, 0.05)
-	vy += rng.randfn(0.0, lerpf(1.2, 0.3, s01) * (1.0 if field_type == C.FIELD_COURT else 0.45))
+	vy += rng.randfn(0.0, lerpf(1.2, 0.3, s01) * (1.0 if field_type == C.FIELD_COURT else 0.45) * height_noise)
 	kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "fire_shot" if fire else "shot")
 	_register_shot(p)
 
@@ -1435,6 +1453,37 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 func _report_count(p: SimPlayer, key: String) -> void:
 	pstats[p.index][key] += 1
 	stats[p.team][key] += 1
+
+
+func clear_rebound() -> void:
+	rebound_team = -1
+	rebound_touch = -1
+	rebound_remaining = 0.0
+
+
+func _released_shot_team() -> int:
+	if ball.owner >= 0 or not shot_live or report_shot_touch != touch_id or report_shooter < 0 or report_shooter >= players.size() or ball.last_touch != report_shooter:
+		return -1
+	return (players[report_shooter] as SimPlayer).team
+
+
+func _mark_rebound(team: int) -> void:
+	if team not in [0, 1] or not OffensiveCombination.enabled(self) or ball.owner >= 0 or touch_id == _last_rebound_touch:
+		return
+	rebound_team = team
+	rebound_touch = touch_id
+	rebound_remaining = FinishingPlay.REBOUND_WINDOW
+	_last_rebound_touch = touch_id
+
+
+func rebound_active(team: int) -> bool:
+	return OffensiveCombination.enabled(self) and team >= 0 and rebound_team == team and rebound_touch == touch_id and rebound_remaining > 0.0 and ball.owner < 0
+
+
+func _update_rebound(dt: float) -> void:
+	rebound_remaining = maxf(0.0, rebound_remaining - maxf(0.0, dt))
+	if not rebound_active(rebound_team):
+		clear_rebound()
 
 
 func _report_shot(p: SimPlayer) -> void:
@@ -2066,8 +2115,11 @@ func _first_time(p: SimPlayer) -> bool:
 		p.clear_buffer()
 		return false
 	if p.buf_action == C.ACT_SHOOT:
+		var aim := 999.0
+		if p.human < 0 and rebound_active(p.team):
+			aim = float(FinishingPlay.option_at(self, p, ball_flat())["aim"])
 		ball.owner = p.index
-		shoot(p, p.buf_dir, 0.75, 999.0, true)
+		shoot(p, p.buf_dir, 0.75, aim, true)
 		return true
 	if p.buf_action == C.ACT_PASS:
 		var t := choose_pass_target(p, p.buf_dir)
@@ -2099,6 +2151,7 @@ func verified_pass_from(p: SimPlayer) -> int:
 
 
 func _gain(p: SimPlayer) -> void:
+	clear_rebound()
 	chest_control_owner = -1
 	var prev := possession_team()
 	if ball.owner >= 0 and ball.owner != p.index:
@@ -2168,6 +2221,7 @@ func _shot_blocks(previous: Array[Vector2], prior_ball: Vector3) -> void:
 	ball.last_touch = best.index
 	best.touch_cd = maxf(best.touch_cd, 0.20)
 	_invalidate_tackle_path()
+	_mark_rebound(shooter.team)
 	events.append({"type": "shot_block", "by": best.index, "from": shooter.index, "attacking_team": shooter.team, "position": hit, "speed": incoming.length()})
 
 
@@ -2356,6 +2410,7 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 
 
 func _invalidate_tackle_path() -> void:
+	clear_rebound()
 	chest_control_owner = -1
 	pending_cross = false
 	cross_touch = -1
@@ -3033,6 +3088,7 @@ func _keeper_saves() -> void:
 			chance = clampf(chance, 0.05, 0.95)
 		if rng.randf() < chance:
 			var attacking_team := 1 - t if shot_live and shot_by >= 0 and (players[shot_by] as SimPlayer).team != t else -1
+			var released_team := _released_shot_team()
 			stats[t]["saves"] += 1
 			pstats[p.index]["saves"] += 1
 			if street_combat:
@@ -3059,6 +3115,9 @@ func _keeper_saves() -> void:
 				pending_cross = false
 				cross_touch = -1
 				clear_attack_combination()
+				clear_rebound()
+				if released_team == attacking_team:
+					_mark_rebound(released_team)
 				events.append({"type": "save", "by": p.index, "catch": false, "attacking_team": attacking_team})
 			return
 		else:
@@ -3069,6 +3128,7 @@ func _keeper_saves() -> void:
 
 
 func _catch(p: SimPlayer) -> void:
+	clear_rebound()
 	chest_control_owner = -1
 	clear_attack_combination()
 	_report_pass(verified_pass_from(p))

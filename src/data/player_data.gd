@@ -215,7 +215,14 @@ static func from_dict(d: Dictionary) -> PlayerData:
 	p.training_focus = focus if C.STAT_KEYS.has(focus) else ""
 	var training: Variant = d.get("training_records", {})
 	if valid_training_records(training, int(p.career["training_sessions"])):
-		p.training_records = training.duplicate(true)
+		# JSON parses numeric fields as floats. Restore canonical integer
+		# records so equality, save comparisons and updates stay stable.
+		for id in training:
+			var row: Dictionary = training[id]
+			var normalized := {}
+			for key in ["attempts", "successes", "awards", "best_score", "best_ticks", "best_year"]:
+				normalized[key] = int(row[key])
+			p.training_records[id] = normalized
 	var records: Variant = d.get("season_records", [])
 	if records is Array:
 		var last_year := 0

@@ -307,17 +307,17 @@ static func tailored_vertex(v: Vector3, normal: Vector3, style: int, goalkeeper:
 	# over animated limbs. The original bones and weights are untouched.
 	var ax := absf(v.x)
 	var street := style >= 0 and not goalkeeper
-	var shirt_amount := 0.023 if street else 0.012
+	var shirt_amount := 0.038 if street else 0.026
 	if goalkeeper:
-		shirt_amount = 0.020
+		shirt_amount = 0.030
 	elif outfit == Looks.OUTFIT_STREET_TEE:
-		shirt_amount = 0.028
+		shirt_amount = 0.044
 	elif outfit == Looks.OUTFIT_STREET_TANK:
 		shirt_amount = 0.011
 	elif outfit == Looks.OUTFIT_STREET_LOOSE:
-		shirt_amount = 0.041
+		shirt_amount = 0.055
 	elif outfit == Looks.OUTFIT_COURT_PANEL:
-		shirt_amount = 0.017
+		shirt_amount = 0.028
 	# Loose jersey, smoothly blended at the collar, sleeves and waist.
 	var torso := smoothstep(0.96, 1.04, v.y) * (1.0 - smoothstep(1.43, 1.50, v.y))
 	torso *= 1.0 - smoothstep(0.39, 0.47, ax)
@@ -331,22 +331,29 @@ static func tailored_vertex(v: Vector3, normal: Vector3, style: int, goalkeeper:
 		shorts_end = 0.60
 	var leg := smoothstep(shorts_end, shorts_end + 0.055, v.y) * (1.0 - smoothstep(0.91, 0.99, v.y))
 	leg *= 1.0 - smoothstep(0.28, 0.34, ax)
-	var leg_amount := 0.025 if street and style != 1 else 0.014
+	var leg_amount := 0.039 if street and style != 1 else 0.025
 	if outfit == Looks.OUTFIT_STREET_LOOSE:
-		leg_amount = 0.037
+		leg_amount = 0.050
 	elif outfit == Looks.OUTFIT_STREET_TANK:
 		leg_amount = 0.012
 	# Slightly thicker sneakers, without modifying the ground-contact height.
 	var shoe := (1.0 - smoothstep(0.06, 0.11, v.y)) * smoothstep(-0.006, 0.025, v.y)
-	var sleeve := smoothstep(0.35, 0.42, ax) * (1.0 - smoothstep(0.51, 0.55, ax))
-	sleeve *= smoothstep(1.18, 1.25, v.y) * (1.0 - smoothstep(1.49, 1.55, v.y))
-	var sleeve_amount := 0.0
+	var sleeve_end := 0.47
 	if outfit == Looks.OUTFIT_STREET_TEE:
-		sleeve_amount = 0.015
+		sleeve_end = 0.51
 	elif outfit == Looks.OUTFIT_STREET_LOOSE:
-		sleeve_amount = 0.027
+		sleeve_end = 0.56
+	elif goalkeeper:
+		sleeve_end = 0.715
+	var sleeve := smoothstep(0.32, 0.40, ax) * (1.0 - smoothstep(sleeve_end - 0.025, sleeve_end + 0.008, ax))
+	sleeve *= smoothstep(1.18, 1.25, v.y) * (1.0 - smoothstep(1.49, 1.55, v.y))
+	var sleeve_amount := 0.018 if outfit != Looks.OUTFIT_STREET_TANK else 0.0
+	if outfit == Looks.OUTFIT_STREET_TEE:
+		sleeve_amount = 0.028
+	elif outfit == Looks.OUTFIT_STREET_LOOSE:
+		sleeve_amount = 0.040
 	elif outfit == Looks.OUTFIT_COURT_PANEL or outfit == Looks.OUTFIT_KEEPER:
-		sleeve_amount = 0.010
+		sleeve_amount = 0.022
 	var result := v + normal * (torso * shirt_amount + leg * leg_amount + sleeve * sleeve_amount)
 	var sneaker := 1.35 if Looks.is_street_outfit(outfit) else 1.0
 	result.x += normal.x * shoe * 0.013 * sneaker
@@ -481,8 +488,8 @@ void fragment() {
 		nm = texture(normal_tex, UV).rgb;
 		weave = 0.97 + 0.03 * hash(floor(UV * 360.0));
 	}
-	if (region == 1) { c = shirt * weave; rough = 0.82; nm = mix(nm, vec3(0.5, 0.5, 1.0), 0.6); }
-	else if (region == 2) { c = shorts * weave; rough = 0.8; nm = mix(nm, vec3(0.5, 0.5, 1.0), 0.6); }
+	if (region == 1) { c = shirt * weave; rough = 0.82; nm = vec3(0.5, 0.5, 1.0); }
+	else if (region == 2) { c = shorts * weave; rough = 0.8; nm = vec3(0.5, 0.5, 1.0); }
 	else if (region == 3) { c = socks * weave; rough = 0.85; nm = mix(nm, vec3(0.5, 0.5, 1.0), 0.7); }
 	else if (region == 4) { c = vec3(0.04); rough = 0.35; nm = vec3(0.5, 0.5, 1.0); }
 	else if (region == 5 && gloves > 0.5) { c = vec3(0.92); rough = 0.7; }
@@ -568,12 +575,12 @@ void fragment() {
 		float collar_y = 1.465 - 0.038 * (1.0 - smoothstep(0.0, 0.12, ax)) * front;
 		float collar = (1.0 - smoothstep(0.010, 0.022, abs(y - collar_y))) * (1.0 - smoothstep(0.12, 0.16, ax));
 		float sleeve_edge = outfit == 4 ? 0.405 : (outfit == 5 ? 0.56 : 0.51);
-		float cuff = smoothstep(sleeve_edge - 0.022, sleeve_edge - 0.012, ax);
-		float hem = (1.0 - smoothstep(0.012, 0.023, abs(y - 0.995))) * (1.0 - smoothstep(0.28, 0.35, ax));
+		float cuff = smoothstep(sleeve_edge - 0.024, sleeve_edge - 0.013, ax) * (1.0 - smoothstep(sleeve_edge - 0.004, sleeve_edge, ax));
+		float hem = (1.0 - smoothstep(0.006, 0.014, abs(y - 0.995))) * (1.0 - smoothstep(0.28, 0.35, ax));
 		c = mix(c, trim, max(collar, max(cuff, hem)) * 0.80);
 		if (outfit == 3) {
-			float band = smoothstep(1.24, 1.26, y) * (1.0 - smoothstep(1.29, 1.31, y));
-			c = mix(c, mix(shirt, shorts, 0.38), band * front * 0.72);
+			float band = smoothstep(1.24, 1.25, y) * (1.0 - smoothstep(1.27, 1.28, y));
+			c = mix(c, mix(shirt, shorts, 0.25), band * front * 0.50);
 		} else if (outfit == 4) {
 			float arm_trim = smoothstep(0.26, 0.30, ax) * smoothstep(1.26, 1.36, y);
 			c = mix(c, trim, arm_trim * 0.65);
@@ -581,6 +588,10 @@ void fragment() {
 			float pocket = (1.0 - smoothstep(0.035, 0.045, abs(sx - 0.14))) * (1.0 - smoothstep(0.035, 0.048, abs(y - 1.29))) * front;
 			c = mix(c, shirt * 0.76, pocket * 0.80);
 		}
+		// Broad, inexpensive fabric shading, independent of superhero muscle maps.
+		float drape = 0.5 + 0.5 * cos(sx * 42.0 + y * 5.0);
+		float fold = (1.0 - smoothstep(1.04, 1.28, y)) * smoothstep(0.02, 0.10, ax);
+		c *= 1.0 - drape * fold * 0.10;
 		float seam = max(collar, cuff);
 		accent_mask = max(accent_mask, seam * 0.8);
 		c = mix(c, ability_accent, seam * ability_active * 0.28);
@@ -590,6 +601,8 @@ void fragment() {
 		c = mix(c, mix(shirt, vec3(0.94), 0.18), stripe * (casual ? 0.35 : 0.9));
 		if (casual) {
 			float short_hem = outfit == 5 ? 0.545 : (outfit == 4 ? 0.715 : 0.615);
+			float waistband = smoothstep(0.945, 0.955, y) * (1.0 - smoothstep(0.972, 0.98, y));
+			c = mix(c, shorts * 0.67, waistband * 0.8);
 			float edge = 1.0 - smoothstep(0.01, 0.02, abs(y - short_hem));
 			c = mix(c, shorts * 0.66, edge * 0.65);
 		}

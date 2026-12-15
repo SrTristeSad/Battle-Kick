@@ -205,6 +205,7 @@ func _play(fx: Array) -> void:
 		"career_rivalry": CareerRivalries.intensity(record) >= 12,
 		"career_opponent": 1 if user_home else 0,
 		"career_user_style": c.user_tactic(),
+		"career_user_orders": c.user_orders(),
 		"teams": [c.team(fx[0]), c.team(fx[1])], "humans": humans, "length": float(c.opts.get("length", 180.0)),
 		"difficulty": d, "needs_winner": fx[2], "roleplay": c.opts.get("roleplay", false),
 		"field_type": C.FIELD_COURT, "camera": Game.settings.get("camera_court", 0), "seed": randi(), "replays": Game.settings.get("replays", true),

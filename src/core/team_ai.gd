@@ -282,13 +282,16 @@ static func attack_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 	var ball_d := bf.x * dirx / sim.half_length()
 	var lim := _depth_limits(role, true)
 	var style := sim.club_style(p.team)
-	var x_rel := clampf(float(s[1]) * 0.5 + ball_d * 0.55 + 0.22 + ClubTactics.attack_depth(style, role, sim.counterattacking(p.team)), lim.x, lim.y)
+	var order := sim.individual_order(p)
+	var x_rel := clampf(float(s[1]) * 0.5 + ball_d * 0.55 + 0.22 + ClubTactics.attack_depth(style, role, sim.counterattacking(p.team)) + IndividualTactics.attack_depth(order), lim.x, lim.y)
 	# width: stretch the pitch when we have the ball
 	var w: float = float(s[2])
 	var z := w * sim.half_width() * 0.8
 	if role == "FWD":
 		z = w * sim.half_width() * 0.6 + bf.y * 0.15 + sin(sim.time_played * 0.6 + p.index) * 1.5
 		x_rel += sin(sim.time_played * 0.45 + p.index * 1.7) * 0.06
+	if order == IndividualTactics.WIDE:
+		z = clampf(z + IndividualTactics.attacking_width(order, w, p.slot), -sim.half_width() + 1.2, sim.half_width() - 1.2)
 	var spot := Vector2(dirx * x_rel * sim.half_length(), z)
 	# the closest team-mate offers a short, open option to the carrier
 	if sim.ball.owner >= 0:
@@ -492,7 +495,7 @@ static func defend_spot(sim: MatchSim, p: SimPlayer, mark_runner: bool = true) -
 	var ball_d := bf.x * dirx / sim.half_length()
 	var lim := _depth_limits(role, false)
 	var style := sim.club_style(p.team)
-	var x_rel := clampf(float(s[1]) * 0.45 + ball_d * 0.5 - 0.15 + ClubTactics.defensive_depth(style), lim.x, lim.y)
+	var x_rel := clampf(float(s[1]) * 0.45 + ball_d * 0.5 - 0.15 + ClubTactics.defensive_depth(style) + IndividualTactics.defensive_depth(sim.individual_order(p)), lim.x, lim.y)
 	if role != "FWD":
 		# stay goal-side of the ball
 		x_rel = maxf(minf(x_rel, ball_d - 0.1), lim.x)
@@ -625,6 +628,7 @@ static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPla
 						clearance = minf(clearance, rival.pos.distance_to(spot))
 				var lane_clear := sim.lane_open(carrier.pos, spot, carrier.team)
 				var score := lane_clear * 1.4 + clearance * 0.8
+				score += IndividualTactics.outlet_bias(sim.individual_order(p), ahead, spot.y - carrier.pos.y, lane_clear, clearance)
 				score += OffensiveCombination.support_adjustment(sim, p, carrier, spot, lane_clear)
 				score += OffensiveCombination.movement_bonus(sim, p, carrier, spot, ahead)
 				score += OffensiveCombination.cross_support_bonus(sim, p, carrier, spot, ahead)

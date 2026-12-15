@@ -24,6 +24,7 @@ var kickoff_team := 0
 var difficulty := [1, 1]       # 0 easy .. 3 pro, per team
 var career_opponent := -1 # only official human career matches
 var career_user_style: int = ClubTactics.BALANCED
+var career_user_orders: Array = IndividualTactics.defaults()
 var career_tactic_changes := 0
 var career_opponent_style: int = ClubTactics.BALANCED
 var career_opponent_changes := 0
@@ -213,6 +214,7 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 			"skills": 0, "powers": 0, "combat_hits": 0, "guards": 0, "shot_blocks": 0, "crosses": 0, "aerial_shots": 0})
 	career_opponent = -1
 	career_user_style = ClubTactics.BALANCED
+	career_user_orders = IndividualTactics.defaults()
 	career_tactic_changes = 0
 	career_opponent_style = ClubTactics.BALANCED
 	career_opponent_changes = 0
@@ -226,6 +228,7 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 		career_opponent = opponent_side
 		career_opponent_style = ClubTactics.for_club((teams[opponent_side] as TeamData).id)
 		career_user_style = ClubTactics.normalized_style(opts.get("career_user_style", ClubTactics.BALANCED))
+		career_user_orders = IndividualTactics.normalized(opts.get("career_user_orders", []))
 		_init_career_style_stats()
 	replay_buf.clear()
 	replay_head = 0
@@ -274,6 +277,12 @@ func club_style(team: int) -> int:
 	if team == career_opponent:
 		return career_opponent_style
 	return career_user_style
+
+
+func individual_order(p: SimPlayer) -> int:
+	if career_opponent < 0 or p.team != 1 - career_opponent or not p.active or p.human >= 0 or p.slot < 1 or p.slot > IndividualTactics.SLOT_COUNT or p.is_gk():
+		return IndividualTactics.NORMAL
+	return int(career_user_orders[p.slot - 1])
 
 
 func update_opponent_tactic() -> bool:

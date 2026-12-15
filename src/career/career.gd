@@ -25,7 +25,7 @@ var playoffs: Array = []        # [div] -> {seeds: [8], stages: [[[a, b, ga, gb]
 var stage: int = 0              # playoff stage 0..2
 var history: Array = []
 var tactical_season := CareerTacticArchive.empty_season()
-var opts := {"length": 180.0, "difficulty": 1, "devices": ["kb1"], "auto_upgrade": false, "roleplay": false, "tactic": ClubTactics.BALANCED}
+var opts := {"length": 180.0, "difficulty": 1, "devices": ["kb1"], "auto_upgrade": false, "roleplay": false, "tactic": ClubTactics.BALANCED, "individual_orders": IndividualTactics.defaults()}
 var last_summary := {}          # set after each user match (for the upgrade screen)
 var pending_summary := false     # persisted until the earned upgrade is confirmed
 var recovery_source := ""        # runtime only, never serialized
@@ -46,6 +46,7 @@ static func create(p_seed: int, options: Dictionary = {}, league: Dictionary = {
 	for k in options:
 		c.opts[k] = options[k]
 	c.opts["tactic"] = c.user_tactic()
+	c.opts["individual_orders"] = c.user_orders()
 	if league.has("teams"):
 		# a custom league from CSV: use it as is, the user picks up a random Division 4 club
 		c.teams = league["teams"]
@@ -152,6 +153,20 @@ func set_user_tactic(style: Variant) -> bool:
 	if pending_summary or not ClubTactics.valid_style(style):
 		return false
 	opts["tactic"] = int(style)
+	return true
+
+
+func user_orders() -> Array:
+	return IndividualTactics.normalized(opts.get("individual_orders", []))
+
+
+func set_user_plan(style: Variant, formation: Variant, orders: Variant) -> bool:
+	if pending_summary or not ClubTactics.valid_style(style) or not formation is String or not TeamData.FORMATIONS.has(formation) or not IndividualTactics.valid(orders):
+		return false
+	# Validate the whole draft before mutating any of the saved choices.
+	opts["tactic"] = int(style)
+	opts["individual_orders"] = IndividualTactics.normalized(orders)
+	user().formation = str(formation)
 	return true
 
 
@@ -873,6 +888,7 @@ static func from_dict(d: Dictionary) -> Career:
 	for k in d.get("opts", {}):
 		c.opts[k] = d["opts"][k]
 	c.opts["tactic"] = c.user_tactic()
+	c.opts["individual_orders"] = c.user_orders()
 	c.news = d.get("news", [])
 	var summary: Variant = d.get("last_summary", {})
 	c.last_summary = summary.duplicate(true) if summary is Dictionary else {}

@@ -1290,14 +1290,28 @@ func _buffer_recovery_command(p: SimPlayer, inp: InputFrame) -> void:
 		return
 	var movement := inp.move.limit_length(1.0)
 	var dir := human_pass_direction(p, movement)
+	var shot_hint := dir if field_type == C.FIELD_STREET else movement
 	if ball.owner == p.index:
-		p.buffer(action, movement if action == C.ACT_SHOOT else dir, touch_id, true)
+		p.buffer(action, shot_hint if action == C.ACT_SHOOT else dir, touch_id, true)
 	elif _incoming_for(p):
 		# A high incoming ball still needs the normal aerial reach and
 		# contact checks once recovery ends. No forced reception.
 		if ball.pos.y > C.AERIAL_MIN_Y and action in [C.ACT_SHOOT, C.ACT_LOB]:
 			action = C.ACT_AERIAL
-		p.buffer(action, movement if action == C.ACT_SHOOT else dir, touch_id)
+		p.buffer(action, shot_hint if action == C.ACT_SHOOT else dir, touch_id)
+
+
+func _free_street_pass(p: SimPlayer, hint: Vector2, lob: bool = false) -> void:
+	# No eligible receiver in the selected direction: play into space.
+	# Do not keep a previous assisted destination or turn toward the goal.
+	var dir := manual_street_direction(p, hint)
+	pass_target = -1
+	pass_from = -1
+	pass_t = 0.0
+	if lob:
+		lob_to(p, ball_flat() + dir * 14.0, -1, false, true)
+	else:
+		kick(p, C.v3(dir * ground_pass_speed(5.0), 0.14), "pass")
 
 
 func _execute_carrier_command(p: SimPlayer, action: int, dir: Vector2, held: bool, dt: float) -> void:
@@ -1310,12 +1324,16 @@ func _execute_carrier_command(p: SimPlayer, action: int, dir: Vector2, held: boo
 			var target := choose_pass_target(p, dir)
 			if target >= 0:
 				pass_to(p, players[target])
+			elif field_type == C.FIELD_STREET and p.human >= 0:
+				_free_street_pass(p, dir)
 			else:
 				kick(p, C.v3(dir * 12.0, 0.3), "pass")
 		C.ACT_LOB:
 			var target := choose_pass_target(p, dir, true)
 			if target >= 0:
 				directed_lob(p, players[target] as SimPlayer)
+			elif field_type == C.FIELD_STREET and p.human >= 0:
+				_free_street_pass(p, dir, true)
 			else:
 				lob_to(p, p.pos + dir * 14.0, -1)
 		C.ACT_AERIAL:
@@ -1416,7 +1434,7 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	var airborne := loose and ball.pos.y > C.AERIAL_MIN_Y
 	var incoming := _incoming_for(p)
 	var opp_has := ball.owner >= 0 and (players[ball.owner] as SimPlayer).team != p.team
-	var aerial_window := loose and AerialPlay.can_buffer(self, p) if (inp.aerial_pressed or inp.shoot_pressed or inp.lob_pressed) else false
+	var aerial_window := loose and AerialPlay.can_buffer(self, p, dir) if (inp.aerial_pressed or inp.shoot_pressed or inp.lob_pressed) else false
 	if inp.aerial_pressed or ((inp.shoot_pressed or inp.lob_pressed) and ((airborne and near < 4.0) or (is_cross_for(p) and aerial_window))):
 		if aerial_window or (airborne and near < 5.0):
 			p.buffer(C.ACT_AERIAL, dir, touch_id)
@@ -1424,7 +1442,7 @@ func _human_control(h: Dictionary, dt: float) -> void:
 			_start_aerial_anim(p, dir)
 	elif inp.shoot_pressed:
 		if incoming and not opp_has:
-			p.buffer(C.ACT_SHOOT, mv, touch_id)
+			p.buffer(C.ACT_SHOOT, dir if field_type == C.FIELD_STREET else mv, touch_id)
 		elif not (ball.owner >= 0 and not opp_has):
 			start_slide(p, dir)
 	elif inp.pass_pressed:
@@ -1623,7 +1641,10 @@ func _noise_dir(d: Vector2, sigma_deg: float) -> Vector2:
 func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, first_time: bool = false, fire: bool = false) -> void:
 	var g := goal_pos(p.team)
 	var from := ball_flat()
-	if aim_z > 100.0:
+	# Gozinho is directional, not a goal-targeted shooting minigame.
+	# Explicit scripted/AI aim and Fut Fight retain the existing policy.
+	var manual := field_type == C.FIELD_STREET and p.human >= 0 and aim_z > 100.0
+	if not manual and aim_z > 100.0:
 		if hint.length() > 0.3 and absf(hint.normalized().y) > 0.3:
 			aim_z = clampf(hint.normalized().y * 1.5, -1.0, 1.0) * (C.goal_half_width(field_type) - 0.4)
 		elif field_type == C.FIELD_STREET:
@@ -1634,8 +1655,9 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 			if side == 0.0:
 				side = 1.0 if rng.randf() < 0.5 else -1.0
 			aim_z = side * (C.goal_half_width(field_type) - 0.55)
-	var target := Vector2(g.x, aim_z)
-	var d := target - from
+	# Use a local, power-dependent reference for the kick arc and spread.
+	# Never derive either from a goal the player did not aim at.
+	var d := manual_street_direction(p, hint) * lerpf(5.0, 10.0, clampf(power01, 0.0, 1.0)) if manual else Vector2(g.x, aim_z) - from
 	var dist := d.length()
 	var s01 := C.stat01(p.data.stat("sht"))
 	var speed := lerpf(C.SHOT_MIN, C.SHOT_MAX, s01 * 0.55 + power01 * 0.45)
@@ -1830,9 +1852,10 @@ func is_cross_for(p: SimPlayer) -> bool:
 	return phase == C.PH_PLAY and cross_touch >= 0 and cross_touch == touch_id and pass_t > 0.0 and verified_pass_from(p) >= 0
 
 
-func lob_to(p: SimPlayer, at: Vector2, receiver: int, is_cross: bool = false) -> void:
-	at.x = clampf(at.x, -half_length() + 1.0, half_length() - 1.0)
-	at.y = clampf(at.y, -half_width() + 1.0, half_width() - 1.0)
+func lob_to(p: SimPlayer, at: Vector2, receiver: int, is_cross: bool = false, free_direction: bool = false) -> void:
+	if not free_direction:
+		at.x = clampf(at.x, -half_length() + 1.0, half_length() - 1.0)
+		at.y = clampf(at.y, -half_width() + 1.0, half_width() - 1.0)
 	var from := ball_flat()
 	var d := at - from
 	var dist := maxf(d.length(), 2.0)
@@ -1865,13 +1888,21 @@ func start_slide(p: SimPlayer, dir: Vector2) -> void:
 
 
 func _start_aerial_anim(p: SimPlayer, dir: Vector2) -> void:
-	var g := goal_pos(p.team) - p.pos
+	var g := manual_street_direction(p, dir) if field_type == C.FIELD_STREET and p.human >= 0 else goal_pos(p.team) - p.pos
 	var kind := AER_VOLLEY
 	if p.facing.dot(g.normalized()) < -0.2:
 		kind = AER_BICYCLE
 	if dir.length() > 0.1:
 		p.facing = dir.normalized()
 	p.set_state(C.ST_AERIAL, C.AERIAL_TIME, kind)
+
+
+static func manual_street_direction(p: SimPlayer, hint: Vector2) -> Vector2:
+	if hint.is_finite() and hint.length() > 0.2:
+		return hint.normalized()
+	if p.facing.is_finite() and p.facing.length_squared() > 0.01:
+		return p.facing.normalized()
+	return Vector2.RIGHT if p.team == 0 else Vector2.LEFT
 
 
 static func human_pass_direction(p: SimPlayer, movement: Vector2) -> Vector2:
@@ -1924,6 +1955,7 @@ func choose_pass_target(p: SimPlayer, dir: Vector2, prefer_forward: bool = false
 	var best := -1
 	var best_s := -INF
 	var dirx := attack_dir(p.team)
+	var manual_street := field_type == C.FIELD_STREET and p.human >= 0
 	for sq in team_players(p.team):
 		var q := sq as SimPlayer
 		if q.index == p.index:
@@ -1935,15 +1967,16 @@ func choose_pass_target(p: SimPlayer, dir: Vector2, prefer_forward: bool = false
 		if dist < (C.STREET_PASS_DISTANCE if field_type == C.FIELD_STREET else 2.0):
 			continue
 		var align := to.normalized().dot(dir.normalized()) if dir.length() > 0.1 else 0.0
-		if dir.length() > 0.1 and align < 0.2:
+		if dir.length() > 0.1 and align < (0.75 if manual_street else 0.2):
 			continue
 		if q.is_gk() and align < 0.85:
 			continue
 		var open_lane := _lane_open(p.pos, q.pos, p.team)
-		var s := align * 3.0 + open_lane * 0.45 - dist * 0.05
+		var s := align * (6.0 if manual_street else 3.0) + open_lane * 0.45 - dist * 0.05
 		if field_type == C.FIELD_STREET:
 			s += open_lane * 0.35 - dist * 0.035
-		s += to.x * dirx * (0.08 if prefer_forward else 0.03)
+		if not manual_street:
+			s += to.x * dirx * (0.08 if prefer_forward else 0.03)
 		if s > best_s:
 			best_s = s
 			best = q.index
@@ -2188,22 +2221,25 @@ func _keep_ball_with_owner() -> void:
 		target = SkillTechnique.target(p)
 	if chest_control:
 		target = p.pos + p.facing * 0.43
-	# A guarded foot or interrupted kick must not score by merely touching the end.
-	var can_roll_goal := field_type == C.FIELD_COURT or (phase == C.PH_PLAY and p.state == C.ST_RUN and not is_shielding(p) and p.facing.x * signf(target.x) > 0.25)
-	# dribbling into the goal mouth releases the ball so it can roll in
-	if can_roll_goal and not chest_control and absf(target.x) > half_length() - 0.25 and absf(target.y) < C.goal_half_width(field_type) - 0.2:
+	# Keep the court's original arcade roll-in rule. Street goals must
+	# come from actual ball position and momentum, not a snap or boost.
+	if field_type == C.FIELD_COURT and not chest_control and absf(target.x) > half_length() - 0.25 and absf(target.y) < C.goal_half_width(field_type) - 0.2:
 		ball.owner = -1
 		ball.vel = Vector3(p.vel.x * 1.2 + signf(target.x) * 2.0, 0.0, p.vel.y)
-		if field_type != C.FIELD_COURT:
-			ball.pos = Vector3(signf(target.x) * (half_length() - C.BALL_R), C.BALL_R, target.y)
-			ball.vel.x = signf(target.x) * maxf(absf(ball.vel.x), 3.0)
-			ball.last_touch = p.index
-			touch_id += 1
-			pass_from = -1
-			pass_target = -1
-			shot_live = false
 		p.touch_cd = 0.3
 		return
+	if field_type == C.FIELD_STREET and phase == C.PH_PLAY and p.state == C.ST_RUN and not is_shielding(p) and not chest_control:
+		var end_sign := signf(target.x)
+		var outward := p.vel.x * end_sign
+		var at_mouth := absf(ball.pos.z) <= C.goal_half_width(field_type) - C.BALL_R and ball.pos.x * end_sign >= half_length() - C.BALL_R - 0.15
+		var aiming_out := p.facing.x * end_sign > 0.25 and (p.human < 0 or p.control_move.x * end_sign > 0.2)
+		if at_mouth and aiming_out and outward > 0.25 and absf(target.x) > half_length() - 0.25:
+			ball.owner = -1
+			ball.vel = C.v3(p.vel)
+			ball.last_touch = p.index
+			_invalidate_tackle_path()
+			p.touch_cd = 0.3
+			return
 	target.x = clampf(target.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
 	target.y = clampf(target.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
 	# Do not modify the existing shielding, skill, wind-up or set-piece rules.
@@ -2354,6 +2390,10 @@ func _first_time(p: SimPlayer) -> bool:
 			ball.owner = p.index
 			pass_to(p, players[t], true)
 			return true
+		if field_type == C.FIELD_STREET and p.human >= 0:
+			ball.owner = p.index
+			_free_street_pass(p, p.buf_dir)
+			return true
 	if p.buf_action == C.ACT_LOB:
 		var lt := choose_pass_target(p, p.buf_dir, true)
 		ball.owner = p.index
@@ -2362,6 +2402,8 @@ func _first_time(p: SimPlayer) -> bool:
 				directed_lob(p, players[lt] as SimPlayer, true)
 			else:
 				lob_to(p, (players[lt] as SimPlayer).pos, lt)
+		elif field_type == C.FIELD_STREET and p.human >= 0:
+			_free_street_pass(p, p.buf_dir, true)
 		else:
 			lob_to(p, p.pos + p.buf_dir.normalized() * 14.0, -1)
 		return true
@@ -3016,18 +3058,22 @@ func _aerials() -> void:
 			continue
 		var g := goal_pos(p.team)
 		var to_goal := (g - p.pos).normalized()
+		var manual := field_type == C.FIELD_STREET and p.human >= 0
+		var contact_dir := manual_street_direction(p, p.buf_dir) if manual else to_goal
 		var kind := AER_VOLLEY
 		if ball.pos.y >= C.HEADER_MIN_Y and p.facing.dot(to_goal) > -0.3:
 			kind = AER_HEADER
 		elif p.facing.dot(to_goal) < 0.15:
 			kind = AER_BICYCLE
 		if interactive:
-			kind = AerialPlay.contact_kind(self, p, ball.pos.y)
+			kind = AerialPlay.contact_kind(self, p, ball.pos.y, p.buf_dir)
 		var s01 := C.stat01(p.data.stat("sht"))
 		var speed: float
 		var vy: float
-		var aim_z := clampf(p.buf_dir.y, -1.0, 1.0) * (C.goal_half_width(field_type) - 0.4) if absf(p.buf_dir.y) > 0.3 else rng.randf_range(-1.0, 1.0) * (C.goal_half_width(field_type) - 0.6)
-		var d := Vector2(g.x, aim_z) - bf
+		var d := contact_dir * 8.0
+		if not manual:
+			var aim_z := clampf(p.buf_dir.y, -1.0, 1.0) * (C.goal_half_width(field_type) - 0.4) if absf(p.buf_dir.y) > 0.3 else rng.randf_range(-1.0, 1.0) * (C.goal_half_width(field_type) - 0.6)
+			d = Vector2(g.x, aim_z) - bf
 		var sigma := lerpf(16.0, 6.0, s01) * (1.0 + d.length() / 18.0)
 		if p.human < 0:
 			sigma *= level(p.team)["aim"]
@@ -3042,8 +3088,8 @@ func _aerials() -> void:
 			_:
 				speed = lerpf(19.0, 28.0, s01)
 				vy = rng.randf_range(-0.5, 3.5)
-		var is_shot := d.length() < 18.0
-		if not is_shot:
+		var is_shot := bf.distance_to(g) < 18.0 and contact_dir.dot(to_goal) > 0.5 if manual else d.length() < 18.0
+		if not is_shot and not manual:
 			# far from goal: an aerial is a clearance up the pitch
 			sigma = 30.0
 			speed = rng.randf_range(13.0, 19.0)
@@ -3063,7 +3109,7 @@ func _aerials() -> void:
 				pass_from = -1
 			pass_target = -1
 			pass_t = 0.0
-		p.facing = to_goal if kind != AER_BICYCLE else -to_goal
+		p.facing = contact_dir if kind != AER_BICYCLE else -contact_dir
 		kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "aerial")
 		p.set_state(C.ST_AERIAL, C.AERIAL_TIME, kind)
 		if is_shot:

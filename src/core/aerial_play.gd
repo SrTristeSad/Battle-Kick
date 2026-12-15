@@ -88,8 +88,8 @@ static func ideal_height(kind: int) -> float:
 	return VOLLEY_IDEAL_Y
 
 
-static func contact_kind(sim: MatchSim, p: SimPlayer, height: float) -> int:
-	var toward := (sim.goal_pos(p.team) - p.pos).normalized()
+static func contact_kind(sim: MatchSim, p: SimPlayer, height: float, hint: Vector2 = Vector2.ZERO) -> int:
+	var toward := MatchSim.manual_street_direction(p, hint) if sim.field_type == C.FIELD_STREET and p.human >= 0 else (sim.goal_pos(p.team) - p.pos).normalized()
 	return technique(height, p.facing.dot(toward))
 
 
@@ -105,7 +105,7 @@ static func choose_contact(sim: MatchSim) -> int:
 		var distance := p.pos.distance_to(sim.ball_flat())
 		if distance > C.AERIAL_REACH:
 			continue
-		var kind := contact_kind(sim, p, sim.ball.pos.y)
+		var kind := contact_kind(sim, p, sim.ball.pos.y, p.buf_dir)
 		if kind < 0:
 			continue
 		var cost := distance / C.AERIAL_REACH + absf(sim.ball.pos.y - ideal_height(kind)) * 0.18
@@ -115,17 +115,17 @@ static func choose_contact(sim: MatchSim) -> int:
 	return selected
 
 
-static func can_buffer(sim: MatchSim, p: SimPlayer) -> bool:
+static func can_buffer(sim: MatchSim, p: SimPlayer, hint: Vector2 = Vector2.ZERO) -> bool:
 	if sim.ball.owner >= 0 or not p.can_act() or p.is_gk():
 		return false
-	if p.touch_cd <= 0.0 and p.pos.distance_to(sim.ball_flat()) <= C.AERIAL_REACH and contact_kind(sim, p, sim.ball.pos.y) >= 0:
+	if p.touch_cd <= 0.0 and p.pos.distance_to(sim.ball_flat()) <= C.AERIAL_REACH and contact_kind(sim, p, sim.ball.pos.y, hint) >= 0:
 		return true
 	# Reuse the current trajectory prediction. A buffer only arms the
 	# input; the real contact still has to occur within the old radius.
 	for i in mini(sim.ball_path.size(), floori(C.BUFFER_TIME / MatchSim.PATH_DT)):
 		var t := (i + 1) * MatchSim.PATH_DT
 		var sample := sim.ball_path[i]
-		if p.touch_cd > t or contact_kind(sim, p, sample.y) < 0:
+		if p.touch_cd > t or contact_kind(sim, p, sample.y, hint) < 0:
 			continue
 		var target := Vector2(sample.x, sample.z)
 		if p.pos.distance_to(target) <= C.AERIAL_REACH + p.max_speed() * t:

@@ -243,3 +243,123 @@ func test_chest_control_can_immediately_start_new_pass() -> void:
 		sim.pass_to(p, q)
 		runner.check(p.state == C.ST_KICK and sim.chest_control_owner == -1 and is_equal_approx(sim.ball.pos.y, C.BALL_R), "pass starts normal windup with grounded origin")
 		runner.check(DribbleControl.reception_phase(0.2) < DribbleControl.reception_phase(-0.2), "first touch follows the contact side")
+
+
+# Directional street kicks must be allowed to miss: the goal is not
+# an input target. Use actual windup, release and free-ball integration.
+func _street_manual(side: int = 0) -> MatchSim:
+	var sim := _sim(C.FIELD_STREET)
+	var p := sim.players[side * 6 + 1] as SimPlayer
+	sim.humans[0]["team"] = side
+	sim._give_control(sim.humans[0], p)
+	p.pos = Vector2.ZERO
+	p.vel = Vector2.ZERO
+	p.facing = Vector2(sim.attack_dir(side), 0)
+	sim.ball.owner = p.index
+	sim.ball.pos = C.v3(p.pos, C.BALL_R)
+	return sim
+
+
+func _horizontal(v: Vector3) -> Vector2:
+	return Vector2(v.x, v.z).normalized()
+
+
+func test_street_shoot_respects_eight_directions_on_both_sides() -> void:
+	for side in 2:
+		for i in 8:
+			var sim := _street_manual(side)
+			var p := sim.players[side * 6 + 1] as SimPlayer
+			var direction := Vector2.RIGHT.rotated(float(i) * TAU / 8.0)
+			var h: Dictionary = sim.humans[0]
+			var inp := InputFrame.new()
+			inp.move = direction
+			inp.shoot_pressed = true
+			inp.shoot_held = false
+			h["input"] = inp
+			sim._human_control(h, C.TICK)
+			runner.check(p.pending_kind == "shot" and _horizontal(p.pending_v).dot(direction) > 0.92, "direction respected on tap: %d/%d" % [side, i])
+			sim._release_kick(p, p.pending_v, p.pending_kind)
+			runner.check(_horizontal(sim.ball.vel).dot(direction) > 0.92, "actual release keeps direction")
+		var still := _street_manual(side)
+		var player := still.players[side * 6 + 1] as SimPlayer
+		player.facing = Vector2.UP
+		still.shoot(player, Vector2.ZERO, 0.5)
+		runner.check(_horizontal(player.pending_v).dot(Vector2.UP) > 0.92, "no direction uses facing, not goal")
+
+
+func test_street_shot_can_miss_goal_and_leave_sideline() -> void:
+	var sim := _street_manual()
+	var p := sim.players[1] as SimPlayer
+	sim.shoot(p, Vector2.DOWN, 0.7)
+	sim._release_kick(p, p.pending_v, p.pending_kind)
+	for i in 240:
+		sim.ball.step(C.TICK)
+		if sim.ball.out_of_play or sim.ball.in_goal != 0:
+			break
+	runner.check(sim.ball.out_of_play and sim.ball.exit_axis == C.EXIT_SIDE and sim.ball.in_goal == 0, "sideways shot exits instead of curving to goal")
+	var off := _street_manual()
+	p = off.players[1] as SimPlayer
+	p.pos = Vector2(off.half_length() - 4.0, 3.0)
+	off.ball.pos = C.v3(p.pos, C.BALL_R)
+	off.shoot(p, Vector2.RIGHT, 0.5)
+	off._release_kick(p, p.pending_v, p.pending_kind)
+	for i in 240:
+		off.ball.step(C.TICK)
+		if off.ball.out_of_play or off.ball.in_goal != 0:
+			break
+	runner.check(off.ball.out_of_play and off.ball.in_goal == 0, "forward but off-axis shot can miss")
+	var court := _sim(C.FIELD_COURT)
+	var cp := court.players[1] as SimPlayer
+	court.ball.owner = cp.index
+	court.ball.pos = C.v3(cp.pos, C.BALL_R)
+	court.shoot(cp, Vector2.LEFT, 0.5)
+	runner.check(cp.pending_v.x > 0.0, "Fut Fight preserves its existing aim policy")
+
+
+func test_street_manual_pass_and_lob_can_play_into_empty_space() -> void:
+	for side in 2:
+		var sim := _street_manual(side)
+		var p := sim.players[side * 6 + 1] as SimPlayer
+		var q := sim.players[side * 6 + 2] as SimPlayer
+		var third := sim.players[side * 6 + 3] as SimPlayer
+		var forward := Vector2(sim.attack_dir(side), 0)
+		q.pos = forward * 4.0 + Vector2(0, 1.5)
+		third.pos = forward * 3.0
+		runner.check(sim.choose_pass_target(p, Vector2.DOWN) == -1 and sim.choose_pass_target(p, -forward, true) == -1, "no recipient outside input cone")
+		q.pos = -forward * 3.0
+		runner.check(sim.choose_pass_target(p, -forward, true) == q.index, "backward teammate selected even on lob")
+		q.pos = forward * 4.0
+		sim.pass_target = third.index
+		sim.pass_t = 1.0
+		sim._execute_carrier_command(p, C.ACT_PASS, Vector2.DOWN, false, C.TICK)
+		runner.check(p.pending_kind == "pass" and _horizontal(p.pending_v).dot(Vector2.DOWN) > 0.99 and sim.pass_target == -1, "empty lateral pass does not snap to forward teammate")
+		sim = _street_manual(side)
+		p = sim.players[side * 6 + 1] as SimPlayer
+		p.pos = Vector2(0, sim.half_width() - 0.8)
+		sim.ball.pos = C.v3(p.pos, C.BALL_R)
+		(sim.players[side * 6 + 2] as SimPlayer).pos = p.pos + forward * 3
+		(sim.players[side * 6 + 3] as SimPlayer).pos = p.pos - forward * 3
+		sim._execute_carrier_command(p, C.ACT_LOB, Vector2.DOWN, false, C.TICK)
+		runner.check(p.pending_kind == "lob" and _horizontal(p.pending_v).dot(Vector2.DOWN) > 0.90 and sim.pass_target == -1, "free lob preserves lateral trajectory at boundary")
+
+
+func test_street_first_time_fire_and_aerial_follow_manual_direction() -> void:
+	var sim := _street_manual()
+	var p := sim.players[1] as SimPlayer
+	sim.ball.owner = -1
+	p.buffer(C.ACT_SHOOT, Vector2.LEFT, sim.touch_id)
+	sim._instant_kick = true
+	runner.check(sim._first_time(p) and _horizontal(sim.ball.vel).dot(Vector2.LEFT) > 0.92, "first-time kick may go backwards")
+	sim = _street_manual()
+	p = sim.players[1] as SimPlayer
+	p.power_kind = C.POWER_FIRE
+	p.power_energy = C.POWER_START
+	runner.check(sim.try_power(p, Vector2.UP) and p.pending_kind == "fire_shot" and _horizontal(p.pending_v).dot(Vector2.UP) > 0.92, "fire power follows direction")
+	sim = _street_manual()
+	p = sim.players[1] as SimPlayer
+	p.facing = Vector2.DOWN
+	sim.ball.owner = -1
+	sim.ball.pos = C.v3(p.pos, 1.0)
+	p.buffer(C.ACT_AERIAL, Vector2.DOWN, sim.touch_id)
+	sim._aerials()
+	runner.check(sim.ball.last_touch == p.index and p.state == C.ST_AERIAL and _horizontal(sim.ball.vel).dot(Vector2.DOWN) > 0.70, "volley uses manual direction and actual contact")

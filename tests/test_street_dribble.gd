@@ -67,7 +67,21 @@ func test_shielding_does_not_auto_score() -> void:
 	runner.check(sim.ball.owner == p.index, "shield at goal is not auto release")
 	p.blocking = false
 	sim._keep_ball_with_owner()
-	runner.check(sim.ball.owner == -1 and sim.ball.vel.x > 0.0 and sim.ball.last_touch == p.index, "forward dribble can still roll into goal")
+	runner.check(sim.ball.owner == p.index and sim.ball.in_goal == 0, "stationary player cannot force goal")
+	sim.ball.pos = Vector3(sim.half_length() - C.BALL_R, C.BALL_R, 0)
+	p.vel = Vector2(0, 4)
+	sim._keep_ball_with_owner()
+	runner.check(sim.ball.owner == p.index, "sideways momentum cannot force goal")
+	p.vel = Vector2(4, 0)
+	var contact := Vector3(sim.half_length() - C.BALL_R, C.BALL_R, 0)
+	sim.ball.pos = contact
+	sim._keep_ball_with_owner()
+	runner.check(sim.ball.owner == -1 and sim.ball.pos == contact and sim.ball.vel == Vector3(4, 0, 0) and sim.ball.last_touch == p.index, "forward dribble releases with actual momentum")
+	for i in 30:
+		sim.ball.step(C.TICK)
+		if sim.ball.in_goal != 0:
+			break
+	runner.check(sim.ball.in_goal == 1, "physical crossing can still score")
 
 
 func test_short_street_pass_and_unavailable_receiver() -> void:

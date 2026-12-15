@@ -1,0 +1,33 @@
+name: Battle Kick CI runner diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ci-diagnostics.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify runner initialization
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo BK_CI_RUNNER_STARTED
+          uname -sm
+          python3 --version
+      - uses: actions/checkout@v4
+      - name: Verify checkout and release metadata access
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo BK_CI_CHECKOUT_OK
+          version="$(sed -n 's/^[[:space:]]*GODOT_VERSION: "\([0-9.]*\)".*/\1/p' .github/workflows/validate.yml)"
+          test -n "$version"
+          curl --fail --location --silent --show-error --retry 1 --max-time 25 "https://github.com/godotengine/godot/releases/download/$version-stable/SHA512-SUMS.txt" -o "$RUNNER_TEMP/bk-checksums.txt"
+          grep -F "Godot_v$version-stable_linux.x86_64.zip" "$RUNNER_TEMP/bk-checksums.txt"
+          echo BK_CI_RELEASE_METADATA_OK

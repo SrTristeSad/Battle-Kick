@@ -6,6 +6,10 @@ Futebol arcade 3D com combate e poderes sobrenaturais, para PC e Android, em God
 
 Versão em preparação: **0.1.1-alpha.1**. Os pacotes para teste são gerados em [Actions](https://github.com/SrTristeSad/Battle-Kick/actions). Use o artefato Windows final (após validação nativa) ou o APK Android ARM64, não os candidatos intermediários. Consulte [roteiro de teste e relato de erros](docs/ALPHA_TEST.md).
 
+## Validação local
+
+Se o GitHub Actions estiver indisponível, execute `tools/windows/Validar-projeto.bat` com Python 3 e o Godot fixado no CI. Consulte [diagnóstico e validação local](docs/CI_VALIDATION.md) para indicar o executável, preservar logs e interpretar os resultados.
+
 ## Base técnica
 
 [OpenPitchbox](https://github.com/iampopovich/OpenPitchbox), revisão `321499c305c443343083160751bdabf070f03b72`, código MIT. Personagens, animações e demais recursos mantêm suas licenças originais. A importação integral foi concluída. Veja [UPSTREAM.md](UPSTREAM.md) e [LICENSE](LICENSE) para créditos e licenças.

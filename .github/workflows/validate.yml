@@ -61,6 +61,8 @@ jobs:
         with:
           name: match-stability-report
           path: |
+            import.log
+            tests.log
             match-soak.json
             match-soak.log
             match-balance.json

@@ -1645,7 +1645,7 @@ func start_slide(p: SimPlayer, dir: Vector2) -> void:
 	p.set_state(C.ST_SLIDE, C.SLIDE_TIME)
 	p.slide_done = false
 	p.vel = p.facing * C.SLIDE_SPEED
-	events.append({"type": "slide", "by": p.index})
+	events.append({"type": "slide", "by": p.index, "position": C.v3(p.pos, 0.06)})
 
 
 func _start_aerial_anim(p: SimPlayer, dir: Vector2) -> void:
@@ -2095,7 +2095,7 @@ func _acquire() -> void:
 		elif verified:
 			p.dribble_phase = DribbleControl.reception_phase(side)
 		# Record the actual contact for presentation; never credit a deflection.
-		events.append({"type": "receive", "by": p.index, "height": height, "speed": rel, "side": side, "chest": chest, "completed_pass_team": completed_pass_team})
+		events.append({"type": "receive", "by": p.index, "height": height, "speed": rel, "side": side, "chest": chest, "completed_pass_team": completed_pass_team, "position": C.v3(bf, height)})
 	else:
 		# too hot to trap: bounces off the player
 		var n := (bf - p.pos).normalized()
@@ -2373,7 +2373,7 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 			continue
 		target = victim
 		best = dist
-	events.append({"type": "combat_attack", "by": attacker.index, "contact": target != null})
+	events.append({"type": "combat_attack", "by": attacker.index, "contact": target != null, "position": C.v3(attacker.pos, 0.94)})
 	if target == null:
 		return true
 	var guarded := target.blocking and target.facing.dot((attacker.pos - target.pos).normalized()) > 0.0
@@ -2400,7 +2400,7 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 			pass_target = -1
 			pass_from = -1
 			shot_live = false
-		events.append({"type": "combat_down", "by": attacker.index, "victim": target.index})
+		events.append({"type": "combat_down", "by": attacker.index, "victim": target.index, "position": C.v3(target.pos, 0.35)})
 	elif not guarded:
 		var winding := ball.owner == target.index and target.state == C.ST_KICK and target.kick_t > 0.0
 		var charging := ball.owner == target.index and target.charge_t >= 0.0

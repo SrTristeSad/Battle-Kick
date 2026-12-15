@@ -20,7 +20,10 @@ var _reaction := 0.0
 var _crowd_swell := 0.0
 var _traffic_quiet := 0.0
 var _foot_distance := {}
+var _foot_positions := {}
 var _foot_gap := 0.0
+const FOOT_GAP := 0.11
+const PROXIMITY_FAR_DB := -8.0
 var _suspended := false
 var volume_db := 0.0
 var _crowd_volume_db := 0.0
@@ -46,9 +49,7 @@ func configure(which_field: int, which_surface: int) -> void:
 
 func _ready() -> void:
 	_streams = shared_streams().duplicate()
-	for key in MatchSoundBank.names():
-		if field != C.FIELD_STREET and key in ["step_asphalt", "step_dirt", "bounce_asphalt", "bounce_dirt", "street_bed", "street_cheer", "car_engine"]:
-			continue
+	for key in MatchSoundBank.names_for(field, surface):
 		_streams[key] = MatchSoundBank.stream(key)
 	_priorities.resize(10)
 	_cue_base_db.resize(10)
@@ -59,7 +60,7 @@ func _ready() -> void:
 		_players.append(p)
 	crowd = AudioStreamPlayer.new()
 	add_child(crowd)
-	var loop := shared_crowd()
+	var loop: AudioStreamWAV = _streams.get("street_crowd") as AudioStreamWAV if field == C.FIELD_STREET else shared_crowd()
 	if loop != null:
 		crowd.stream = loop
 		crowd.volume_db = _crowd_base_db
@@ -222,25 +223,83 @@ static func _cue(result: Array[Dictionary], name: String, gain: float, priority:
 	result.append({"name": name, "gain": gain, "priority": priority, "pitch": pitch})
 
 
-static func plan_events(events: Array, which_field: int, which_surface: int) -> Array[Dictionary]:
+static func slide_sound(which_field: int, which_surface: int) -> String:
+	if which_field == C.FIELD_COURT:
+		return "slide_court"
+	return "slide_dirt" if which_surface == C.SURFACE_DIRT else "slide_asphalt"
+
+
+static func focus_points(sim: MatchSim) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	if sim == null:
+		return points
+	points.append(sim.ball_flat())
+	for h in sim.humans:
+		var index := int(h.get("player", -1))
+		if index >= 0 and index < sim.players.size():
+			var p := sim.players[index] as SimPlayer
+			if p.active:
+				points.append(p.pos)
+	return points
+
+
+static func focus_distance(at: Vector2, points: PackedVector2Array) -> float:
+	var distance := INF
+	for point in points:
+		distance = minf(distance, at.distance_to(point))
+	return distance
+
+
+static func proximity_db(at: Vector3, points: PackedVector2Array) -> float:
+	if not at.is_finite() or points.is_empty():
+		return 0.0
+	return PROXIMITY_FAR_DB * smoothstep(3.4, 14.0, focus_distance(Vector2(at.x, at.z), points))
+
+
+static func cue_pitch(event: Dictionary, base: float = 1.0) -> float:
+	if not event.has("touch_id") and not event.has("by"):
+		return base
+	var key := int(event.get("touch_id", 0)) * 3 + int(event.get("by", 0)) * 5
+	return base * (1.0 + float(posmod(key, 5) - 2) * 0.025)
+
+
+static func plan_events(events: Array, which_field: int, which_surface: int, points: PackedVector2Array = PackedVector2Array()) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var street := which_field == C.FIELD_STREET
 	var is_goal := false
+	var aerial_by_touch := {}
 	for e in events:
 		if e.get("type", "") == "goal":
 			is_goal = true
+		elif e.get("type", "") == "aerial" and e.has("touch_id"):
+			aerial_by_touch[int(e["touch_id"])] = int(e.get("kind", MatchSim.AER_VOLLEY))
 	for e in events:
 		var speed := float(e.get("speed", 0.0))
+		var at: Vector3 = e.get("position", Vector3.INF)
+		var near_db := proximity_db(at, points)
 		match str(e.get("type", "")):
 			"kick":
 				var power := float(e.get("power", 0.0))
-				_cue(result, "kick_hard" if power > 20.0 else "kick", -4.0 + clampf(power / 30.0, 0.0, 1.0) * 6.0, 65, 0.97 if street else 1.02)
+				var kind := str(e.get("kind", ""))
+				var style := int(e.get("style", -1))
+				var name := "kick_hard" if power > 20.0 else "kick"
+				var gain := -4.0 + clampf(power / 30.0, 0.0, 1.0) * 6.0
+				if kind == "aerial" and int(aerial_by_touch.get(int(e.get("touch_id", -1)), -1)) == MatchSim.AER_HEADER:
+					name = "header_hit"
+					gain -= 2.0
+				elif kind == "flick" or kind == "lob":
+					name = "ball_lift"
+					gain -= 3.0
+				elif kind == "shot" and style == KickPresentation.STYLE_PLACED:
+					name = "kick"
+					gain -= 2.0
+				_cue(result, name, gain + near_db, 65, cue_pitch(e, 0.97 if street else 1.02))
 			"bounce":
 				if speed > 3.0:
-					_cue(result, floor_sound(which_field, which_surface, false), -14.0 + clampf(speed / 20.0, 0.0, 1.0) * 8.0, 15)
+					_cue(result, floor_sound(which_field, which_surface, false), -14.0 + clampf(speed / 20.0, 0.0, 1.0) * 8.0 + near_db, 15, cue_pitch(e))
 			"wall":
 				if speed > 4.0:
-					_cue(result, "wall", -10.0 + clampf(speed / 25.0, 0.0, 1.0) * 8.0, 24)
+					_cue(result, "wall", -10.0 + clampf(speed / 25.0, 0.0, 1.0) * 8.0 + near_db, 24, cue_pitch(e))
 			"post":
 				_cue(result, "post", -3.0, 80)
 			"net":
@@ -254,33 +313,38 @@ static func plan_events(events: Array, which_field: int, which_surface: int) -> 
 			"power_activate":
 				var powers := ["power_strength", "power_speed", "power_fire"]
 				var kind := clampi(int(e.get("power_kind", 0)), 0, 2)
-				_cue(result, str(powers[kind]), -8.0, 62)
+				_cue(result, str(powers[kind]), -8.0 + near_db, 62)
 			"fire_shot":
 				_cue(result, "fire", -4.0, 86)
 			"receive":
 				if speed > 3.0:
-					_cue(result, "trap", -15.0, 22)
+					var chest := bool(e.get("chest", false))
+					_cue(result, "chest_trap" if chest else "trap", (-13.0 if chest else -15.0) + near_db, 22, cue_pitch(e))
+			"slide":
+				_cue(result, slide_sound(which_field, which_surface), -16.0 + near_db, 17, cue_pitch(e))
 			"skill":
 				if bool(e.get("dribble", false)):
-					_cue(result, "whiff", -18.0, 25)
+					_cue(result, "whiff", -18.0 + near_db, 25, cue_pitch(e))
 			"combat_attack":
 				if not bool(e.get("contact", false)):
-					_cue(result, "whiff", -11.0, 35)
+					_cue(result, "whiff", -11.0 + near_db, 35, cue_pitch(e))
 			"combat_hit":
 				var blocked := bool(e.get("blocked", false))
-				_cue(result, "guard_hit" if blocked else "body_hit", -9.0 if blocked else -5.0, 60)
+				var heavy := not blocked and bool(e.get("empowered", false))
+				var name := "guard_hit" if blocked else ("heavy_hit" if heavy else "body_hit")
+				_cue(result, name, (-9.0 if blocked else (-4.0 if heavy else -5.0)) + near_db, 68 if heavy else 60, cue_pitch(e))
 			"combat_down":
-				_cue(result, "fall", -8.0, 64)
+				_cue(result, "fall", -8.0 + near_db, 64, cue_pitch(e))
 			"shot_block":
-				_cue(result, "tackle", -5.0, 65)
+				_cue(result, "shot_block_hit", -5.0 + near_db, 65, cue_pitch(e))
 			"tackle", "trip":
-				_cue(result, "tackle", -6.0, 55)
+				_cue(result, "tackle", -6.0 + near_db, 55, cue_pitch(e))
 			"save":
 				if bool(e.get("catch", false)):
 					_cue(result, "catch", -3.0, 78)
 				else:
 					# Keep a physical ball impact even with crowd volume muted.
-					_cue(result, "tackle", -9.0, 72, 0.88)
+					_cue(result, "parry_hit", -7.0 + near_db, 72, cue_pitch(e))
 					if not street:
 						_cue(result, "groan", -6.0, 78)
 			"catch":
@@ -362,9 +426,9 @@ static func crowd_step(current: float, target: float, dt: float) -> float:
 	return move_toward(value, next, maxf(dt, 0.0) / (CROWD_ATTACK if next > value else CROWD_RELEASE))
 
 
-func present_events(events: Array) -> void:
+func present_events(events: Array, sim: MatchSim = null) -> void:
 	_reaction = maxf(_reaction, reaction_for(events))
-	for cue in plan_events(events, field, surface):
+	for cue in plan_events(events, field, surface, focus_points(sim)):
 		play(str(cue["name"]), float(cue["gain"]), float(cue["pitch"]), int(cue["priority"]))
 
 
@@ -372,26 +436,63 @@ static func step_stride(speed: float) -> float:
 	return lerpf(0.95, 1.65, clampf(speed / 6.0, 0.0, 1.0))
 
 
+static func travelled_step(previous: Vector2, current: Vector2, nominal_speed: float, dt: float) -> float:
+	if dt <= 0.0 or not previous.is_finite() or not current.is_finite() or nominal_speed < 0.65:
+		return 0.0
+	var distance := previous.distance_to(current)
+	if distance > maxf(0.40, nominal_speed * dt * 2.5 + 0.12) or distance / dt < 0.65:
+		return 0.0
+	return distance
+
+
+static func foot_rank(distance: float, stride: float, near: float, manual: bool) -> float:
+	return distance / maxf(stride, 0.01) + (0.50 if manual else 0.0) - minf(near, 6.0) * 0.08
+
+
+func reset_footsteps() -> void:
+	_foot_distance.clear()
+	_foot_positions.clear()
+	_foot_gap = 0.0
+
+
 func update_footsteps(sim: MatchSim, dt: float) -> void:
 	if sim.phase != C.PH_PLAY or _suspended:
-		_foot_distance.clear()
-		_foot_gap = 0.0
+		reset_footsteps()
+		return
+	if dt <= 0.0:
 		return
 	_foot_gap = maxf(0.0, _foot_gap - dt)
-	var ball_pos := sim.ball_flat()
+	var points := focus_points(sim)
+	var chosen: SimPlayer = null
+	var best_rank := -INF
+	var chosen_stride := 0.0
 	for obj in sim.players:
 		var p := obj as SimPlayer
-		var speed := p.vel.length()
-		if not p.active or p.state != C.ST_RUN or speed < 1.0 or (p.human < 0 and p.pos.distance_to(ball_pos) > 3.4):
+		var previous: Vector2 = _foot_positions.get(p.index, p.pos)
+		_foot_positions[p.index] = p.pos
+		var near := focus_distance(p.pos, points)
+		if not p.active or p.state != C.ST_RUN or (p.human < 0 and near > 5.5):
 			_foot_distance.erase(p.index)
 			continue
-		var stride := step_stride(speed)
-		var distance := minf(stride, float(_foot_distance.get(p.index, 0.0)) + speed * dt)
-		if distance >= stride and _foot_gap <= 0.0:
-			play(floor_sound(field, surface, true), -17.0 if p.human >= 0 else -23.0, 0.93 + float(p.index % 3) * 0.06, 5)
-			_foot_gap = 0.11
-			distance = 0.0
-		_foot_distance[p.index] = distance
+		var distance := travelled_step(previous, p.pos, p.vel.length(), dt)
+		if distance <= 0.0:
+			_foot_distance.erase(p.index)
+			continue
+		var stride := step_stride(distance / dt)
+		var accumulated := minf(stride * 1.35, float(_foot_distance.get(p.index, 0.0)) + distance)
+		_foot_distance[p.index] = accumulated
+		if accumulated < stride or _foot_gap > 0.0:
+			continue
+		var rank := foot_rank(accumulated, stride, near, p.human >= 0)
+		if rank > best_rank:
+			chosen = p
+			best_rank = rank
+			chosen_stride = stride
+	if chosen != null:
+		var gain := (-17.0 if chosen.human >= 0 else -23.0) + proximity_db(C.v3(chosen.pos, 0.0), points)
+		play(floor_sound(field, surface, true), gain, 0.93 + float(posmod(chosen.index + sim.tick_n, 5)) * 0.035, 5)
+		_foot_gap = FOOT_GAP
+		_foot_distance[chosen.index] = maxf(0.0, float(_foot_distance[chosen.index]) - chosen_stride)
 
 
 static func motor_profile(progress: float, index: int = 0) -> Vector2:
@@ -444,8 +545,7 @@ func pause_audio(value: bool) -> void:
 			(obj as AudioStreamPlayer).stop()
 		for motor in _engine_players:
 			motor.stop()
-		_foot_distance.clear()
-		_foot_gap = 0.0
+		reset_footsteps()
 
 
 func intro_reaction(amount: float) -> void:

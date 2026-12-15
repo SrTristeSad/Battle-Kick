@@ -466,7 +466,7 @@ func _physics_body() -> void:
 
 func _handle_events() -> void:
 	effects.present_events(sim.events, sim)
-	sfx.present_events(sim.events)
+	sfx.present_events(sim.events, sim)
 	cam.shake = maxf(cam.shake, CameraRig.event_impulse(sim.events, sim))
 	var crowd := MatchFx.crowd_cue(sim.events, sim)
 	if float(crowd["amount"]) > 0.0:
@@ -1181,6 +1181,7 @@ func _start_replay(frames: Array) -> void:
 	replay_frames = frames
 	replay_pos = 0.0
 	in_replay = true
+	sfx.reset_footsteps()
 	if commentary != null:
 		commentary.begin_replay(not paused)
 	hud.replay_lbl.visible = true
@@ -1198,6 +1199,7 @@ func _start_replay(frames: Array) -> void:
 func _end_replay() -> void:
 	_clear_gameplay_inputs()
 	in_replay = false
+	sfx.reset_footsteps()
 	hud.replay_lbl.visible = false
 	cam.mode = replay_cam_saved
 	if commentary != null:

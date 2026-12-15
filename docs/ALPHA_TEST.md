@@ -72,3 +72,7 @@ Teste cruzamentos, fintas com posse, carrinhos, chutes fortes, poderes, bloqueio
 ## Narração contextual das jogadas especiais
 
 Com legendas e/ou vozes locais instaladas, compare os subtipos de finalização, fintas, domínio de peito real, chute de fogo seguido de defesa/trave/gol, rebotes após troca de posse, cruzamentos e pausa do trânsito. Verifique se chamadas não iniciadas são descartadas quando o lance muda, se o resultado substitui o chute e se a retomada cancela a fala de carro chegando. Teste as três densidades, comentarista desativado, pausa, replay e volume zerado. O pacote de prévia é sintético; os testes não certificam naturalidade, ritmo subjetivo ou a qualidade de uma gravação profissional.
+
+## Ambientação sonora e passos
+
+Teste quadra, asfalto e terra: trote/corrida, parada contra limites, recepções no pé/peito, cabeçadas, elevação, carrinho sem contato e com desarme, golpes normais/fortes/guardados e espalmadas. Em cooperação e versus, verifique os passos próximos dos dois controles. Compare torcida da arena e murmúrio de bairro, trânsito, controles de volume, narração, pausa e replay. Os testes verificam seleção, cache, atenuação, cadência e limites, não a qualidade acústica final. Nenhum arquivo externo é necessário para estes efeitos.

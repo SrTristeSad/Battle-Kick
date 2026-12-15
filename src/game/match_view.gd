@@ -727,9 +727,6 @@ func _finish_fulltime_presentation() -> void:
 	hud.banner.text = ""
 	hud.sub_banner.text = ""
 	var note := str(cfg.get("fulltime_note", ""))
-	var tactical_note := sim.career_tactics_summary()
-	if tactical_note != "":
-		note = note + ("\n" if note != "" else "") + tactical_note
 	if career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing or career_drill.defending or career_drill.agility):
 		note = career_drill.summary_text()
 	if MatchCelebration.champion(sim, cfg):

@@ -113,10 +113,40 @@ static func athlete_metrics(row: Dictionary) -> String:
 		time_text(float(row.get("possession_seconds", 0.0))), time_text(float(row.get("manual_seconds", 0.0)))]
 
 
+static func tactics(sim: MatchSim) -> Dictionary:
+	if sim.career_style_stats.is_empty():
+		return {}
+	var result := {"opponent": sim.career_opponent, "user_changes": sim.career_tactic_changes,
+		"opponent_changes": sim.career_opponent_changes, "teams": []}
+	for team in 2:
+		var rows := []
+		var total := 0
+		for row in sim.career_style_stats[team]:
+			total += int(row["ticks"])
+		for style in 4:
+			var source: Dictionary = sim.career_style_stats[team][style]
+			if int(source["ticks"]) <= 0:
+				continue
+			var row := source.duplicate(true)
+			row["style"] = style
+			row["seconds"] = int(row["ticks"]) * C.TICK
+			row["share"] = percentage(int(row["ticks"]), total)
+			rows.append(row)
+		result["teams"].append({"team": team, "final_style": sim.club_style(team), "ticks": total, "styles": rows})
+	return result
+
+
+static func tactic_line(row: Dictionary) -> String:
+	return "%s · %.1f s (%s) · Gols %d–%d · Chutes %d · Passes iniciados %d / concluídos %d" % [
+		ClubTactics.title(int(row["style"])), float(row["seconds"]), str(row["share"]),
+		int(row["goals_for"]), int(row["goals_against"]), int(row["released_shots"]),
+		int(row["passes"]), int(row["completed_passes"])]
+
+
 static func snapshot(sim: MatchSim) -> Dictionary:
 	var athletes := players(sim)
 	return {"players": athletes, "best": best(athletes), "teams": sim.stats.duplicate(true),
-		"seconds": sim.time_played, "field": sim.field_type, "leaders": leaders(athletes, sim.field_type)}
+		"seconds": sim.time_played, "field": sim.field_type, "leaders": leaders(athletes, sim.field_type), "tactics": tactics(sim)}
 
 
 static func time_text(seconds: float) -> String:

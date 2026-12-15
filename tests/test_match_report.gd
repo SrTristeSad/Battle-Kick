@@ -121,3 +121,56 @@ func test_report_leaders_share_ties_and_credit_confirmed_blocks() -> void:
 	sim._report_count(p, "crosses")
 	sim._report_count(p, "aerial_shots")
 	runner.check(sim.pstats[p.index]["crosses"] == 1 and sim.stats[p.team]["crosses"] == 1 and sim.pstats[p.index]["aerial_shots"] == 1, "new confirmed counters aggregate correctly")
+
+
+func test_career_tactical_report_counts_effective_play_ticks_and_actions() -> void:
+	var pair := TeamFactory.quick_pair(446)
+	(pair[1] as TeamData).id = 22
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "career_opponent": 1, "career_user_style": ClubTactics.BALANCED})
+	sim.phase = C.PH_KICKOFF
+	sim.phase_t = 1.0
+	sim.tick()
+	runner.check(MatchReport.tactics(sim)["teams"][0]["ticks"] == 0, "kickoff does not count")
+	sim.phase = C.PH_PLAY
+	for i in 30:
+		sim.tick({0: InputFrame.new()})
+	runner.check(sim.change_career_tactic(ClubTactics.HIGH_PRESS), "actual switch accepted")
+	for i in 30:
+		sim.tick({0: InputFrame.new()})
+	var report := MatchReport.tactics(sim)
+	var user: Dictionary = report["teams"][0]
+	runner.check(user["ticks"] == 60 and user["styles"].size() == 2, "sixty physical ticks split over two profiles")
+	runner.check(user["styles"][0]["ticks"] == 30 and user["styles"][1]["ticks"] == 30 and user["styles"][0]["share"] == "50%", "time allocation correct")
+	runner.check(report["teams"][1]["ticks"] == 60 and report["teams"][1]["styles"].size() == 1, "opponent retains identity")
+	for team in 2:
+		for key in ["released_shots", "passes", "completed_passes", "poss"]:
+			var total := 0
+			for row in report["teams"][team]["styles"]:
+				total += int(row[key])
+			runner.check(total == int(sim.stats[team][key]), "profile counters reconcile: " + key)
+	var copy := MatchReport.snapshot(sim)
+	copy["tactics"]["teams"][0]["styles"][0]["ticks"] = 999
+	runner.check(MatchReport.tactics(sim)["teams"][0]["styles"][0]["ticks"] == 30, "report is a detached snapshot")
+
+
+func test_tactical_report_credits_cross_profile_actions_at_occurrence() -> void:
+	var pair := TeamFactory.quick_pair(447)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 1}], "career_opponent": 0})
+	sim.phase = C.PH_PLAY
+	sim._capture_career_tactic_tick()
+	sim.stats[1]["passes"] += 1
+	sim._record_career_tactic_tick()
+	sim.change_career_tactic(ClubTactics.POSSESSION)
+	sim._capture_career_tactic_tick()
+	sim.stats[1]["completed_passes"] += 1
+	sim.score[1] += 1
+	sim._record_career_tactic_tick()
+	var report := MatchReport.tactics(sim)
+	var rows: Array = report["teams"][1]["styles"]
+	runner.check(rows[0]["passes"] == 1 and rows[0]["completed_passes"] == 0 and rows[1]["passes"] == 0 and rows[1]["completed_passes"] == 1, "pass and reception attributed to their actual profiles")
+	runner.check(rows[1]["goals_for"] == 1 and report["teams"][0]["styles"][0]["goals_against"] == 1, "goal credited from both perspectives")
+	runner.check(MatchReport.tactic_line(rows[1]).contains("concluídos 1"), "report labels actions without misleading accuracy")
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}]})
+	runner.check(MatchReport.tactics(sim).is_empty() and sim.career_style_stats.is_empty(), "analytics isolated and reset")

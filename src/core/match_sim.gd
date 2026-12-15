@@ -27,6 +27,10 @@ var career_user_style: int = ClubTactics.BALANCED
 var career_tactic_changes := 0
 var career_opponent_style: int = ClubTactics.BALANCED
 var career_opponent_changes := 0
+# Bounded per-profile match analytics; only official career play ticks.
+var career_style_stats: Array = []
+var _career_tactic_before: Array = []
+const TACTICAL_METRICS := ["released_shots", "passes", "completed_passes", "poss"]
 # Shared pacing for AI teammates in competitive human matches. Human
 # commands still use only the original athlete-specific resource limits.
 var ai_next_attack_tick := [0, 0]
@@ -212,6 +216,8 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	career_tactic_changes = 0
 	career_opponent_style = ClubTactics.BALANCED
 	career_opponent_changes = 0
+	career_style_stats.clear()
+	_career_tactic_before.clear()
 	humans.clear()
 	for h in opts.get("humans", []):
 		humans.append({"id": int(h["id"]), "team": int(h["team"]), "player": -1, "input": InputFrame.new(), "switch_cd": 0.0})
@@ -220,6 +226,7 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 		career_opponent = opponent_side
 		career_opponent_style = ClubTactics.for_club((teams[opponent_side] as TeamData).id)
 		career_user_style = ClubTactics.normalized_style(opts.get("career_user_style", ClubTactics.BALANCED))
+		_init_career_style_stats()
 	replay_buf.clear()
 	replay_head = 0
 	replay_fire_touch = -1
@@ -284,6 +291,44 @@ func update_opponent_tactic() -> bool:
 	_clear_court_tactics()
 	_defense_roles_dirty = true
 	return true
+
+
+func _init_career_style_stats() -> void:
+	for team in 2:
+		var rows := []
+		for style in 4:
+			rows.append({"ticks": 0, "goals_for": 0, "goals_against": 0,
+				"released_shots": 0, "passes": 0, "completed_passes": 0, "poss": 0})
+		career_style_stats.append(rows)
+		_career_tactic_before.append([0, 0, 0, 0, 0, 0])
+
+
+func _capture_career_tactic_tick() -> void:
+	if career_style_stats.is_empty():
+		return
+	for team in 2:
+		var before: Array = _career_tactic_before[team]
+		before[0] = int(score[team])
+		before[1] = int(score[1 - team])
+		for i in TACTICAL_METRICS.size():
+			before[i + 2] = int(stats[team][TACTICAL_METRICS[i]])
+
+
+func _record_career_tactic_tick() -> void:
+	if career_style_stats.is_empty():
+		return
+	for team in 2:
+		# The effective profile was selected at the beginning of _play_tick.
+		# Credit actions to the profile active when each action occurred, not
+		# to the profile active when a shot/pass was initiated.
+		var row: Dictionary = career_style_stats[team][club_style(team)]
+		var before: Array = _career_tactic_before[team]
+		row["ticks"] += 1
+		row["goals_for"] += maxi(0, int(score[team]) - int(before[0]))
+		row["goals_against"] += maxi(0, int(score[1 - team]) - int(before[1]))
+		for i in TACTICAL_METRICS.size():
+			var key: String = TACTICAL_METRICS[i]
+			row[key] += maxi(0, int(stats[team][key]) - int(before[i + 2]))
 
 
 func career_tactics_summary() -> String:
@@ -539,7 +584,9 @@ func tick(inputs: Dictionary = {}) -> void:
 				if traffic_until <= 0.0 and _can_start_traffic():
 					_begin_traffic()
 					return
+			_capture_career_tactic_tick()
 			_play_tick(dt)
+			_record_career_tactic_tick()
 			time_played += dt
 			if not overtime and length > 0.0:
 				clock -= dt

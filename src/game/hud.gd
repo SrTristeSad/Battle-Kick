@@ -817,6 +817,23 @@ func show_fulltime(sim: MatchSim, extra: String = "", highlights: Array = []) ->
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.x = 54
 		grid.add_child(b)
+	var tactical := MatchReport.tactics(sim)
+	if not tactical.is_empty():
+		body.add_child(Screen.section("Análise tática"))
+		var summary := UiTheme.label(sim.career_tactics_summary(), 17, UiTheme.ACCENT2)
+		summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(summary)
+		var note := UiTheme.label("Ações registradas enquanto cada perfil estava ativo; um passe pode começar e terminar em perfis diferentes. Os números não provam superioridade de uma estratégia.", 15, UiTheme.MUTED)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(note)
+		for team in tactical["teams"]:
+			var title := UiTheme.label((sim.teams[int(team["team"])] as TeamData).name, 18, UiTheme.TEXT)
+			title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			body.add_child(title)
+			for row in team["styles"]:
+				var detail := UiTheme.label(MatchReport.tactic_line(row), 16, UiTheme.MUTED)
+				detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				body.add_child(detail)
 	if not sim.goals_log.is_empty():
 		body.add_child(Screen.section("Gols"))
 	for g in sim.goals_log:

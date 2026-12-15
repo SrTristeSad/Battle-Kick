@@ -1,0 +1,47 @@
+extends RefCounted
+var runner
+
+
+func test_kick_contact_timing_matches_motion_capture() -> void:
+	var lib := CharacterLib.library()
+	for clip: String in PlayerView.KICK_CONTACT:
+		runner.check(lib.has_animation(clip), "timed kick uses a real clip")
+		if not lib.has_animation(clip):
+			continue
+		var duration := lib.get_animation(clip).length
+		var contact: float = PlayerView.KICK_CONTACT[clip]
+		var start := PlayerView.kick_clip_time(clip, C.KICK_WINDUP + C.KICK_RECOVERY_TIME, duration)
+		var strike := PlayerView.kick_clip_time(clip, C.KICK_RECOVERY_TIME, duration)
+		var follow := PlayerView.kick_clip_time(clip, 0.0, duration)
+		runner.check(start < strike and is_equal_approx(strike, contact), "windup reaches measured contact at release")
+		runner.check(follow > strike and follow <= duration, "bounded follow-through")
+		runner.check(PlayerView.kick_clip_time(clip, C.KICK_RECOVERY_TIME, duration) == strike, "same state time means same pose")
+		runner.check(PlayerView.kick_clip_time(clip, -10.0, duration) == follow, "negative timer cannot advance beyond recovery")
+
+
+func test_locomotion_hysteresis_and_speed() -> void:
+	runner.check(PlayerView.choose_locomotion(0.45, "Idle") == "Idle", "idle resists tiny input")
+	runner.check(PlayerView.choose_locomotion(0.45, "Jog_Fwd") == "Jog_Fwd", "jog does not flicker on braking")
+	runner.check(PlayerView.choose_locomotion(0.2, "Jog_Fwd") == "Idle", "comes to a stop")
+	runner.check(PlayerView.choose_locomotion(4.3, "Jog_Fwd") == "Jog_Fwd", "jog stable near sprint threshold")
+	runner.check(PlayerView.choose_locomotion(4.3, "Sprint") == "Sprint", "sprint stable near threshold")
+	runner.check(PlayerView.choose_locomotion(5.0, "Jog_Fwd") == "Sprint", "accelerates to sprint")
+	runner.check(PlayerView.choose_locomotion(3.5, "Sprint") == "Jog_Fwd", "slows to jog")
+	runner.check(PlayerView.locomotion_rate(0.7, "Jog_Fwd") < 0.3, "slow movement uses slow foot cycle")
+	runner.check(is_equal_approx(PlayerView.locomotion_rate(PlayerView.SPRINT_SPEED, "Sprint"), 1.0), "native sprint matches native speed")
+
+
+func test_player_uses_manual_presentation_clock() -> void:
+	var data := PlayerData.new()
+	data.hair = 1
+	data.number = 8
+	var first := PlayerView.new()
+	first.build(Color.RED, Color.WHITE, data)
+	runner.check(first.anim.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL, "only pose advances animation")
+	runner.check(first.shot_clip == "Kick_Shot", "stable kick variant")
+	first.free()
+	data.number = 9
+	var second := PlayerView.new()
+	second.build(Color.RED, Color.WHITE, data)
+	runner.check(second.shot_clip == "Kick_Shot2", "alternate kick is reproducible")
+	second.free()

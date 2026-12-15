@@ -43,6 +43,11 @@ var catch_low := false          # set by the match view before a keeper catch
 # Native ground speeds of the source animations (m/s), used to match feet to motion
 const JOG_SPEED := 3.3
 const SPRINT_SPEED := 6.0
+# Contact offsets relative to the trimmed CMU clips in CharacterLib.CMU_CLIPS.
+const KICK_CONTACT := {"Kick_Pass": 0.125, "Kick_Shot": 0.125, "Kick_Shot2": 0.125, "GK_Throw": 0.35}
+const KICK_CLIP_RATE := 1.25
+var shot_clip := "Kick_Shot"
+var locomotion_clip := "Idle"
 
 
 func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0, 0, 0), style_index: int = -1) -> void:
@@ -78,7 +83,11 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 	anim = AnimationPlayer.new()
 	model.add_child(anim)
 	anim.root_node = NodePath("..")
+	# Advance only from pose(), using the presentation clock (including pause
+	# and slow-motion replay), rather than a second independent wall clock.
+	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	anim.add_animation_library("", CharacterLib.library())
+	shot_clip = "Kick_Shot" if pd.number % 2 == 0 else "Kick_Shot2"
 	overlay = PoseOverlay.new()
 	skel.add_child(overlay)
 	for n in ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head", "thigh_l", "thigh_r", "calf_l", "calf_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r"]:
@@ -87,6 +96,8 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 		var gp := skel.get_bone_global_rest(b[n]).origin
 		arm_side[n] = 1.0 if gp.x >= 0.0 else -1.0
 	_play("Idle", 0.0)
+	if is_inside_tree():
+		anim.advance(0.0)
 	number_label = Label3D.new()
 	number_label.text = str(pd.number)
 	number_label.font_size = 64
@@ -251,7 +262,7 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	var want_w := 0.0
 	var y_off := 0.0
 	if state != last_state or anim_id != last_anim:
-		if state == C.ST_RUN and last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN, C.ST_STAGGER]:
+		if state == C.ST_RUN and last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN, C.ST_STAGGER, C.ST_KICK]:
 			# leaving a held pose: never stay frozen on it (e.g. a keeper mid-dive when a goal goes in)
 			oneshot = ""
 			cur = ""
@@ -288,7 +299,16 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				var p2 := 1.0 - clampf(state_t / C.AERIAL_TIME, 0.0, 1.0)
 				rots = [[b["neck_01"], X, 0.5 * sin(p2 * PI) - 0.35 * maxf(0.0, p2 - 0.5)]]
 				want_w = 1.0
-		C.ST_RUN, C.ST_KICK, C.ST_HOLD, C.ST_RECOVER:
+		C.ST_KICK:
+			# Clip time is derived from the same wind-up timer that releases the ball.
+			if KICK_CONTACT.has(oneshot):
+				anim.seek(kick_clip_time(oneshot, state_t, anim.current_animation_length), true)
+		C.ST_DOWN:
+			# No real-time SceneTreeTimer: falling and standing up cannot advance
+			# while paused or outrun slow-motion playback.
+			if oneshot == "Hit_Knockback" and oneshot_t >= 0.45:
+				_shot("GetUp", 0.25, 99.0, 2.4)
+		C.ST_RUN, C.ST_HOLD, C.ST_RECOVER:
 			if oneshot == "" or (oneshot_t > oneshot_min and speed > 2.5) or not anim.is_playing():
 				oneshot = ""
 				if state != C.ST_HOLD:
@@ -298,6 +318,10 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			var recoil := clampf(state_t / C.COMBAT_STRONG_STAGGER_TIME, 0.0, 1.0)
 			rots = [[b["spine_02"], X, -0.24 * recoil], [b["spine_03"], X, -0.20 * recoil], [b["neck_01"], X, 0.18 * recoil]]
 			want_w = 1.0
+	# Every other animation advances with exactly the supplied presentation dt.
+	# Timed kicks were already sampled above; advancing again would lead the ball.
+	if state != C.ST_KICK or not KICK_CONTACT.has(oneshot):
+		anim.advance(maxf(dt, 0.0))
 	# Procedural boxing overlay; uses the same rig as the football animations.
 	if state == C.ST_RUN and (combat_swing_t > 0.0 or combat_blocking):
 		var strike := 0.0
@@ -342,18 +366,42 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 		tag.position.y = marker.position.y + 0.45
 
 
+static func kick_clip_time(clip: String, state_t: float, duration: float) -> float:
+	# At the recovery boundary the source clip reaches the measured strike.
+	# First-time kicks start at that boundary and skip the backswing.
+	var contact := float(KICK_CONTACT.get(clip, 0.125))
+	var remaining := maxf(state_t, 0.0)
+	var t := contact
+	if remaining > C.KICK_RECOVERY_TIME:
+		var windup_left := clampf(remaining - C.KICK_RECOVERY_TIME, 0.0, C.KICK_WINDUP)
+		t = maxf(0.0, contact - windup_left * KICK_CLIP_RATE)
+	else:
+		t += (C.KICK_RECOVERY_TIME - remaining) * KICK_CLIP_RATE
+	return clampf(t, 0.0, maxf(duration, 0.0))
+
+
+static func choose_locomotion(speed: float, previous: String) -> String:
+	# Hysteresis stops rapid idle/jog or jog/sprint toggling near the threshold.
+	if speed <= (0.60 if previous == "Idle" else 0.35):
+		return "Idle"
+	if speed >= (4.05 if previous == "Sprint" else 4.55):
+		return "Sprint"
+	return "Jog_Fwd"
+
+
+static func locomotion_rate(speed: float, clip: String) -> float:
+	match clip:
+		"Jog_Fwd":
+			return clampf(speed / JOG_SPEED, 0.18, 1.55)
+		"Sprint":
+			return clampf(speed / SPRINT_SPEED, 0.65, 1.55)
+	return 1.0
+
+
 func _locomotion(speed: float) -> void:
-	var loco := "Idle"
-	var spd := 1.0
-	if speed > 0.5:
-		if speed < 4.3:
-			loco = "Jog_Fwd"
-			spd = clampf(speed / JOG_SPEED, 0.6, 1.5)
-		else:
-			loco = "Sprint"
-			spd = clampf(speed / SPRINT_SPEED, 0.75, 1.4)
-	_play(loco, 0.22)
-	anim.speed_scale = spd
+	locomotion_clip = choose_locomotion(speed, locomotion_clip)
+	_play(locomotion_clip, 0.18)
+	anim.speed_scale = locomotion_rate(speed, locomotion_clip)
 
 
 func _shot(clip: String, blend: float, min_t: float, spd: float = 1.0) -> void:
@@ -371,11 +419,12 @@ func _enter(state: int, anim_id: int, prev: int) -> void:
 	match state:
 		C.ST_KICK:
 			if prev == C.ST_HOLD:
-				_shot("GK_Throw", 0.12, 0.5, 1.2)
+				_shot("GK_Throw", 0.0, 99.0)
 			elif anim_id == 1:
-				_shot("Kick_Shot" if randf() < 0.6 else "Kick_Shot2", 0.08, 0.45, 1.25)
+				_shot(shot_clip, 0.0, 99.0)
 			else:
-				_shot("Kick_Pass", 0.08, 0.35, 1.25)
+				_shot("Kick_Pass", 0.0, 99.0)
+			anim.advance(0.0)
 		C.ST_SLIDE:
 			_shot("Slide", 0.08, 0.4, 1.3)
 		C.ST_RECOVER:
@@ -384,9 +433,6 @@ func _enter(state: int, anim_id: int, prev: int) -> void:
 			_shot("Stumble", 0.06, 0.2, 2.4)
 		C.ST_DOWN:
 			_shot("Hit_Knockback", 0.08, 99.0, 1.2)
-			get_tree().create_timer(0.45).timeout.connect(func():
-				if last_state == C.ST_DOWN:
-					_shot("GetUp", 0.25, 99.0, 2.4))
 		C.ST_AERIAL:
 			match anim_id:
 				MatchSim.AER_HEADER:
@@ -445,6 +491,7 @@ func hands_pos() -> Vector3:
 func freeze_clip(clip: String, t01: float) -> void:
 	## Debug: shows one frame of a clip (used by the clip contact sheet).
 	_shot(clip, 0.0, 99.0, 1.0)
+	anim.advance(0.0)
 	anim.seek(anim.current_animation_length * t01, true)
 	anim.speed_scale = 0.0
 

@@ -215,6 +215,7 @@ const LOB_SPEED_H := 13.0
 const LOB_ARRIVE_Y := 0.9      # a lob drops to chest height at the receiver
 const CHEST_MAX_Y := 1.55      # the intended receiver can control a dropping ball up to here
 const KICK_WINDUP := 0.1       # backswing before the foot meets the ball
+const KICK_RECOVERY_TIME := 0.22 # follow-through before returning to locomotion
 
 # Keeper
 const GK_LINE_OFFSET := 0.7

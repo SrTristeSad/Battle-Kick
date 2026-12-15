@@ -39,6 +39,7 @@ var fire_touch := -1
 var traffic_car: TrafficCar
 var second_traffic_car: TrafficCar
 var prev_pos: Array = []
+var prev_pose: Array[Vector4] = [] # angle, speed, state timer, state
 
 
 func setup(config: Dictionary) -> void:
@@ -103,6 +104,7 @@ func _ready() -> void:
 		var p := sp as SimPlayer
 		var v := PlayerView.new()
 		add_child(v)
+		prev_pose.append(Vector4(p.facing.angle(), p.vel.length(), p.state_t, float(p.state)))
 		# Preserve roster indices without loading unused street bench/keeper rigs.
 		if sim.field_type == C.FIELD_STREET and not p.active:
 			v.hide()
@@ -229,7 +231,9 @@ func _physics_process(_delta: float) -> void:
 func _physics_body() -> void:
 	prev_ball = sim.ball.pos
 	for i in sim.players.size():
-		prev_pos[i] = (sim.players[i] as SimPlayer).pos
+		var p := sim.players[i] as SimPlayer
+		prev_pos[i] = p.pos
+		prev_pose[i] = Vector4(p.facing.angle(), p.vel.length(), p.state_t, float(p.state))
 	var inputs := {}
 	for h in sim.humans:
 		var dev: String = human_device[h["id"]]
@@ -622,7 +626,7 @@ func _pose_from_sim(f: float, dt: float) -> void:
 	var bp := prev_ball.lerp(sim.ball.pos, f)
 	if sim.ball.owner >= 0 and (sim.players[sim.ball.owner] as SimPlayer).state == C.ST_HOLD:
 		bp = (views[sim.ball.owner] as PlayerView).hands_pos()
-	ball_view.show_at(bp, sim.ball.vel, dt)
+	ball_view.show_at(bp, sim.ball.vel, 0.0 if paused or done else dt)
 	for i in sim.players.size():
 		var p := sim.players[i] as SimPlayer
 		var v := views[i] as PlayerView
@@ -634,7 +638,11 @@ func _pose_from_sim(f: float, dt: float) -> void:
 		v.skill_visual = p.skill_t
 		var winding_fire := p.power_kind == C.POWER_FIRE and p.state == C.ST_KICK and p.kick_t > 0.0 and p.pending_kind == "fire_shot" and sim.ball.owner == p.index
 		var ability_on := p.power_t > 0.0 or winding_fire
-		v.pose(pos, p.facing.angle(), p.state, p.anim, p.vel.length(), p.state_t, 0.0 if paused or done else dt)
+		var before: Vector4 = prev_pose[i]
+		var facing := lerp_angle(before.x, p.facing.angle(), f)
+		var speed := lerpf(before.y, p.vel.length(), f)
+		var state_time := lerpf(before.z, p.state_t, f) if int(before.w) == p.state else p.state_t
+		v.pose(pos, facing, p.state, p.anim, speed, state_time, 0.0 if paused or done else dt)
 		v.set_power_visual(sim.street_combat and sim.phase == C.PH_PLAY and ability_on and not paused and not done, p.vel.length(), dt)
 		var slot := -1
 		if p.human >= 0:

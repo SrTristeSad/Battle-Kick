@@ -892,7 +892,7 @@ func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1) -> 
 	## A kick from the feet has a short wind-up: the ball stays at the foot until the
 	## kicking leg reaches it, so the animation and the ball leaving agree.
 	if ball.owner == p.index and p.state == C.ST_RUN and kind != "flick" and not _instant_kick:
-		p.set_state(C.ST_KICK, C.KICK_WINDUP + 0.22)
+		p.set_state(C.ST_KICK, C.KICK_WINDUP + C.KICK_RECOVERY_TIME)
 		p.kick_t = C.KICK_WINDUP
 		p.pending_v = v
 		p.pending_kind = kind
@@ -927,7 +927,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 	p.buf_action = C.ACT_NONE
 	p.kick_t = 0.0
 	if p.state == C.ST_RUN or p.state == C.ST_HOLD:
-		p.set_state(C.ST_KICK, 0.22)
+		p.set_state(C.ST_KICK, C.KICK_RECOVERY_TIME)
 	if kind not in ["shot", "fire_shot"]:
 		shot_live = false
 	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index})

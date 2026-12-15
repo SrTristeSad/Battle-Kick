@@ -58,6 +58,7 @@ var goals_log: Array = []      # [{team, scorer, assist, own, time}]
 var pass_target: int = -1
 var pass_from: int = -1
 var pass_t: float = 0.0
+var chest_control_owner := -1
 # Record of an actual targeted kick, independent of AI pass prediction.
 # Also verifies that pass energy and commentary belong to an uninterrupted
 # release and reception, rather than a stale tactical pass target.
@@ -250,6 +251,7 @@ func formation_spot(p: SimPlayer, kickoff: bool) -> Vector2:
 
 
 func start_kickoff(team: int) -> void:
+	chest_control_owner = -1
 	pending_cross = false
 	cross_touch = -1
 	if DefensiveTransition.enabled(self):
@@ -1170,6 +1172,9 @@ var _instant_kick := false     # first-time actions skip the wind-up
 
 
 func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1, is_cross: bool = false) -> void:
+	if chest_control_owner == p.index and ball.owner == p.index:
+		ball.pos.y = C.BALL_R
+	chest_control_owner = -1
 	pending_cross = is_cross and kind == "lob" and visual_receiver >= 0
 	cross_touch = -1
 	# Record only the destination explicitly supplied by pass_to/lob_to.
@@ -1249,6 +1254,12 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 			"position": ball.pos, "velocity": v})
 
 
+func kick_origin_height(p: SimPlayer) -> float:
+	# A buffered action retains its normal responsiveness. A new foot kick
+	# uses the same grounded origin that kick() will actually release from.
+	return C.BALL_R if chest_control_owner == p.index and ball.owner == p.index else ball.pos.y
+
+
 func _noise_dir(d: Vector2, sigma_deg: float) -> Vector2:
 	return d.rotated(deg_to_rad(rng.randfn(0.0, sigma_deg)))
 
@@ -1287,7 +1298,7 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 	var dir := _noise_dir(d.normalized(), sigma)
 	var t := dist / speed
 	var h := rng.randf_range(0.25, 1.9) if field_type == C.FIELD_COURT else rng.randf_range(0.19, 0.42)
-	var vy := (h - ball.pos.y + 0.5 * C.GRAVITY * t * t) / maxf(t, 0.05)
+	var vy := (h - kick_origin_height(p) + 0.5 * C.GRAVITY * t * t) / maxf(t, 0.05)
 	vy += rng.randfn(0.0, lerpf(1.2, 0.3, s01) * (1.0 if field_type == C.FIELD_COURT else 0.45))
 	kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "fire_shot" if fire else "shot")
 	_register_shot(p)
@@ -1429,7 +1440,7 @@ func lob_to(p: SimPlayer, at: Vector2, receiver: int, is_cross: bool = false) ->
 	var t := clampf(dist / C.LOB_SPEED_H, 0.75, 1.6)
 	var vh := dist / t * (1.0 + C.BALL_AIR_DRAG * t * 0.5)
 	var arrival := AerialPlay.CROSS_ARRIVAL_Y if is_cross else C.LOB_ARRIVE_Y
-	var vy := (arrival - ball.pos.y) / t + 0.5 * C.GRAVITY * t
+	var vy := (arrival - kick_origin_height(p)) / t + 0.5 * C.GRAVITY * t
 	var sigma := lerpf(8.0, 2.0, C.stat01(p.data.stat("pas")))
 	var dir := _noise_dir(d.normalized(), sigma)
 	vh *= 1.0 + rng.randfn(0.0, 0.05)
@@ -1728,8 +1739,12 @@ static func controlled_ball_step(current: Vector2, target: Vector2, carrier: Vec
 
 func _keep_ball_with_owner() -> void:
 	if ball.owner < 0:
+		chest_control_owner = -1
 		return
 	var p := players[ball.owner] as SimPlayer
+	var chest_control := chest_control_owner == p.index and phase == C.PH_PLAY and p.state == C.ST_RUN and p.skill_t <= 0.0 and not p.blocking
+	if not chest_control:
+		chest_control_owner = -1
 	if p.state == C.ST_HOLD:
 		var hp := p.pos + p.facing * 0.38
 		ball.pos = Vector3(hp.x, 1.05, hp.y)
@@ -1746,10 +1761,12 @@ func _keep_ball_with_owner() -> void:
 		# Directional techniques change the path of the close touch,
 		# not the ownership or maximum reach of the ball.
 		target = SkillTechnique.target(p)
+	if chest_control:
+		target = p.pos + p.facing * 0.43
 	# A guarded foot or interrupted kick must not score by merely touching the end.
 	var can_roll_goal := field_type == C.FIELD_COURT or (phase == C.PH_PLAY and p.state == C.ST_RUN and not is_shielding(p) and p.facing.x * signf(target.x) > 0.25)
 	# dribbling into the goal mouth releases the ball so it can roll in
-	if can_roll_goal and absf(target.x) > half_length() - 0.25 and absf(target.y) < C.goal_half_width(field_type) - 0.2:
+	if can_roll_goal and not chest_control and absf(target.x) > half_length() - 0.25 and absf(target.y) < C.goal_half_width(field_type) - 0.2:
 		ball.owner = -1
 		ball.vel = Vector3(p.vel.x * 1.2 + signf(target.x) * 2.0, 0.0, p.vel.y)
 		if field_type != C.FIELD_COURT:
@@ -1765,9 +1782,9 @@ func _keep_ball_with_owner() -> void:
 	target.x = clampf(target.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
 	target.y = clampf(target.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
 	# Do not modify the existing shielding, skill, wind-up or set-piece rules.
-	if controlled_run and p.skill_t <= 0.0 and not is_shielding(p) and not penalty_lock:
+	if (controlled_run and p.skill_t <= 0.0 and not is_shielding(p) and not penalty_lock) or chest_control:
 		var next := controlled_ball_step(ball_flat(), target, p.pos, p.vel)
-		if footwork:
+		if footwork and not chest_control:
 			next = DribbleControl.arc_follow(ball_flat(), target, p.pos, p.vel, next, C.TICK)
 		ball.pos.x = clampf(next.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
 		ball.pos.z = clampf(next.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
@@ -1779,7 +1796,12 @@ func _keep_ball_with_owner() -> void:
 	else:
 		ball.pos.x = lerpf(ball.pos.x, target.x, 0.55)
 		ball.pos.z = lerpf(ball.pos.z, target.y, 0.55)
-	ball.pos.y = C.BALL_R
+	if chest_control:
+		ball.pos.y = DribbleControl.chest_height_step(ball.pos.y, C.TICK)
+		if ball.pos.y <= C.BALL_R:
+			chest_control_owner = -1
+	else:
+		ball.pos.y = C.BALL_R
 	ball.vel = Vector3(p.vel.x, 0.0, p.vel.y)
 	ball.spin += p.vel.length() * C.TICK / C.BALL_R
 
@@ -1807,6 +1829,7 @@ func _assisted_receiver() -> SimPlayer:
 func _acquire() -> void:
 	if ball.owner >= 0:
 		return
+	var interactive := OffensiveCombination.enabled(self)
 	var bf := ball_flat()
 	var best: SimPlayer = null
 	var bd := INF
@@ -1817,7 +1840,7 @@ func _acquire() -> void:
 		if p.state == C.ST_SLIDE:
 			continue
 		var max_y := C.CONTROL_MAX_Y
-		if p.index == pass_target and ball.vel.y < 0.0:
+		if p.index == pass_target and ball.vel.y < 0.0 and (not interactive or (not shot_live and pass_t > 0.0 and verified_pass_from(p) >= 0)):
 			max_y = C.CHEST_MAX_Y        # the receiver of a lob takes it on the chest
 		if ball.pos.y > max_y:
 			continue
@@ -1841,12 +1864,23 @@ func _acquire() -> void:
 		return
 	var rel := (Vector2(ball.vel.x, ball.vel.z) - p.vel).length()
 	var limit := 15.0 + p.data.stat("pas") * 0.4
+	var verified := interactive and not shot_live and pass_t > 0.0 and pass_author >= 0
+	var chest := verified and ball.pos.y > C.CONTROL_MAX_Y
+	if chest:
+		var contact := bf - p.pos
+		var front := p.facing.dot(contact.normalized()) if contact.length() > 0.05 else p.facing.dot(-Vector2(ball.vel.x, ball.vel.z).normalized())
+		rel = Vector2(rel, ball.vel.y).length()
+		limit = DribbleControl.chest_control_limit(limit, front)
 	if rel < limit:
 		var height := ball.pos.y
 		var side := p.facing.orthogonal().dot(bf - p.pos)
-		var completed_pass_team := p.team if verified_pass_from(p) >= 0 else -1
+		var completed_pass_team := p.team if pass_author >= 0 else -1
 		_gain(p)
-		# Presentation-only metadata; possession and physics are unchanged.
+		if chest:
+			chest_control_owner = p.index
+		elif verified:
+			p.dribble_phase = DribbleControl.reception_phase(side)
+		# Record the actual contact for presentation; never credit a deflection.
 		events.append({"type": "receive", "by": p.index, "height": height, "speed": rel, "side": side, "completed_pass_team": completed_pass_team})
 	else:
 		# too hot to trap: bounces off the player
@@ -1858,7 +1892,10 @@ func _acquire() -> void:
 		v *= 0.55
 		ball.vel = Vector3(v.x, absf(ball.vel.y) * 0.3 + 1.0, v.y)
 		ball.last_touch = p.index
-		touch_id += 1
+		if interactive:
+			_invalidate_tackle_path()
+		else:
+			touch_id += 1
 		p.touch_cd = 0.2
 		shot_live = false
 		events.append({"type": "deflect", "by": p.index})
@@ -1900,6 +1937,7 @@ func verified_pass_from(p: SimPlayer) -> int:
 
 
 func _gain(p: SimPlayer) -> void:
+	chest_control_owner = -1
 	var prev := possession_team()
 	if ball.owner >= 0 and ball.owner != p.index:
 		var former := players[ball.owner] as SimPlayer
@@ -2816,6 +2854,7 @@ func _keeper_saves() -> void:
 
 
 func _catch(p: SimPlayer) -> void:
+	chest_control_owner = -1
 	clear_attack_combination()
 	_report_pass(verified_pass_from(p))
 	pending_cross = false

@@ -81,3 +81,22 @@ static func lean_target(previous: float, current: float, speed: float, dt: float
 
 static func football_priority(input: InputFrame, charge: float) -> bool:
 	return input.pass_pressed or input.shoot_pressed or input.lob_pressed or input.aerial_pressed or input.attack_pressed or input.power_pressed or (charge >= 0.0 and not input.shoot_held)
+
+
+# A real descending pass can be cushioned on the chest, but a fast ball
+# arriving from behind is harder to trap. Keep the original foot threshold.
+const CHEST_DESCENT_SPEED := 7.5
+
+
+static func chest_control_limit(foot_limit: float, front: float) -> float:
+	return foot_limit * lerpf(0.55, 0.85, clampf((front + 1.0) * 0.5, 0.0, 1.0))
+
+
+static func chest_height_step(height: float, dt: float) -> float:
+	return move_toward(maxf(height, C.BALL_R), C.BALL_R, CHEST_DESCENT_SPEED * maxf(dt, 0.0))
+
+
+static func reception_phase(side: float) -> float:
+	if absf(side) < 0.05:
+		return 0.0
+	return PI * 0.5 if side > 0.0 else PI * 1.5

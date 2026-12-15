@@ -193,3 +193,53 @@ func test_lob_option_requires_blocked_ground_lane_and_open_arrival() -> void:
 		runner.check(TeamAI.individual_lob_option(sim, p).is_empty(), "marked landing rejected")
 		blocker.pos = Vector2(-8, -3)
 		runner.check(TeamAI.individual_lob_option(sim, p).is_empty(), "clear ground lane does not require lob")
+
+
+func test_chest_control_cushions_verified_pass_without_input_lock() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _incoming(field)
+		var p := sim.players[2] as SimPlayer
+		p.vel = Vector2.RIGHT * 2.0
+		sim.ball.pos = Vector3(0.25, 1.30, 0.0)
+		sim.ball.vel = Vector3(-5.0, -2.0, 0.0)
+		sim._acquire()
+		runner.check(sim.ball.owner == p.index and sim.chest_control_owner == p.index and p.can_act(), "verified chest trap retains control")
+		runner.check(p.vel == Vector2.RIGHT * 2.0, "running momentum preserved")
+		sim._keep_ball_with_owner()
+		runner.check(sim.ball.pos.y < 1.30 and sim.ball.pos.y > C.BALL_R, "progressive chest descent")
+		for i in 20:
+			sim._keep_ball_with_owner()
+		runner.check(is_equal_approx(sim.ball.pos.y, C.BALL_R) and sim.chest_control_owner == -1, "descent finishes at the feet")
+		runner.check(int(sim.stats[p.team]["completed_passes"]) == 1, "one credited reception")
+
+
+func test_chest_control_rejects_stale_pass_and_fast_back_contact() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _incoming(field)
+		sim.ball.pos = Vector3(0.2, 1.3, 0)
+		sim.ball.vel = Vector3(-5, -2, 0)
+		sim.touch_id += 1
+		sim._acquire()
+		runner.check(sim.ball.owner < 0 and sim.chest_control_owner == -1, "stale pass cannot grant chest control")
+		sim = _incoming(field)
+		var p := sim.players[2] as SimPlayer
+		sim.ball.pos = Vector3(-0.2, 1.3, 0)
+		sim.ball.vel = Vector3(22, -8, 0)
+		sim._acquire()
+		runner.check(sim.ball.owner < 0 and sim.pass_target == -1 and sim.chest_control_owner == -1, "hard contact deflects and clears stale pass")
+		runner.check(int(sim.stats[p.team]["completed_passes"]) == 0, "deflection not completed")
+		runner.check(DribbleControl.chest_control_limit(20.0, 1.0) > DribbleControl.chest_control_limit(20.0, -1.0), "front contact is easier")
+
+
+func test_chest_control_can_immediately_start_new_pass() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _incoming(field)
+		var p := sim.players[2] as SimPlayer
+		var q := sim.players[3] as SimPlayer
+		q.pos = Vector2(4, 0)
+		sim.ball.pos = Vector3(0.2, 1.3, 0)
+		sim.ball.vel = Vector3(-5, -2, 0)
+		sim._acquire()
+		sim.pass_to(p, q)
+		runner.check(p.state == C.ST_KICK and sim.chest_control_owner == -1 and is_equal_approx(sim.ball.pos.y, C.BALL_R), "pass starts normal windup with grounded origin")
+		runner.check(DribbleControl.reception_phase(0.2) < DribbleControl.reception_phase(-0.2), "first touch follows the contact side")

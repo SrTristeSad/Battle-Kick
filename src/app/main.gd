@@ -26,7 +26,7 @@ func _ready() -> void:
 
 
 func _debug_screen(name: String) -> void:
-	if name in ["hub", "upgrade", "squad", "leaders", "history", "editor"]:
+	if name in ["hub", "upgrade", "squad", "leaders", "history", "editor", "rivalries"]:
 		var c := Career.create(99)
 		# play a few rounds so tables and stats have content
 		for i in 4:
@@ -74,6 +74,8 @@ func _debug_screen(name: String) -> void:
 			Game.show_menu(LeadersScreen.new())
 		"history":
 			Game.show_menu(HistoryScreen.new())
+		"rivalries":
+			Game.show_menu(CareerRivalriesScreen.new())
 		"editor":
 			var ed := TeamEditor.new()
 			ed.team = Game.career.user()

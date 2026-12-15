@@ -1,0 +1,9 @@
+# Retrospectos e rivalidades
+
+A carreira registra o confronto do clube controlado com cada adversário, usando o calendário atual e uma síntese das temporadas anteriores. Mostra partidas, vitórias, empates, derrotas, gols pró/contra, jogos equilibrados (diferença de até um gol), mata-matas e cinco últimos resultados, com mando e temporada. Resultados oficiais incluem a derrota por desistência prevista pelo regulamento. Jogos futuros não contam.
+
+Antes de iniciar uma nova temporada, o calendário concluído é incorporado uma única vez ao arquivo de retrospectos. A temporada atual é calculada diretamente dos resultados existentes, evitando dupla contagem inclusive ao reabrir o save. O arquivo é limitado aos 63 adversários possíveis e cinco resultados recentes por adversário. O save v4 valida esses limites e totais; saves anteriores continuam legíveis e registram a cobertura a partir da primeira temporada cujos confrontos sobreviveram. Não inventamos retrospectos de temporadas apagadas pelo formato antigo.
+
+Uma rivalidade em formação requer pelo menos três confrontos e pontuação 12; uma consolidada requer cinco e pontuação 24. O indicador usa 3 por encontro (até oito), 2 por jogo equilibrado (até seis), 4 por mata-mata (até quatro) e 5 se os dois clubes tiverem vencido pelo menos uma vez. São critérios narrativos iniciais; não modificam atributos, IA, resultado simulado, recompensas, calendário ou regras da liga.
+
+Os escudos são desenhos vetoriais originais gerados a partir das cores e sigla existentes e três padrões de faixa por ID. Eles aparecem no próximo confronto e na tela de retrospectos. Não substituem os nomes ou uniformes, não são imagens de clubes reais e não exigem arquivos externos. A apresentação visual e os parâmetros de rivalidade ainda precisam de avaliação em partidas reais.

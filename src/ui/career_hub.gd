@@ -54,6 +54,7 @@ func _ready() -> void:
 		["Histórico", func(): Game.show_menu(HistoryScreen.new())],
 		["Calendário", func(): Game.show_menu(CareerCalendar.new())],
 		["Metas e troféus", func(): Game.show_menu(CareerGoalsScreen.new())],
+		["Retrospectos", func(): Game.show_menu(CareerRivalriesScreen.new())],
 	]
 	for l: Array in links:
 		var nb := UiTheme.button(l[0], l[1], 195)
@@ -130,9 +131,9 @@ func _fixture_panel(parent: Control) -> void:
 		var col := VBoxContainer.new()
 		col.custom_minimum_size.x = 168
 		col.add_theme_constant_override("separation", 4)
-		var bar := UiTheme.chip(t.color1, Vector2(44, 6))
-		bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		col.add_child(bar)
+		var crest := ClubCrest.for_team(t)
+		crest.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		col.add_child(crest)
 		var nm := UiTheme.label(t.name, 19, Color.WHITE if t == c.user() else UiTheme.TEXT)
 		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -145,6 +146,16 @@ func _fixture_panel(parent: Control) -> void:
 			var v := UiTheme.label("vs", 20, UiTheme.MUTED)
 			v.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			vs.add_child(v)
+	var opponent := int(fx[1] if int(fx[0]) == c.user_team else fx[0])
+	var record := CareerRivalries.for_opponent(c, opponent)
+	var rivalry := UiTheme.label(CareerRivalries.description(record), 17, UiTheme.ACCENT2)
+	rivalry.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rivalry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(rivalry)
+	if int(record["played"]) > 0:
+		var meetings := UiTheme.label(CareerRivalries.brief(record), 16, UiTheme.MUTED)
+		meetings.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vb.add_child(meetings)
 	if fx[2]:
 		var ko := UiTheme.label("Empate: gol de ouro", 16, UiTheme.ACCENT2)
 		ko.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

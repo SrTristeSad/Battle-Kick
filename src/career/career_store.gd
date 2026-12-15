@@ -72,12 +72,14 @@ static func _valid_player(value: Variant) -> bool:
 
 
 static func valid(data: Variant) -> bool:
-	if not data is Dictionary or not _integer(data.get("version", 1), 1, 3):
+	if not data is Dictionary or not _integer(data.get("version", 1), 1, 4):
 		return false
 	for key in ["teams", "divisions", "fixtures", "results", "table", "playoffs"]:
 		if not _array(data.get(key), TOTAL if key == "teams" else DIVS):
 			return false
 	if not _integer(data.get("user_team"), 0, TOTAL - 1) or not _integer(data.get("season"), 1, 1000000):
+		return false
+	if int(data.get("version", 1)) >= 4 and not CareerRivalries.valid_archive(data.get("rivalry_archive"), data.get("rivalry_since"), int(data["season"]), int(data["user_team"])):
 		return false
 	if not _integer(data.get("round"), 0, ROUNDS) or not _integer(data.get("stage", 0), 0, 3):
 		return false

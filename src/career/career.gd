@@ -29,6 +29,8 @@ var last_summary := {}          # set after each user match (for the upgrade scr
 var pending_summary := false     # persisted until the earned upgrade is confirmed
 var recovery_source := ""        # runtime only, never serialized
 var achievements := {}           # permanent trophy id -> first proven season
+var rivalry_archive := {}        # completed seasons only, opponent id -> aggregate
+var rivalry_since := 1           # first season with known match-by-match records
 var news: Array = []            # end-of-season lines
 
 
@@ -579,6 +581,7 @@ func _ai_offseason() -> void:
 func next_season() -> void:
 	if phase != "offseason" or pending_summary:
 		return
+	CareerRivalries.archive_finished_season(self)
 	season += 1
 	last_summary.clear()
 	start_season()
@@ -671,12 +674,13 @@ func to_dict() -> Dictionary:
 			o[str(k)] = table[d][k]
 		tbl.append(o)
 	return {
-		"version": 3, "seed": seed, "rng_state": str(rng.state), "teams": ts, "divisions": divisions,
+		"version": 4, "seed": seed, "rng_state": str(rng.state), "teams": ts, "divisions": divisions,
 		"user_team": user_team, "season": season, "phase": phase, "round": matchday, "stage": stage,
 		"fixtures": fixtures, "results": results, "table": tbl, "playoffs": playoffs,
 		"history": history, "opts": opts, "news": news,
 		"last_summary": last_summary.duplicate(true), "pending_summary": pending_summary,
 		"achievements": achievements.duplicate(),
+		"rivalry_archive": rivalry_archive.duplicate(true), "rivalry_since": rivalry_since,
 	}
 
 
@@ -718,6 +722,14 @@ static func from_dict(d: Dictionary) -> Career:
 	# when reopening an old save or reapply any already spent attributes.
 	c.pending_summary = bool(d.get("pending_summary", false)) and not c.last_summary.is_empty()
 	CareerAwards.restore(c, d.get("achievements", {}))
+	# Old saves retain only the actual results from the current season.
+	# Never fabricate opponents or scores from season-level history.
+	c.rivalry_since = c.season
+	var raw_archive: Variant = d.get("rivalry_archive", {})
+	var since: Variant = d.get("rivalry_since", c.season)
+	if int(d.get("version", 1)) >= 4 and CareerRivalries.valid_archive(raw_archive, since, c.season, c.user_team):
+		c.rivalry_archive = raw_archive.duplicate(true)
+		c.rivalry_since = int(since)
 	return c
 
 

@@ -10,10 +10,15 @@ var field := C.FIELD_COURT
 var surface := C.SURFACE_ASPHALT
 var _engine_players: Array[AudioStreamPlayer3D] = []
 var _priorities := PackedInt32Array()
+var _cue_base_db := PackedFloat32Array()
+var _cue_crowd := PackedByteArray()
+var _crowd_gain := 1.0
 var _effect_gain := 1.0
 var _ambience_gain := 1.0
 var _ambience_db := 0.0
 var _reaction := 0.0
+var _crowd_swell := 0.0
+var _traffic_quiet := 0.0
 var _foot_distance := {}
 var _foot_gap := 0.0
 var _suspended := false
@@ -25,6 +30,8 @@ const DUCK_ATTACK := 0.12
 const DUCK_RELEASE := 0.55
 const CROWD_DUCK_DB := 7.0
 const EFFECT_DUCK_DB := 2.5
+const CROWD_ATTACK := 0.24
+const CROWD_RELEASE := 1.35
 static var _shared_streams := {}
 static var _shared_crowd: AudioStreamWAV
 
@@ -44,6 +51,8 @@ func _ready() -> void:
 			continue
 		_streams[key] = MatchSoundBank.stream(key)
 	_priorities.resize(10)
+	_cue_base_db.resize(10)
+	_cue_crowd.resize(10)
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -116,13 +125,16 @@ func set_volume(linear: float, effects: float = 1.0, crowd_gain: float = 1.0, am
 	_ambience_gain = master * clampf(ambience_gain, 0.0, 1.0)
 	volume_db = linear_to_db(maxf(_effect_gain, 0.0001))
 	_ambience_db = linear_to_db(maxf(_ambience_gain, 0.0001))
-	_crowd_volume_db = linear_to_db(maxf(master * clampf(crowd_gain, 0.0, 1.0), 0.0001))
+	_crowd_gain = master * clampf(crowd_gain, 0.0, 1.0)
+	_crowd_volume_db = linear_to_db(maxf(_crowd_gain, 0.0001))
 	_apply_crowd_volume()
+	_apply_effect_volume()
 
 
 func _apply_crowd_volume() -> void:
 	if crowd:
-		crowd.volume_db = _crowd_base_db + _crowd_volume_db + _reaction * 4.0 - CROWD_DUCK_DB * _duck_amount
+		var lift := 3.0 if field == C.FIELD_STREET else 5.0
+		crowd.volume_db = _crowd_base_db + _crowd_volume_db + _crowd_swell * lift - CROWD_DUCK_DB * _duck_amount - _traffic_quiet * 5.0
 	if ambience != null:
 		ambience.volume_db = -24.0 + _ambience_db - _duck_amount * 3.0
 
@@ -131,12 +143,33 @@ static func duck_step(current: float, active: bool, dt: float) -> float:
 	return move_toward(clampf(current, 0.0, 1.0), 1.0 if active else 0.0, maxf(dt, 0.0) / (DUCK_ATTACK if active else DUCK_RELEASE))
 
 
+static func is_crowd_cue(name: String) -> bool:
+	return name in ["cheer", "street_cheer", "groan"]
+
+
+static func voice_gain_db(base_db: float, priority: int, crowd_cue: bool, effects_db: float, crowd_db: float, duck: float) -> float:
+	var amount := clampf(duck, 0.0, 1.0)
+	# Crowd reactions always respect the crowd slider and voice ducking.
+	# Whistles and other critical gameplay cues remain intelligible.
+	if crowd_cue:
+		return base_db + crowd_db - CROWD_DUCK_DB * amount
+	return base_db + effects_db - (0.0 if priority >= 85 else EFFECT_DUCK_DB * amount)
+
+
+func _apply_effect_volume() -> void:
+	for i in _players.size():
+		var ap := _players[i] as AudioStreamPlayer
+		if ap.playing:
+			ap.volume_db = voice_gain_db(_cue_base_db[i], _priorities[i], _cue_crowd[i] != 0, volume_db, _crowd_volume_db, _duck_amount)
+
+
 func set_commentary_duck(active: bool, dt: float = C.TICK) -> void:
 	var amount := duck_step(_duck_amount, active, dt)
 	if is_equal_approx(amount, _duck_amount):
 		return
 	_duck_amount = amount
 	_apply_crowd_volume()
+	_apply_effect_volume()
 
 
 static func select_voice(occupied: Array, priorities: PackedInt32Array, requested: int) -> int:
@@ -152,7 +185,8 @@ static func select_voice(occupied: Array, priorities: PackedInt32Array, requeste
 
 
 func play(name: String, gain_db: float = 0.0, pitch: float = 1.0, priority: int = 20) -> void:
-	if _effect_gain <= 0.0 or _suspended or not _streams.has(name):
+	var crowd_cue := is_crowd_cue(name)
+	if (_crowd_gain <= 0.0 if crowd_cue else _effect_gain <= 0.0) or _suspended or not _streams.has(name):
 		return
 	var occupied := []
 	for obj in _players:
@@ -164,8 +198,9 @@ func play(name: String, gain_db: float = 0.0, pitch: float = 1.0, priority: int 
 	ap.stop()
 	_priorities[slot] = priority
 	ap.stream = _streams[name]
-	var important := priority >= 85
-	ap.volume_db = gain_db + volume_db - (0.0 if important else EFFECT_DUCK_DB * _duck_amount)
+	_cue_base_db[slot] = gain_db
+	_cue_crowd[slot] = 1 if crowd_cue else 0
+	ap.volume_db = voice_gain_db(gain_db, priority, crowd_cue, volume_db, _crowd_volume_db, _duck_amount)
 	ap.pitch_scale = pitch
 	ap.play()
 
@@ -241,7 +276,13 @@ static func plan_events(events: Array, which_field: int, which_surface: int) -> 
 			"tackle", "trip":
 				_cue(result, "tackle", -6.0, 55)
 			"save":
-				_cue(result, "catch" if bool(e.get("catch", false)) else "groan", -3.0, 78)
+				if bool(e.get("catch", false)):
+					_cue(result, "catch", -3.0, 78)
+				else:
+					# Keep a physical ball impact even with crowd volume muted.
+					_cue(result, "tackle", -9.0, 72, 0.88)
+					if not street:
+						_cue(result, "groan", -6.0, 78)
 			"catch":
 				_cue(result, "catch", -6.0, 55)
 			"whistle", "foul", "overtime":
@@ -262,11 +303,63 @@ static func plan_events(events: Array, which_field: int, which_surface: int) -> 
 	return result
 
 
-func present_events(events: Array) -> void:
+static func reaction_for(events: Array) -> float:
+	# Use the strongest actual event, not a sum of duplicate event reports.
+	var strength := 0.0
 	for e in events:
 		match str(e.get("type", "")):
-			"goal": _reaction = 1.0
-			"post", "save": _reaction = maxf(_reaction, 0.45)
+			"goal": strength = 1.0
+			"post": strength = maxf(strength, 0.78)
+			"save": strength = maxf(strength, 0.55 if bool(e.get("catch", false)) else 0.68)
+			"shot_block": strength = maxf(strength, 0.48)
+			"fire_shot": strength = maxf(strength, 0.72)
+			"cross", "combination": strength = maxf(strength, 0.30)
+			"aerial":
+				if bool(e.get("shot", false)):
+					strength = maxf(strength, 0.56)
+			"kick":
+				if e.get("kind", "") == "shot":
+					strength = maxf(strength, 0.38)
+				elif bool(e.get("counter", false)):
+					strength = maxf(strength, 0.28)
+			"foul":
+				if bool(e.get("penalty", false)):
+					strength = maxf(strength, 0.65)
+	return strength
+
+
+static func danger_level(sim: MatchSim) -> float:
+	if sim.phase != C.PH_PLAY:
+		return 0.0
+	var street := sim.field_type == C.FIELD_STREET
+	var start := sim.ball_flat()
+	if sim.ball.owner >= 0:
+		var carrier := sim.players[sim.ball.owner] as SimPlayer
+		if not carrier.active or carrier.is_gk():
+			return 0.0
+		var distance := start.distance_to(sim.goal_pos(carrier.team))
+		return 0.42 * (1.0 - smoothstep(2.0, 8.0 if street else 14.0, distance))
+	if not sim.shot_live or sim.shot_by < 0 or sim.shot_by >= sim.players.size():
+		return 0.0
+	var shooter := sim.players[sim.shot_by] as SimPlayer
+	var goal := sim.goal_pos(shooter.team)
+	var horizontal := Vector2(sim.ball.vel.x, sim.ball.vel.z)
+	var toward := goal - start
+	if horizontal.dot(toward) <= 0.0 or horizontal.length_squared() < 9.0:
+		return 0.0
+	var distance := toward.length()
+	var alignment := horizontal.normalized().dot(toward.normalized())
+	return 0.58 * smoothstep(0.65, 0.98, alignment) * (1.0 - smoothstep(3.0, 13.0 if street else 21.0, distance))
+
+
+static func crowd_step(current: float, target: float, dt: float) -> float:
+	var value := clampf(current, 0.0, 1.0)
+	var next := clampf(target, 0.0, 1.0)
+	return move_toward(value, next, maxf(dt, 0.0) / (CROWD_ATTACK if next > value else CROWD_RELEASE))
+
+
+func present_events(events: Array) -> void:
+	_reaction = maxf(_reaction, reaction_for(events))
 	for cue in plan_events(events, field, surface):
 		play(str(cue["name"]), float(cue["gain"]), float(cue["pitch"]), int(cue["priority"]))
 
@@ -305,10 +398,18 @@ static func motor_profile(progress: float, index: int = 0) -> Vector2:
 
 func update_environment(sim: MatchSim, dt: float, paused: bool, replay: bool, done: bool) -> void:
 	pause_audio(paused and not replay)
-	var previous := _reaction
-	_reaction = maxf(0.0, _reaction - maxf(dt, 0.0) * 0.30)
-	if not is_equal_approx(previous, _reaction):
-		_apply_crowd_volume()
+	if not _suspended:
+		var step := maxf(dt, 0.0)
+		_reaction = maxf(0.0, _reaction - step * 0.30)
+		var quiet := field == C.FIELD_STREET and sim.phase == C.PH_TRAFFIC and not replay and not done
+		var danger := 0.0 if replay or done or quiet else danger_level(sim)
+		var target := 0.0 if quiet else maxf(_reaction, danger)
+		var next := crowd_step(_crowd_swell, target, step)
+		var traffic_mix := move_toward(_traffic_quiet, 1.0 if quiet else 0.0, step * 2.0)
+		if not is_equal_approx(next, _crowd_swell) or not is_equal_approx(traffic_mix, _traffic_quiet):
+			_crowd_swell = next
+			_traffic_quiet = traffic_mix
+			_apply_crowd_volume()
 	var progress := (sim.traffic_elapsed() - C.TRAFFIC_CLEAR_TIME) / C.TRAFFIC_DRIVE_TIME
 	var traffic := field == C.FIELD_STREET and sim.phase == C.PH_TRAFFIC and not paused and not replay and not done
 	for i in _engine_players.size():
@@ -346,6 +447,7 @@ func pause_audio(value: bool) -> void:
 func intro_reaction(amount: float) -> void:
 	# Use the existing crowd mix and decay, honoring all volume settings.
 	_reaction = maxf(_reaction, clampf(amount, 0.0, 1.0))
+	_crowd_swell = maxf(_crowd_swell, _reaction * 0.5)
 	_apply_crowd_volume()
 
 

@@ -65,3 +65,47 @@ func test_late_goal_metadata_regression() -> void:
 	var event: Dictionary = sim.events.back()
 	runner.check(event.get("type", "") == "goal" and bool(event.get("late_lead", false)), "late go-ahead goal carries boolean metadata")
 	runner.check(CommentaryCatalog.category_for(event, C.FIELD_COURT, sim.score) == "late_lead", "commentary receives real match context")
+
+
+func test_crowd_reactions_are_contextual_and_bounded() -> void:
+	runner.check(Sfx.reaction_for([{"type": "goal"}, {"type": "post"}, {"type": "goal"}]) == 1.0, "strongest event, no stacking")
+	runner.check(Sfx.reaction_for([{"type": "shot_block"}]) > Sfx.reaction_for([{"type": "combination"}]), "dangerous contact stronger than build-up")
+	runner.check(Sfx.reaction_for([{"type": "aerial", "shot": false}]) == 0.0, "clearance not announced as a shot")
+	var rising := Sfx.crowd_step(0.0, 1.0, Sfx.CROWD_ATTACK * 0.5)
+	runner.check(is_equal_approx(rising, 0.5), "smooth crowd attack")
+	runner.check(Sfx.crowd_step(1.0, 0.0, 0.1) > 0.8 and Sfx.crowd_step(1.0, 0.0, 10.0) == 0.0, "slower release and bounded result")
+
+
+func test_crowd_volume_and_live_duck_routing() -> void:
+	runner.check(Sfx.is_crowd_cue("cheer") and Sfx.is_crowd_cue("street_cheer") and Sfx.is_crowd_cue("groan"), "audience cues share crowd volume")
+	runner.check(not Sfx.is_crowd_cue("kick") and not Sfx.is_crowd_cue("goal_jingle"), "gameplay and jingle retain effects volume")
+	runner.check(is_equal_approx(Sfx.voice_gain_db(-4.0, 96, true, -20.0, -6.0, 1.0), -17.0), "crowd cheer ducks despite priority")
+	runner.check(is_equal_approx(Sfx.voice_gain_db(-4.0, 60, false, -20.0, -6.0, 1.0), -26.5), "ordinary effect ducks")
+	runner.check(is_equal_approx(Sfx.voice_gain_db(-4.0, 90, false, -20.0, -6.0, 1.0), -24.0), "critical whistle preserved")
+	var parry := _cue_names(Sfx.plan_events([{"type": "save", "catch": false}], C.FIELD_COURT, C.SURFACE_ASPHALT))
+	runner.check(parry.has("tackle") and parry.has("groan") and not parry.has("catch"), "parry has separate contact and crowd cues")
+
+
+func test_crowd_anticipates_real_danger_without_mutating_simulation() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var pair := TeamFactory.quick_pair(742)
+		var sim := MatchSim.new()
+		sim.setup(pair[0], pair[1], {"field_type": field})
+		sim.phase = C.PH_PLAY
+		var p := sim.players[1] as SimPlayer
+		sim.ball.owner = p.index
+		sim.ball.pos = C.v3(sim.goal_pos(p.team) - Vector2(sim.attack_dir(p.team) * 3.0, 0), C.BALL_R)
+		var before := sim.rng.state
+		runner.check(Sfx.danger_level(sim) > 0.0, "carrier close to opponent goal")
+		sim.ball.pos = C.v3(sim.own_goal(p.team), C.BALL_R)
+		runner.check(Sfx.danger_level(sim) == 0.0, "no suspense at own goal")
+		sim.ball.owner = -1
+		sim.ball.pos = C.v3(sim.goal_pos(p.team) - Vector2(sim.attack_dir(p.team) * 3.0, 0), C.BALL_R)
+		sim.ball.vel = Vector3(sim.attack_dir(p.team) * 20.0, 0, 0)
+		sim.shot_live = true
+		sim.shot_by = p.index
+		runner.check(Sfx.danger_level(sim) > 0.5, "actual shot toward goal")
+		sim.ball.vel = -sim.ball.vel
+		runner.check(Sfx.danger_level(sim) == 0.0, "outgoing shot not dangerous")
+		sim.phase = C.PH_TRAFFIC
+		runner.check(Sfx.danger_level(sim) == 0.0 and sim.rng.state == before, "stoppage and presentation RNG independence")

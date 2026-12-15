@@ -12,3 +12,9 @@ Os efeitos são gerados em PCM mono a 22.050 Hz, com sementes próprias, durante
 - Nenhum áudio adicional é baixado durante a partida.
 
 Os ganhos e timbres devem ser ajustados depois de escuta em dispositivo real.
+
+## Reações dinâmicas e mixagem
+
+A torcida aumenta gradualmente de intensidade em ataques próximos ao gol e chutes na direção da meta. Bloqueios, defesas, trave, cruzamentos e gols produzem reações de intensidade distinta, sem somar eventos duplicados. O Gozinho tem uma variação de volume menor e a torcida diminui durante o trânsito. Pausas congelam a evolução da reação; reprises não geram nova tensão baseada na partida ao vivo.
+
+Os sons de comemoração e lamento respeitam o controle Torcida; impactos e vinhetas continuam no controle Efeitos. A redução de volume durante a voz também afeta efeitos já em reprodução, com ataque e retorno graduais. Apitos e efeitos críticos mantêm o nível de volume. Nenhuma amostra adicional foi criada nesta etapa; a qualidade da mixagem ainda requer escuta em PC e Android.

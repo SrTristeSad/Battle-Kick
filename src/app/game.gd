@@ -40,6 +40,8 @@ var settings := {
 var remote: RemoteLink
 var career = null          # Career, when one is open
 var career_slot := 0
+var career_save_error := false
+var _save_warning: AcceptDialog
 var _world: Array = []
 var _current: Node = null
 var _loading_match := false
@@ -244,9 +246,20 @@ func reload_world() -> void:
 	_world.clear()
 
 
-func save_career() -> void:
-	if career:
-		career.save(career_slot)
+func save_career() -> bool:
+	if not career:
+		return false
+	career_save_error = not career.save(career_slot)
+	if career_save_error:
+		push_warning("Battle Kick: não foi possível gravar a carreira")
+		if not is_instance_valid(_save_warning):
+			_save_warning = AcceptDialog.new()
+			_save_warning.title = "Não foi possível salvar"
+			_save_warning.dialog_text = "A carreira continua aberta na memória. Verifique o espaço livre e as permissões e tente salvar novamente antes de sair."
+			_save_warning.ok_button_text = "Entendi"
+			add_child(_save_warning)
+		_save_warning.popup_centered()
+	return not career_save_error
 
 
 func start_phone_link() -> void:

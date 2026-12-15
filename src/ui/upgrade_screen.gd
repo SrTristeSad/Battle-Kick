@@ -94,7 +94,8 @@ func _refresh() -> void:
 
 func _done() -> void:
 	c.confirm_upgrades(choices)
-	Game.save_career()
+	if not Game.save_career():
+		return
 	Game.show_menu(CareerHub.new())
 
 

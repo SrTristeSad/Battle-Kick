@@ -27,6 +27,7 @@ var history: Array = []
 var opts := {"length": 180.0, "difficulty": 1, "devices": ["kb1"], "auto_upgrade": false, "roleplay": false}
 var last_summary := {}          # set after each user match (for the upgrade screen)
 var pending_summary := false     # persisted until the earned upgrade is confirmed
+var recovery_source := ""        # runtime only, never serialized
 var achievements := {}           # permanent trophy id -> first proven season
 var news: Array = []            # end-of-season lines
 
@@ -735,35 +736,50 @@ static func slot_path(slot: int) -> String:
 
 
 func save(slot: int) -> bool:
-	var f := FileAccess.open(slot_path(slot), FileAccess.WRITE)
-	if f == null:
+	if slot < 0 or slot >= 3:
 		return false
-	f.store_string(JSON.stringify(to_dict()))
-	return true
+	var saved := CareerStore.save(slot_path(slot), to_dict())
+	if saved:
+		recovery_source = ""
+	return saved
+
+
+static func inspect_slot(slot: int) -> Dictionary:
+	if slot < 0 or slot >= 3:
+		return {"status": "corrupt", "source": "", "data": {}}
+	return CareerStore.inspect(slot_path(slot))
 
 
 static func load_slot(slot: int) -> Career:
-	if not FileAccess.file_exists(slot_path(slot)):
+	var inspection := inspect_slot(slot)
+	var data: Dictionary = inspection["data"]
+	if data.is_empty():
 		return null
-	var d = JSON.parse_string(FileAccess.get_file_as_string(slot_path(slot)))
-	if not d is Dictionary:
-		return null
-	return Career.from_dict(d)
+	var c := Career.from_dict(data)
+	c.recovery_source = str(inspection["source"])
+	return c
+
+
+static func delete_slot(slot: int) -> bool:
+	return slot >= 0 and slot < 3 and CareerStore.delete(slot_path(slot))
 
 
 static func slot_summary(slot: int) -> String:
-	if not FileAccess.file_exists(slot_path(slot)):
-		return ""
-	var d = JSON.parse_string(FileAccess.get_file_as_string(slot_path(slot)))
-	if not d is Dictionary:
-		return "Arquivo de carreira corrompido"
-	var ut: int = int(d["user_team"])
-	var name := str(d["teams"][ut]["name"])
+	return inspection_summary(inspect_slot(slot))
+
+
+static func inspection_summary(inspection: Dictionary) -> String:
+	var data: Dictionary = inspection["data"]
+	if data.is_empty():
+		return "" if inspection["status"] == "empty" else "Carreira danificada — sem cópia válida"
+	var ut := int(data["user_team"])
+	var name := str(data["teams"][ut]["name"])
 	var div := 0
-	for i in d["divisions"].size():
-		if d["divisions"][i].has(float(ut)) or d["divisions"][i].has(ut):
-			div = i
-	return "%s — temporada %d, %s" % [name, int(d["season"]), div_name(div)]
+	for d in DIVS:
+		if data["divisions"][d].has(ut) or data["divisions"][d].has(float(ut)):
+			div = d
+	var suffix := " · Cópia recuperável" if inspection["status"] == "recovered" else ""
+	return "%s — temporada %d, %s%s" % [name, int(data["season"]), div_name(div), suffix]
 
 
 static func localized_playoff(value: String) -> String:

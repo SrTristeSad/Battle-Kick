@@ -30,6 +30,9 @@ func _ready() -> void:
 
 
 func _create() -> void:
+	if Career.inspect_slot(slot)["status"] != "empty":
+		Game.show_menu(CareerSlots.new())
+		return
 	var devs: Array = []
 	for d in devices:
 		if devices[d]:

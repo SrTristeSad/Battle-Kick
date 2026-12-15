@@ -26,6 +26,14 @@ func _ready() -> void:
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(right)
+	if c.recovery_source != "":
+		var recovered := UiTheme.label("Carreira recuperada. Salve para criar um novo arquivo principal.", 17, Color("e9b971"))
+		recovered.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		left.add_child(recovered)
+	if Game.career_save_error:
+		var warning := UiTheme.label("Última gravação não confirmada. Tente salvar antes de sair.", 17, Color("fca5a5"))
+		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		left.add_child(warning)
 	_fixture_panel(left)
 	var objective_status := UiTheme.label("Metas da temporada: %d/%d · Troféus: %d/%d" % [CareerAwards.completed_goals(c).size(), CareerAwards.goals(c).size(), c.achievements.size(), CareerAwards.TROPHIES.size()], 17, UiTheme.ACCENT2)
 	objective_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -73,7 +81,8 @@ func _ready() -> void:
 
 
 func back() -> void:
-	Game.save_career()
+	if not Game.save_career():
+		return
 	Game.career = null
 	Game.show_menu()
 

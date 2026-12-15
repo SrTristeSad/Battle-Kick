@@ -23,6 +23,7 @@ var camera_picker: OptionButton
 var surface_row: Control
 var surface_i := 0
 var assignment_summary: Label
+var play_button: Button
 var repeat_profile: Dictionary = {}
 var repeat_assign: Dictionary = {}
 var restore_repeat := false
@@ -132,7 +133,8 @@ func _ready() -> void:
 	camera_row.add_child(camera_picker)
 	content.add_child(camera_row)
 	content.add_child(Screen.cycler("Modo", ["Equipe", "Individual"], 1 if roleplay else 0, func(i): roleplay = i == 1))
-	footer.add_child(UiTheme.primary(UiTheme.button("Jogar", _start, 200)))
+	play_button = UiTheme.primary(UiTheme.button("Jogar", _start, 200))
+	footer.add_child(play_button)
 	footer.add_child(UiTheme.button("Voltar", back, 160))
 	_refresh()
 	focus_first()
@@ -175,12 +177,16 @@ func _random_teams() -> void:
 func _refresh_assignment_summary() -> void:
 	if assignment_summary == null:
 		return
-	var home_count := 0
-	var away_count := 0
-	for device in assign:
-		match int(assign[device]):
-			1: home_count += 1
-			2: away_count += 1
+	var counts := MatchSetupProfile.assignment_counts(assign)
+	var home_count := counts.x
+	var away_count := counts.y
+	var allowed := MatchSetupProfile.assignments_fit(assign, field_i, practice)
+	if play_button != null:
+		play_button.disabled = not allowed
+	assignment_summary.add_theme_color_override("font_color", UiTheme.MUTED if allowed else Color("fca5a5"))
+	if not allowed:
+		assignment_summary.text = "Há controles demais para a equipe. Máximo: %d jogador(es) por lado." % MatchSetupProfile.assignment_limit(field_i)
+		return
 	if practice:
 		assignment_summary.text = "Treino automático" if home_count == 0 else "%d jogador(es) no treino" % home_count
 	else:
@@ -246,9 +252,13 @@ func _refresh() -> void:
 		away_picker.select(away_i)
 		away_chip.color = a.color1
 		away_info.text = "%s  %s  %s" % [UiTheme.stars_text(a.stars()), "3 x 3" if field_i == C.FIELD_STREET else a.formation, "nível %.1f" % a.rating()]
+	_refresh_assignment_summary()
 
 
 func _start() -> void:
+	if not MatchSetupProfile.assignments_fit(assign, field_i, practice):
+		_refresh_assignment_summary()
+		return
 	var humans: Array = []
 	var id := 0
 	for dev in assign:

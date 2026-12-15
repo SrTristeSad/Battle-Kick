@@ -31,6 +31,8 @@ jobs:
           set -euo pipefail
           godot --headless --import 2>&1 | tee import.log
           if grep -E 'SCRIPT ERROR|Parse Error' import.log; then exit 1; fi
+      - name: Validate alpha packaging and non-destructive Android tooling
+        run: python3 -m unittest discover -s tests/tools -p 'test_*.py' -v
       - name: Run original regression suite
         shell: bash
         run: |

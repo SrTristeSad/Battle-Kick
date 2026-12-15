@@ -59,3 +59,23 @@ static func available_assignments(available: Array, previous: Dictionary, practi
 	for device in available:
 		result[device] = clampi(int(previous.get(device, 0)), 0, 1 if practice else 2)
 	return result
+
+
+static func assignment_limit(field: int) -> int:
+	# A keeper is AI-controlled; each human needs a free outfield athlete.
+	return C.STREET_PLAYERS if field == C.FIELD_STREET else 5
+
+
+static func assignment_counts(assign: Dictionary) -> Vector2i:
+	var counts := Vector2i.ZERO
+	for device in assign:
+		match int(assign[device]):
+			1: counts.x += 1
+			2: counts.y += 1
+	return counts
+
+
+static func assignments_fit(assign: Dictionary, field: int, practice: bool) -> bool:
+	var counts := assignment_counts(assign)
+	var limit := assignment_limit(field)
+	return counts.x <= limit and counts.y <= (0 if practice else limit)

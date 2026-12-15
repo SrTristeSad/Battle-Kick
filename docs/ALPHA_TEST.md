@@ -1,0 +1,24 @@
+# Battle Kick — roteiro de teste alfa 0.1.1-alpha.1
+
+## Antes de jogar
+- Obtenha o artefato correspondente à plataforma no GitHub Actions. No Windows, aguarde o teste nativo e use **BattleKick-Windows-x86_64**, não o pacote candidato. No Android, use **BattleKick-Android-arm64**.
+- BUILD-INFO.json contém a versão, o commit, a plataforma e o SHA-256 do binário. Compare a versão mostrada no menu com o arquivo.
+- Extraia o ZIP inteiro. Windows: execute Iniciar.bat. Android: instale o APK manualmente ou use Instalar-com-ADB.bat (Python 3 e Android SDK Platform-Tools).
+- O pacote Android é ARM64, assinado apenas para teste. Não é uma versão para publicação na Play Store. Não desinstale uma versão com assinatura diferente sem salvar os dados importantes.
+
+## Partidas e regressões
+- [ ] Fut Fight: iniciar partida, mover, passar, carregar/soltar chute, fintar, bloquear, usar poder, defender e marcar gol.
+- [ ] Gozinho: jogar no asfalto e na terra; conferir a bola fora, gols improvisados, passagem de um/dois carros e retomada exata do jogo.
+- [ ] Usar os dois esquemas de toque, verificar todos os botões enquanto mantém o direcional pressionado, testar teclado e joystick quando disponíveis.
+- [ ] Trocar controles durante a pausa, desconectar/reconectar joystick e verificar ausência de comandos presos.
+- [ ] Pausar/retomar, abrir e sair da reprise, terminar a partida e jogar novamente.
+- [ ] Selecionar clubes, sortear, trocar os lados, alterar câmera, duração e dificuldade; confirmar que as escolhas retornam por modo.
+- [ ] Verificar que os limites de controles são respeitados: três humanos por time na rua e cinco na quadra.
+- [ ] Conferir narração/legendas, volumes e o pacote opcional de vozes.
+- [ ] Em Android, alternar de aplicativo e retornar; conferir áudio, orientação, safe area, controles e ausência de travamento.
+- [ ] Fazer duas partidas completas consecutivas em cada modo, testar desempenho e temperatura.
+
+## Relato de erro
+Informe versão e commit (BUILD-INFO.json), plataforma/aparelho, modo, passos para reproduzir, resultado esperado e observado. Windows: BattleKick.log gerado por Iniciar.bat. Android: com depuração USB autorizada, execute `python android_test.py --log BattleKick-Android.log` enquanto o jogo estiver aberto. O utilitário coleta somente o log recente do processo atual, não apaga configurações nem instala nada sem solicitação. Revise os arquivos antes de compartilhá-los.
+
+A compilação e os testes automatizados não certificam a qualidade visual, ergonomia, desempenho em aparelhos reais ou aprovação pela Play Store. A narração definitiva não está embutida; as legendas funcionam sem pacote de vozes.

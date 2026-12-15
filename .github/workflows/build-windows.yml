@@ -88,10 +88,13 @@ jobs:
           cp LICENSE UPSTREAM.md assets/neighborhood/LICENSES.md build/windows/
           cp tools/windows/Iniciar.bat build/windows/
           cp tools/windows/LEIA-ME.txt build/windows/
-          (cd build/windows && sha256sum BattleKick.exe > SHA256SUMS.txt)
+          cp docs/ALPHA_TEST.md build/windows/
+          python3 tools/alpha_build_info.py build/windows --platform windows
+          python3 tools/alpha_build_info.py build/windows --verify
       - uses: actions/upload-artifact@v4
         with:
-          name: BattleKick-Windows-x86_64
+          name: BattleKick-Windows-x86_64-candidate
+          retention-days: 2
           path: build/windows/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -107,12 +110,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: BattleKick-Windows-x86_64
+          name: BattleKick-Windows-x86_64-candidate
           path: game
       - name: Run native Windows executable headless
         shell: pwsh
         run: |
           $exe = Join-Path $PWD 'game\BattleKick.exe'
+          $info = Get-Content game\BUILD-INFO.json -Raw | ConvertFrom-Json
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() -ne $info.sha256 -or $info.source_commit -ne $env:GITHUB_SHA) {
+            throw "Candidate checksum or source commit mismatch"
+          }
           foreach ($field in @('street','court')) {
             $log = Join-Path $PWD "windows-$field.log"
             $p = Start-Process -FilePath $exe -ArgumentList @('--headless','--log-file',$log,'--',"--bk-smoke-$field") -PassThru
@@ -125,6 +132,11 @@ jobs:
             }
             Get-Content $log
           }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BattleKick-Windows-x86_64
+          path: game/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

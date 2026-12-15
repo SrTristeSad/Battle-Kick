@@ -1,6 +1,10 @@
 # Battle Kick
 
-Futebol de rua 3D com combate e poderes sobrenaturais, para PC e Android, em Godot.
+Futebol arcade 3D com combate e poderes sobrenaturais, para PC e Android, em Godot.
+
+## Teste alfa
+
+Versão em preparação: **0.1.1-alpha.1**. Os pacotes para teste são gerados em [Actions](https://github.com/SrTristeSad/Battle-Kick/actions). Use o artefato Windows final (após validação nativa) ou o APK Android ARM64, não os candidatos intermediários. Consulte [roteiro de teste e relato de erros](docs/ALPHA_TEST.md).
 
 ## Base técnica
 
@@ -20,7 +24,7 @@ Combate, energia e três poderes iniciais estão implementados, com testes autom
 - **Fut Fight:** quadra esportiva com traves, redes, rebotes e goleiros (6 contra 6).
 - **Gozinho:** futebol de rua sem goleiros (3 contra 3). Um gol é marcado por duas sandálias e o outro por duas pedras; os lados são sorteados. A diferença é visual e não altera as regras. Asfalto e terra são variações de cenário e atrito, independentes dos marcadores.
 
-No futebol de rua, a bola fora retorna à equipe adversária após uma reposição rápida. Campo de 28 × 8 m delimitado pela largura da rua, com gol de 1,5 m e altura virtual de 0,8 m. Os poderes são moderados apenas no modo de rua: força +35% por 3 s, velocidade +25% por 2 s e chute flamejante de 25 m/s. Não há redes nem paredes invisíveis. Os dois modos mantêm combate e poderes. A configuração antiga de campo de pedras é migrada para o mesmo modo de rua.
+No futebol de rua, a bola fora retorna à equipe adversária após uma reposição rápida. Campo de 28 × 10 m delimitado pela largura da rua, com gol de 1,5 m e altura virtual de 0,8 m. Os poderes são moderados apenas no modo de rua: força +35% por 3 s, velocidade +25% por 2 s e chute flamejante de 25 m/s. Não há redes nem paredes invisíveis. Os dois modos mantêm combate e poderes. A configuração antiga de campo de pedras é migrada para o mesmo modo de rua.
 
 ## Carros no futebol de rua
 

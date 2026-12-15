@@ -5,3 +5,5 @@ Nao e preciso instalar o Godot. O jogo usa OpenGL (Compatibilidade).
 Caso nao abra, envie BattleKick.log e a mensagem de erro do Windows.
 WASD: mover | J: passe | K/Espaco: chute | F: golpe | G: defesa | R: poder
 Fut Fight: quadra 6 x 6. Gozinho: futebol de rua 3 x 3.
+
+Consulte BUILD-INFO.json para identificar a versao e o commit. Confira o roteiro ALPHA_TEST.md antes de relatar bugs.

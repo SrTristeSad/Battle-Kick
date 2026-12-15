@@ -24,6 +24,8 @@ func _ready() -> void:
 	row.add_child(options)
 	if VirtualPads.touch_available():
 		content.add_child(UiTheme.button("Controle remoto", func(): Game.show_menu(ControllerScreen.new()), 0))
+	var version := UiTheme.label("ALFA " + str(ProjectSettings.get_setting("application/config/version", "0.1.0")), 14, UiTheme.MUTED)
+	content.add_child(version)
 	footer.add_child(UiTheme.button("Sair", func(): get_tree().quit(), 180))
 	focus_first()
 

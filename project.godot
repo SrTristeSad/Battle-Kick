@@ -11,6 +11,7 @@ config_version=5
 [application]
 
 config/name="Battle Kick"
+config/version="0.1.1-alpha.1"
 config/description="Futebol arcade com poderes sobrenaturais"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")

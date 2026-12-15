@@ -111,7 +111,18 @@ jobs:
           PY
           cp LICENSE UPSTREAM.md assets/neighborhood/LICENSES.md build/android/
           cp tools/android/LEIA-ME.txt build/android/
-          (cd build/android && sha256sum BattleKick.apk > SHA256SUMS.txt)
+          cp docs/ALPHA_TEST.md tools/android_test.py build/android/
+          cp tools/android/Instalar-com-ADB.bat build/android/
+          python3 tools/alpha_build_info.py build/android --platform android
+          python3 tools/alpha_build_info.py build/android --verify
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          info = json.loads(Path("build/android/BUILD-INFO.json").read_text())
+          manifest = Path("smoke-android/manifest.txt").read_text()
+          assert "versionCode='%d'" % info["version_code"] in manifest
+          assert "versionName='%s'" % info["version"] in manifest
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: BattleKick-Android-arm64

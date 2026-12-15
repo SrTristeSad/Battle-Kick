@@ -46,3 +46,14 @@ func test_rematch_device_assignments_keep_explicit_choices() -> void:
 	runner.check(practice["joy0"] == 1, "practice cannot assign visitor")
 	var cpu := MatchSetupProfile.available_assignments(available, {}, false)
 	runner.check(cpu.values() == [0, 0, 0], "intentional CPU-only configuration remains available")
+
+
+func test_setup_rejects_more_humans_than_outfield_slots() -> void:
+	var assign := {"kb1": 1, "joy0": 1, "joy1": 1, "touch": 1, "kb2": 2}
+	runner.check(MatchSetupProfile.assignment_counts(assign) == Vector2i(4, 1), "count both sides")
+	runner.check(not MatchSetupProfile.assignments_fit(assign, C.FIELD_STREET, false), "street does not silently discard fourth controller")
+	runner.check(MatchSetupProfile.assignments_fit(assign, C.FIELD_COURT, false), "court supports more outfield players")
+	runner.check(not MatchSetupProfile.assignments_fit(assign, C.FIELD_COURT, true), "practice has no visiting human")
+	assign["touch"] = 0
+	runner.check(MatchSetupProfile.assignments_fit(assign, C.FIELD_STREET, false), "corrected assignments can start")
+	runner.check(MatchSetupProfile.assignments_fit({}, C.FIELD_STREET, false), "CPU-only still valid")

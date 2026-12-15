@@ -28,6 +28,7 @@ var ai_next_attack_tick := [0, 0]
 var ai_next_power_tick := [0, 0]
 var practice := false
 var roleplay := false
+var drill_slot := -1 # optional fixed outfield athlete for career drills
 var auto_switch := true
 var fouls_on := true
 var street_combat := false
@@ -118,6 +119,7 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	ai_next_power_tick = [0, 0]
 	practice = bool(opts.get("practice", false))
 	roleplay = bool(opts.get("roleplay", false))
+	drill_slot = clampi(int(opts.get("drill_slot", -1)), -1, 5)
 	auto_switch = bool(opts.get("auto_switch", true))
 	street_combat = bool(opts.get("street_combat", false))
 	var raw_field := int(opts.get("field_type", C.FIELD_COURT))
@@ -329,7 +331,13 @@ func _assign_humans_kickoff(kicker: SimPlayer) -> void:
 	for h in humans:
 		var team: int = h["team"]
 		var choice: SimPlayer = null
-		if kicker != null and kicker.team == team and kicker.human < 0:
+		if drill_slot >= 1 and team == 0 and humans.size() == 1 and roleplay:
+			var selected := players[drill_slot] as SimPlayer
+			if selected.active:
+				choice = selected
+		if choice != null:
+			pass
+		elif kicker != null and kicker.team == team and kicker.human < 0:
 			choice = kicker
 		else:
 			choice = _nearest_free_outfield(team, ball_flat())

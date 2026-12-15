@@ -20,6 +20,7 @@ var hud: MatchHud
 var sfx: Sfx
 var commentary: MatchCommentary
 var practice_coach: PracticeCoach
+var career_drill: CareerDrill
 var match_intro: MatchIntro
 var _intro_offsets := {}
 var match_finale: MatchFinale
@@ -104,12 +105,17 @@ func _ready() -> void:
 		"traffic": cfg.get("traffic", true),
 		"humans": humans,
 		"kickoff": cfg.get("kickoff", 0),
+		"drill_slot": cfg.get("drill_slot", -1),
 	}
 	if cfg.has("surface_type"):
 		sim_options["surface_type"] = cfg["surface_type"]
 	if cfg.has("marker_layout"):
 		sim_options["marker_layout"] = cfg["marker_layout"]
 	sim.setup(cfg["teams"][0], cfg["teams"][1], sim_options)
+	if cfg.has("career_drill"):
+		career_drill = CareerDrill.new()
+		if not career_drill.configure(sim, cfg["career_drill"]):
+			career_drill = null
 	if bool(cfg.get("guided_practice", false)):
 		var coach := PracticeCoach.new()
 		if coach.configure(sim):
@@ -207,6 +213,8 @@ func _ready() -> void:
 	if practice_coach != null:
 		hud.configure_training()
 		hud.training_reset_requested.connect(_request_training_ball)
+	elif career_drill != null:
+		hud.configure_training(false)
 	hud.camera_requested.connect(_cycle_camera)
 	hud.quit_requested.connect(_quit)
 	hud.continue_requested.connect(_continue)
@@ -234,7 +242,7 @@ func _ready() -> void:
 	sfx.set_volume(float(audio_settings.get("volume", 0.8)), float(audio_settings.get("effects_volume", 1.0)), float(audio_settings.get("crowd_volume", 1.0)), float(audio_settings.get("ambience_volume", 0.8)))
 	commentary = MatchCommentary.new()
 	commentary.configure(sim.field_type, int(cfg.get("seed", 12345)), audio_settings)
-	if practice_coach != null:
+	if practice_coach != null or career_drill != null:
 		# Keep the lesson text clear of commentary, without changing the
 		# user's global narration preference or regular free practice.
 		commentary.director.enabled = false
@@ -447,7 +455,11 @@ func _physics_body() -> void:
 				break
 	if practice_coach != null:
 		practice_coach.before_tick(sim, inputs)
+	if career_drill != null:
+		career_drill.before_tick(sim)
 	sim.tick(inputs)
+	if career_drill != null:
+		career_drill.after_tick(sim)
 	if MatchHighlights.enabled(sim, cfg):
 		highlights.observe(sim)
 	if touch_human >= 0 and not sim.events.is_empty():
@@ -934,6 +946,8 @@ func _process_body(dt: float) -> void:
 		var dev := str(human_device.get(practice_coach.human_id, ""))
 		var show_lesson := not paused and not done and not in_replay and (not practice_coach.completed() or practice_coach.completion_time > 0.0)
 		hud.show_training(practice_coach.heading(), practice_coach.instruction(sim, dev, Game.settings), show_lesson, practice_coach.completed() or practice_coach.success_time > 0.0)
+	elif career_drill != null:
+		hud.show_training(career_drill.heading(), career_drill.instruction(), not paused and not done and not in_replay, career_drill.completed())
 	hud.update_traffic(sim, not paused and not done and not in_replay)
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
@@ -1391,6 +1405,7 @@ func _result(aborted: bool) -> Dictionary:
 		"goals": sim.goals_log.duplicate(true),
 		"report": MatchReport.snapshot(sim) if not aborted else {},
 		"highlights": highlights.summary() if not aborted else [],
+		"drill": career_drill.result() if career_drill != null and not aborted else {},
 		"overtime": sim.overtime,
 	}
 

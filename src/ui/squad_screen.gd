@@ -5,6 +5,7 @@ extends Screen
 var show_career := false
 var show_progress := false
 var show_training := false
+var drill_feedback := ""
 var athlete_index := 0
 
 
@@ -87,12 +88,17 @@ func _training(c: Career) -> void:
 	var available := c.training_available(athlete_index)
 	content.add_child(UiTheme.label("Sessões disponíveis: %d · Concluídas na carreira: %d" % [available, int(pd.career.get("training_sessions", 0))], 22))
 	content.add_child(UiTheme.label("Último foco: " + str(Career.TRAINING_NAMES.get(pd.training_focus, "Nenhum")), 18, UiTheme.MUTED))
+	if drill_feedback != "":
+		content.add_child(UiTheme.label(drill_feedback, 19, UiTheme.ACCENT2))
 	content.add_child(Screen.section("Especializações por posição"))
 	for key: String in c.training_choices(athlete_index):
 		var v := pd.stat(key)
 		var btn := UiTheme.button("%s · %s %d → %d" % [Career.TRAINING_NAMES[key], C.STAT_SHORT[key], v, mini(v + 1, C.STAT_MAX)], func(): _train(c, key), 0)
 		btn.disabled = not c.can_train(athlete_index, key)
 		content.add_child(btn)
+		var drill := UiTheme.button("Jogar desafio · " + str(CareerDrill.TITLES[key]), func(): _start_drill(c, key), 0)
+		drill.disabled = not c.can_train(athlete_index, key)
+		content.add_child(drill)
 	var note := "Uma sessão a cada três partidas avaliadas do atleta. Cada sessão aumenta um atributo em um ponto, até o limite 20."
 	if c.phase == "offseason" or c.next_user_fixture().is_empty():
 		note += " As sessões poderão ser usadas quando houver uma próxima partida."
@@ -101,11 +107,38 @@ func _training(c: Career) -> void:
 		content.add_child(UiTheme.label("Gravação não confirmada. Salve antes de sair.", 18, Color("fca5a5")))
 
 
-func _open_training(i: int) -> void:
+func _open_training(i: int, feedback: String = "") -> void:
 	var screen := SquadScreen.new()
 	screen.show_training = true
 	screen.athlete_index = i
+	screen.drill_feedback = feedback
 	Game.show_menu(screen)
+
+
+func _start_drill(c: Career, key: String) -> void:
+	var slot := athlete_index
+	if not c.can_train(slot, key):
+		return
+	var token := c.fixture_token()
+	var fx := c.next_user_fixture()
+	var opponent := int(fx[1] if int(fx[0]) == c.user_team else fx[0])
+	var devices := InputRouter.connected_devices()
+	var device := InputRouter.default_device()
+	for preferred in c.opts.get("devices", []):
+		if devices.has(preferred):
+			device = str(preferred)
+			break
+	var cfg := {"teams": [c.user().clone(), c.team(opponent).clone()], "humans": [{"id": 0, "team": 0, "device": device}],
+		"length": CareerDrill.DURATION, "difficulty": [1, int(c.opts.get("difficulty", 1))], "field_type": C.FIELD_COURT,
+		"roleplay": slot > 0, "drill_slot": slot, "career_drill": {"slot": slot, "key": key},
+		"street_combat": false, "replays": false, "camera": Game.settings.get("camera_court", 0), "seed": randi(),
+		"title": "Desafio · " + str(CareerDrill.TITLES[key]), "quit_text": "Abandonar desafio"}
+	Game.play_match(cfg, func(result):
+		var awarded := Game.career == c and c.finish_training_drill(slot, key, token, result)
+		var message := "Desafio concluído! +1 atributo." if awarded else "Desafio não premiado. A sessão continua disponível."
+		if awarded and not Game.save_career():
+			message += " Gravação não confirmada."
+		_open_training(slot, message))
 
 
 func _train(c: Career, key: String) -> void:

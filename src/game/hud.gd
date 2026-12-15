@@ -211,7 +211,7 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	_layout_hud.call_deferred()
 
 
-func configure_training() -> void:
+func configure_training(allow_reset: bool = true) -> void:
 	if training_panel != null:
 		return
 	training_panel = PanelContainer.new()
@@ -239,6 +239,8 @@ func configure_training() -> void:
 	root.add_child(training_panel)
 	training_panel.hide()
 	replay_btn.text = "Repor bola"
+	if not allow_reset:
+		replay_btn.hide()
 	_layout_hud.call_deferred()
 
 

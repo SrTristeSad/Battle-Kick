@@ -737,6 +737,17 @@ func train_player(i: int, key: String) -> bool:
 	return true
 
 
+func finish_training_drill(i: int, key: String, token: String, result: Dictionary) -> bool:
+	if token == "" or token != fixture_token() or bool(result.get("aborted", true)):
+		return false
+	var report: Variant = result.get("drill", {})
+	if not report is Dictionary or int(report.get("slot", -1)) != i or str(report.get("key", "")) != key:
+		return false
+	if not CareerDrill.passed(report):
+		return false
+	return train_player(i, key)
+
+
 # ------------------------------------------------------------------ leaders
 
 func leaders(key: String, d: int = -1, n: int = 10) -> Array:

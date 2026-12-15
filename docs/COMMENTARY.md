@@ -1,6 +1,6 @@
 # Narração do Battle Kick — PT-BR
 
-O banco inicial contém 159 falas originais, separadas entre Fut Fight (transmissão esportiva) e Gozinho (pelada de bairro). Narrador e comentarista usam um único canal de voz, com prioridade de acontecimentos, intervalo mínimo entre falas, seleção sem repetição imediata e fila curta. As legendas funcionam mesmo sem arquivos de áudio.
+O banco contém 198 falas originais, separadas entre Fut Fight (transmissão esportiva) e Gozinho (pelada de bairro). Narrador e comentarista usam um único canal de voz, com prioridade de acontecimentos, intervalo mínimo entre falas, seleção sem repetição imediata e fila curta. As legendas funcionam mesmo sem arquivos de áudio.
 
 ## Gravação e integração
 
@@ -19,6 +19,7 @@ As vozes definitivas ainda não estão incluídas. O pacote de prévia usa sínt
 
 - Gol, gol contra, empate, fim de jogo, pênalti e trânsito podem interromper falas comuns.
 - Fintas sem bola não são anunciadas como dribles; Gozinho não recebe falas de goleiro.
+- Bloqueios de chute, espalmadas, tabelinhas concluídas, contra-ataques, cruzamentos e finalizações aéreas têm chamadas próprias. Um novo chute da mesma equipe até três segundos após uma sobra verificada pode gerar a chamada de rebote; retomada adversária ou interrupção cancela o contexto.
 - A pausa cancela a fila. A reprise automática pode deixar terminar a chamada do gol, sem reanunciar lances gravados.
 - O volume da narração é independente de efeitos e torcida. A torcida diminui durante a reprodução de voz, não durante legendas sem áudio.
 - As configurações de frequência e legenda são persistidas em `user://settings.json`.

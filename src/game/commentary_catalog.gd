@@ -472,6 +472,120 @@ const BANK := {
 				"Ih! Acabou com a preparação da jogada!"
 			]
 		}
+	},
+	"shot_block": {
+		"priority": 80,
+		"cooldown": 4,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Bloqueou a finalização! A bola segue em jogo!",
+				"O defensor cortou o chute!",
+				"Travou a batida, segue a disputa!"
+			],
+			"gozinho": [
+				"Travou o chute! Sobrou bola!",
+				"O marcador entrou na frente da pancada!",
+				"Bloqueou! A bola ainda tá viva!"
+			]
+		}
+	},
+	"parry": {
+		"priority": 81,
+		"cooldown": 4,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Espalmou o goleiro! A bola continua viva!",
+				"O goleiro rebateu a finalização!",
+				"Defendeu sem agarrar! Atenção à sobra!"
+			]
+		}
+	},
+	"rebound": {
+		"priority": 83,
+		"cooldown": 4,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Pegou a sobra! Nova finalização!",
+				"No rebote, bateu de novo!",
+				"A equipe insiste! Mais um chute!"
+			],
+			"gozinho": [
+				"Sobrou! Mandou outra pancada!",
+				"Pegou o rebote e bateu de novo!",
+				"A bola voltou e ele mandou pro gol!"
+			]
+		}
+	},
+	"combination": {
+		"priority": 66,
+		"cooldown": 8,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Boa tabelinha! Devolveu no movimento!",
+				"Passou, correu e recebeu de volta!",
+				"Linda troca de passes em movimento!"
+			],
+			"gozinho": [
+				"Olha a tabelinha, meu parceiro!",
+				"Tocou e recebeu de volta!",
+				"Que jogada de dupla!"
+			]
+		}
+	},
+	"counterattack": {
+		"priority": 67,
+		"cooldown": 7,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Recuperou e acelera o contra-ataque!",
+				"A equipe avança rapidamente após recuperar a bola!",
+				"Contra-ataque em andamento!"
+			],
+			"gozinho": [
+				"Tomou a bola e saiu pro ataque!",
+				"Bora! Pegou a bola e disparou!",
+				"Virou a jogada rapidinho!"
+			]
+		}
+	},
+	"cross": {
+		"priority": 60,
+		"cooldown": 6,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Cruzou para a região do gol!",
+				"Levantamento vindo da lateral!",
+				"Bola cruzada na direção do companheiro!"
+			],
+			"gozinho": [
+				"Cruzou lá do canto!",
+				"Mandou a bola pro meio!",
+				"Olha o cruzamento na pelada!"
+			]
+		}
+	},
+	"aerial_shot": {
+		"priority": 72,
+		"cooldown": 5,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Finalizou pelo alto!",
+				"Que tentativa de finalização aérea!",
+				"Pegou a bola no ar e bateu!"
+			],
+			"gozinho": [
+				"Bateu com a bola no ar!",
+				"Olha a finalização aérea!",
+				"Mandou de primeira pelo alto!"
+			]
+		}
 	}
 }
 
@@ -518,10 +632,17 @@ static func category_for(event: Dictionary, field: int, score: Array) -> String:
 				"pass": return "pass"
 				"lob": return "lob"
 		"fire_shot": return "fire"
-		"save": return "save" if field == C.FIELD_COURT else ""
+		"save":
+			if field == C.FIELD_STREET:
+				return ""
+			return "parry" if event.has("catch") and not bool(event["catch"]) else "save"
+		"shot_block": return "shot_block"
+		"combination": return "combination"
+		"cross": return "cross"
+		"aerial": return "aerial_shot" if bool(event.get("shot", false)) else ""
 		"post": return "post"
 		"skill": return "dribble" if bool(event.get("dribble", false)) else ""
-		"tackle": return "tackle"
+		"tackle": return "tackle" if bool(event.get("won_ball", true)) else ""
 		"combat_down": return "down"
 		"combat_hit": return "block" if bool(event.get("blocked", false)) else ""
 		"foul":

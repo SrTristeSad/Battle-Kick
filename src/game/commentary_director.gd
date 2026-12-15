@@ -18,6 +18,10 @@ var _last_variant := {}
 var _rng := RandomNumberGenerator.new()
 var _passing_team := -1
 var _passing_count := 0
+var _last_shot_team := -1
+var _last_shot_at := -999.0
+var _rebound_team := -1
+var _rebound_until := -999.0
 
 
 func configure(which: int, seed_value: int, frequency: String = "normal", commentator: bool = true) -> void:
@@ -78,8 +82,59 @@ func offer(category: String) -> void:
 	_pending_until = now + (4.0 if priority >= 80 else 1.8)
 
 
+func _clear_rebound() -> void:
+	_last_shot_team = -1
+	_last_shot_at = -999.0
+	_rebound_team = -1
+	_rebound_until = -999.0
+
+
+func _rebound_category(event: Dictionary) -> String:
+	var kind := str(event.get("type", ""))
+	var team := int(event.get("team", -1))
+	if kind in ["goal", "fulltime", "whistle", "foul", "traffic_begin", "street_restart", "catch", "tackle", "deflect", "overtime"]:
+		_clear_rebound()
+		return ""
+	if kind == "control":
+		if team != _rebound_team:
+			_clear_rebound()
+		return ""
+	if kind == "shot_block" or (kind == "save" and not bool(event.get("catch", true))):
+		var attack := int(event.get("attacking_team", -1))
+		_clear_rebound()
+		if attack in [0, 1]:
+			_rebound_team = attack
+			_rebound_until = now + 3.0
+		return ""
+	if kind == "save":
+		_clear_rebound()
+		return ""
+	if kind == "post":
+		if _last_shot_team in [0, 1] and now - _last_shot_at <= 3.0:
+			_rebound_team = _last_shot_team
+			_rebound_until = now + 3.0
+			_last_shot_team = -1
+		return ""
+	var kick_kind := str(event.get("kind", "")) if kind == "kick" else ""
+	var aerial_shot := kind == "aerial" and bool(event.get("shot", false))
+	if kick_kind in ["shot", "fire_shot"] or aerial_shot:
+		var rebound := team in [0, 1] and team == _rebound_team and now <= _rebound_until
+		_clear_rebound()
+		_last_shot_team = team
+		_last_shot_at = now
+		# The power-shot call keeps its own distinct presentation.
+		if rebound and kick_kind != "fire_shot":
+			return "rebound"
+	elif kick_kind != "" and kick_kind != "aerial":
+		_clear_rebound()
+	elif kind == "aerial" and not aerial_shot:
+		_clear_rebound()
+	return ""
+
+
 func _context_category(event: Dictionary, score: Array) -> String:
 	var kind := str(event.get("type", ""))
+	var rebound := _rebound_category(event)
 	if kind in ["goal", "fulltime", "whistle", "foul", "traffic_begin", "street_restart", "tackle", "deflect", "shot_block", "catch", "save", "post", "aerial", "overtime"] or (kind == "kick" and str(event.get("kind", "")) not in ["pass", "lob"]):
 		_passing_team = -1
 		_passing_count = 0
@@ -95,6 +150,10 @@ func _context_category(event: Dictionary, score: Array) -> String:
 			_passing_count += 1
 			if _passing_count == 3:
 				return "pass_chain"
+	if rebound != "":
+		return rebound
+	if kind == "kick" and bool(event.get("counter", false)):
+		return "counterattack"
 	return CommentaryCatalog.category_for(event, field, score)
 
 
@@ -151,6 +210,9 @@ func discard_pending() -> void:
 
 
 func clear() -> void:
+	_clear_rebound()
+	_passing_team = -1
+	_passing_count = 0
 	active = {}
 	pending = {}
 	_active_until = now

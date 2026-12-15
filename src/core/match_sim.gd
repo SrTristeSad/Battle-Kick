@@ -1206,6 +1206,7 @@ func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1, is_
 
 
 func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
+	var counter := counterattacking(p.team) and kind in ["pass", "lob", "shot"] and v.x * attack_dir(p.team) > 3.0
 	var crossed := pending_cross and kind == "lob" and visual_pending_kicker == p.index and visual_pending_receiver >= 0
 	pending_cross = false
 	cross_touch = -1
@@ -1252,7 +1253,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 	if kind not in ["shot", "fire_shot"]:
 		shot_live = false
 	# Capture contact before the ball is integrated or deflected.
-	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index,
+	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index, "team": p.team, "counter": counter,
 		"position": ball.pos, "velocity": v, "touch_id": touch_id})
 	if kind == "fire_shot":
 		replay_fire_touch = touch_id
@@ -1804,7 +1805,8 @@ func _keep_ball_with_owner() -> void:
 		ball.pos.z = lerpf(ball.pos.z, target.y, 0.55)
 	if chest_control:
 		ball.pos.y = DribbleControl.chest_height_step(ball.pos.y, C.TICK)
-		if ball.pos.y <= C.BALL_R:
+		if ball.pos.y <= C.BALL_R + 0.001:
+			ball.pos.y = C.BALL_R
 			chest_control_owner = -1
 	else:
 		ball.pos.y = C.BALL_R
@@ -1968,7 +1970,7 @@ func _gain(p: SimPlayer) -> void:
 	if not humans.is_empty() and not practice:
 		_attack_pass_received(p, completed_from)
 	if prev != p.team:
-		events.append({"type": "control", "by": p.index})
+		events.append({"type": "control", "by": p.index, "team": p.team})
 
 
 func _shot_blocks(previous: Array[Vector2], prior_ball: Vector3) -> void:
@@ -2010,7 +2012,7 @@ func _shot_blocks(previous: Array[Vector2], prior_ball: Vector3) -> void:
 	ball.last_touch = best.index
 	best.touch_cd = maxf(best.touch_cd, 0.20)
 	_invalidate_tackle_path()
-	events.append({"type": "shot_block", "by": best.index, "from": shooter.index, "position": hit, "speed": incoming.length()})
+	events.append({"type": "shot_block", "by": best.index, "from": shooter.index, "attacking_team": shooter.team, "position": hit, "speed": incoming.length()})
 
 
 func _steals(dt: float) -> void:
@@ -2621,7 +2623,7 @@ func _aerials() -> void:
 		if is_shot:
 			_register_shot(p)
 			_report_shot(p)
-		events.append({"type": "aerial", "kind": kind, "by": p.index, "position": contact,
+		events.append({"type": "aerial", "kind": kind, "by": p.index, "team": p.team, "position": contact,
 			"velocity": ball.vel, "shot": is_shot, "cross": crossed})
 		return
 
@@ -2868,6 +2870,7 @@ func _keeper_saves() -> void:
 				chance += float(level(t)["gk"])
 			chance = clampf(chance, 0.05, 0.95)
 		if rng.randf() < chance:
+			var attacking_team := 1 - t if shot_live and shot_by >= 0 and (players[shot_by] as SimPlayer).team != t else -1
 			stats[t]["saves"] += 1
 			pstats[p.index]["saves"] += 1
 			if street_combat:
@@ -2894,7 +2897,7 @@ func _keeper_saves() -> void:
 				pending_cross = false
 				cross_touch = -1
 				clear_attack_combination()
-				events.append({"type": "save", "by": p.index, "catch": false})
+				events.append({"type": "save", "by": p.index, "catch": false, "attacking_team": attacking_team})
 			return
 		else:
 			# beaten: the dive is late, so the body does not end up on the ball's line

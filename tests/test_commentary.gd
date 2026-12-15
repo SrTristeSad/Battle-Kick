@@ -13,7 +13,7 @@ func test_commentary_modes_and_recording_ids() -> void:
 				ids[line["id"]] = true
 				runner.check(str(line["audio"]).begins_with(CommentaryCatalog.ROOT + "/" + CommentaryCatalog.mode_for(field)), "mode-specific local audio path")
 				runner.check(str(line["audio"]).ends_with(".ogg") and not str(line["text"]).is_empty(), "recordable original line")
-	runner.check(count == 159, "catalog matches recording sheet")
+	runner.check(count == 198, "catalog matches recording sheet")
 	runner.check(CommentaryCatalog.lines(C.FIELD_STREET, "save").is_empty(), "street has no keeper calls")
 	runner.check(CommentaryCatalog.lines(C.FIELD_COURT, "traffic_begin").is_empty(), "court has no traffic calls")
 
@@ -154,3 +154,48 @@ func test_commentary_mix_has_smooth_attack_and_release() -> void:
 	runner.check(is_equal_approx(Sfx.duck_step(half, true, Sfx.DUCK_ATTACK), 1.0), "bounded attenuation")
 	runner.check(Sfx.duck_step(1.0, false, 0.1) > 0.5, "crowd fades back slowly")
 	runner.check(Sfx.duck_step(1.0, false, Sfx.DUCK_RELEASE) == 0.0, "original crowd gain restored")
+
+
+func test_commentary_distinguishes_football_events_from_combat() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		runner.check(CommentaryCatalog.category_for({"type": "shot_block"}, field, [0, 0]) == "shot_block", "football block distinct")
+		runner.check(CommentaryCatalog.category_for({"type": "combat_hit", "blocked": true}, field, [0, 0]) == "block", "combat block unchanged")
+		runner.check(CommentaryCatalog.category_for({"type": "combination"}, field, [0, 0]) == "combination", "completed give-and-go")
+		runner.check(CommentaryCatalog.category_for({"type": "aerial", "shot": false}, field, [0, 0]) == "", "clearance not an aerial shot")
+		runner.check(CommentaryCatalog.category_for({"type": "aerial", "shot": true}, field, [0, 0]) == "aerial_shot", "aerial finish")
+		runner.check(CommentaryCatalog.category_for({"type": "cross"}, field, [0, 0]) == "cross", "real cross")
+		runner.check(CommentaryCatalog.category_for({"type": "tackle", "won_ball": false}, field, [0, 0]) == "", "no false recovery")
+	runner.check(CommentaryCatalog.category_for({"type": "save", "catch": false}, C.FIELD_COURT, [0, 0]) == "parry", "specific keeper parry")
+	runner.check(CommentaryCatalog.lines(C.FIELD_STREET, "parry").is_empty(), "no street keeper")
+
+
+func test_commentary_rebound_needs_same_team_and_recent_contact() -> void:
+	var d := CommentaryDirector.new()
+	d.configure(C.FIELD_COURT, 9)
+	d.offer_events([{"type": "shot_block", "attacking_team": 0}], [0, 0])
+	runner.check(d.advance(0.0).get("category") == "shot_block", "block announced")
+	d.offer_events([{"type": "control", "team": 0}, {"type": "kick", "kind": "shot", "team": 0}], [0, 0])
+	runner.check(d.advance(0.0).get("category") == "rebound", "same team shoots the loose rebound")
+	d.clear()
+	d.offer_events([{"type": "save", "catch": false, "attacking_team": 1}], [0, 0])
+	d.offer_events([{"type": "control", "team": 0}, {"type": "kick", "kind": "shot", "team": 0}], [0, 0])
+	runner.check(d._rebound_team == -1 and d.pending.get("category", "") != "rebound", "opposing possession cancels rebound")
+	d.clear()
+	d.offer_events([{"type": "shot_block", "attacking_team": 0}], [0, 0])
+	d.advance(3.1)
+	d.offer_events([{"type": "kick", "kind": "shot", "team": 0}], [0, 0])
+	runner.check(d.pending.get("category", "") != "rebound", "expired rebound not announced")
+	d.clear()
+	d.offer_events([{"type": "kick", "kind": "shot", "team": 1}, {"type": "post"}], [0, 0])
+	runner.check(d._rebound_team == 1, "post follows verified shot team")
+	d.clear()
+	runner.check(d._rebound_team == -1, "pause clears tactical context")
+
+
+func test_commentary_counterattack_and_goal_priority() -> void:
+	var d := CommentaryDirector.new()
+	d.configure(C.FIELD_STREET, 12)
+	d.offer_events([{"type": "kick", "kind": "pass", "team": 0, "counter": true}], [0, 0])
+	runner.check(d.advance(0.0).get("category") == "counterattack", "forward release in transition")
+	d.offer_events([{"type": "shot_block", "attacking_team": 0}, {"type": "goal", "own": false}], [1, 0])
+	runner.check(d.advance(0.0).get("category") == "goal", "goal interrupts tactical chatter")

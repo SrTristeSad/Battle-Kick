@@ -137,3 +137,58 @@ func test_custom_touch_offsets_survive_json_and_invalid_screen_without_mutation(
 	var after := pad.button_regions()
 	runner.check(not is_same(before, after) and pad._hit(after[4]["at"]) == "switch", "custom geometry invalidates cache and shares hit test")
 	pad.free()
+
+
+func test_individual_touch_size_and_opacity_preserve_geometry_and_hit_test() -> void:
+	var area := MatchHud.safe_rect(Vector2(1600, 720))
+	var original := MatchLayout.buttons(area, 1.0, true)
+	var offsets := {"switch": [-1.0, 0.0]}
+	var styles := {"switch": {"opacity": 0.3}}
+	var resized := MatchLayout.resize_button(area, 1.0, true, MatchLayout.COMPACT, offsets, styles, "switch", 1.25)
+	runner.check(resized["ok"], "room for enlarged relocated switch")
+	var result := MatchLayout.buttons(area, 1.0, true, MatchLayout.COMPACT, offsets, resized["styles"])
+	runner.check(is_equal_approx(float(result[4]["radius"]), float(original[4]["radius"]) * 1.25), "individual radius applied")
+	runner.check(result[0] == original[0] and result[5] == original[5], "other buttons and pause unchanged")
+	runner.check(is_equal_approx(MatchLayout.button_opacity(result[4], 0.85), 0.3), "individual opacity overrides global")
+	runner.check(is_equal_approx(MatchLayout.button_opacity(result[0], 0.85), 0.85), "unmodified action inherits global")
+	runner.check(MatchLayout.hit_action(area, result, result[4]["at"]) == "switch", "resized action shares hit region")
+	var restored := MatchLayout.resize_button(area, 1.0, true, MatchLayout.COMPACT, offsets, resized["styles"], "switch", 1.0)
+	runner.check(restored["ok"] and restored["styles"] == styles, "size reset preserves opacity")
+
+
+func test_invalid_touch_resize_falls_back_without_losing_opacity() -> void:
+	var area := MatchHud.safe_rect(Vector2(720, 540))
+	var original := MatchLayout.buttons(area, 1.0, true)
+	var rejected := MatchLayout.resize_button(area, 1.0, true, MatchLayout.COMPACT, {}, {}, "shoot", 1.4)
+	runner.check(not rejected["ok"], "oversized primary conflicts with boundary or neighbor")
+	var saved := {"shoot": {"scale": 1.4, "opacity": 0.45}}
+	var effective := MatchLayout.buttons(area, 1.0, true, MatchLayout.COMPACT, {}, saved)
+	runner.check(effective[0]["radius"] == original[0]["radius"] and effective[0]["at"] == original[0]["at"], "unsafe geometry reverts")
+	runner.check(is_equal_approx(MatchLayout.button_opacity(effective[0], 0.85), 0.45) and saved["shoot"]["scale"] == 1.4, "opacity and saved preference survive fallback")
+	var clean := MatchLayout.sanitize_style_profiles({"classic": {"pass": {"scale": INF, "opacity": 0.45}}, "compact": {"shoot": {"scale": 0.85, "opacity": 0.99}, "pause": {"scale": 1.25}}})
+	runner.check(clean == {"classic": {"pass": {"opacity": 0.45}}, "compact": {"shoot": {"scale": 0.85}}}, "invalid style fields and reserved actions ignored")
+	runner.check(MatchLayout.sanitize_style_profiles(JSON.parse_string(JSON.stringify(clean))) == clean, "styles survive JSON")
+
+
+func test_touch_confirmation_follows_real_actions_and_switches() -> void:
+	var events := [
+		{"type": "kick", "kind": "pass", "by": 2},
+		{"type": "kick", "kind": "shot", "by": 9},
+		{"type": "switch", "human": 7, "from": 2, "to": 3, "reason": "auto"},
+		{"type": "kick", "kind": "lob", "by": 2},
+		{"type": "skill", "by": 3},
+		{"type": "switch", "human": 7, "from": 3, "to": 4, "reason": "manual"},
+		{"type": "combat_hit", "by": 9, "victim": 4, "blocked": true},
+		{"type": "kick", "kind": "flick", "by": 4},
+	]
+	var actions := TouchControls.confirmed_actions(events, 7, 2)
+	runner.check(actions == ["pass", "skill", "switch", "block", "aerial"], "actual events attributed in sequence without CPU actions")
+	var pad := TouchControls.new()
+	pad.confirm_actions(actions)
+	runner.check(pad.confirmed.size() == 5 and pad.advance_feedback(0.1), "short confirmation pulses")
+	runner.check(pad.advance_feedback(TouchControls.CONFIRM_SECONDS) and pad.confirmed.is_empty(), "pulses expire")
+	runner.check(not pad.advance_feedback(0.1), "no redraw needed after expiration")
+	pad.confirm_actions(actions)
+	pad.reset_input()
+	runner.check(pad.confirmed.is_empty(), "pause or reset clears confirmation")
+	pad.free()

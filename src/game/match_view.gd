@@ -424,9 +424,19 @@ func _physics_body() -> void:
 				owners[h["player"]] = h["id"]
 			if PadRumble.joy_id(str(human_device.get(h["id"], ""))) >= 0:
 				has_pad = true
+	var touch_human := -1
+	var touch_actor := -1
+	if touch != null and touch.visible and before_phase == C.PH_PLAY:
+		for h in sim.humans:
+			if human_device.get(h["id"], "") == "touch":
+				touch_human = int(h["id"])
+				touch_actor = int(h["player"])
+				break
 	if practice_coach != null:
 		practice_coach.before_tick(sim, inputs)
 	sim.tick(inputs)
+	if touch_human >= 0 and not sim.events.is_empty():
+		touch.confirm_actions(TouchControls.confirmed_actions(sim.events, touch_human, touch_actor))
 	if practice_coach != null:
 		var was_completed := practice_coach.completed()
 		practice_coach.after_tick(sim)

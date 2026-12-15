@@ -8,6 +8,8 @@ signal position_proposed(id: String, at: Vector2)
 var mode := MatchLayout.COMPACT
 var multiplier := 1.0
 var offsets := {}
+var styles := {}
+var global_opacity := 0.55
 var selected := "shoot"
 var _dragging := false
 var _grab_offset := Vector2.ZERO
@@ -33,11 +35,11 @@ func reference_area() -> Rect2:
 
 
 func regions() -> Array[Dictionary]:
-	return MatchLayout.buttons(reference_area(), multiplier, true, mode, offsets)
+	return MatchLayout.buttons(reference_area(), multiplier, true, mode, offsets, styles)
 
 
 func profile_fits() -> bool:
-	return MatchLayout.custom_fits(reference_area(), multiplier, true, mode, offsets)
+	return MatchLayout.custom_fits(reference_area(), multiplier, true, mode, offsets, styles)
 
 
 func _scale() -> float:
@@ -113,8 +115,9 @@ func _draw() -> void:
 		var pos := _screen(at)
 		var rad := float(region["radius"]) * factor
 		var color: Color = region["color"]
-		draw_circle(pos, rad, Color("18232e"))
-		draw_arc(pos, rad, 0, TAU, 40, color, 2.5 if selected == region["id"] else 1.3, true)
+		var alpha := MatchLayout.button_opacity(region, global_opacity)
+		draw_circle(pos, rad, Color(Color("18232e"), alpha * 0.86))
+		draw_arc(pos, rad, 0, TAU, 40, Color(color, minf(1.0, alpha + 0.24)), 2.5 if selected == region["id"] else 1.3, true)
 		if selected == region["id"]:
 			draw_arc(pos, rad + 3.0, 0, TAU, 40, Color.WHITE, 1.5, true)
 		var label: String = region["label"]
@@ -123,7 +126,7 @@ func _draw() -> void:
 		while fs > 7 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > rad * 1.85:
 			fs -= 1
 		var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(font, pos + Vector2(-width * 0.5, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		draw_string(font, pos + Vector2(-width * 0.5, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, minf(1.0, alpha + 0.40)))
 		if _dragging and selected == region["id"]:
 			var ghost := _screen(_ghost)
 			draw_circle(ghost, rad, Color(color, 0.25))

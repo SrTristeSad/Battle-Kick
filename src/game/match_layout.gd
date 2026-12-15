@@ -8,6 +8,10 @@ const COMPACT := "compact"
 const HIT_PADDING := 1.12
 const CUSTOM_ACTIONS := ["shoot", "pass", "lob", "aerial", "switch", "attack", "block", "power", "skill"]
 const OFFSET_LIMIT := 8.0
+const SIZE_MIN := 0.75
+const SIZE_MAX := 1.40
+const OPACITY_MIN := 0.30
+const OPACITY_MAX := 0.85
 const ACTIONS := [
 	["shoot", "CHUTE", Vector2(-1.35, -1.25), Color("f06a63")],
 	["pass", "PASSE", Vector2(-3.55, -0.95), Color("65c68a")],
@@ -105,16 +109,73 @@ static func offsets_for(settings: Dictionary, mode: String) -> Dictionary:
 	return profiles.get(preset(mode), {})
 
 
-static func _custom_positions(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary) -> Array[Dictionary]:
+# Separate style preferences preserve legacy position arrays unchanged.
+static func sanitize_styles(raw: Variant) -> Dictionary:
+	var clean := {}
+	if not raw is Dictionary:
+		return clean
+	for id: String in CUSTOM_ACTIONS:
+		var value: Variant = raw.get(id)
+		if not value is Dictionary:
+			continue
+		var style := {}
+		for key: String in ["scale", "opacity"]:
+			var amount: Variant = value.get(key)
+			if not (amount is int or amount is float) or not is_finite(float(amount)):
+				continue
+			var number := float(amount)
+			if key == "scale" and number >= SIZE_MIN and number <= SIZE_MAX and not is_equal_approx(number, 1.0):
+				style[key] = number
+			elif key == "opacity" and number >= OPACITY_MIN and number <= OPACITY_MAX:
+				style[key] = number
+		if not style.is_empty():
+			clean[id] = style
+	return clean
+
+
+static func sanitize_style_profiles(raw: Variant) -> Dictionary:
+	var clean := {}
+	if not raw is Dictionary:
+		return clean
+	for mode: String in [COMPACT, CLASSIC]:
+		var profile := sanitize_styles(raw.get(mode))
+		if not profile.is_empty():
+			clean[mode] = profile
+	return clean
+
+
+static func styles_for(settings: Dictionary, mode: String) -> Dictionary:
+	var profiles := sanitize_style_profiles(settings.get("touch_button_styles", {}))
+	return profiles.get(preset(mode), {})
+
+
+static func button_opacity(region: Dictionary, global_opacity: float) -> float:
+	return clampf(float(region.get("opacity", global_opacity)), OPACITY_MIN, OPACITY_MAX)
+
+
+static func _apply_opacity(regions: Array[Dictionary], styles: Dictionary) -> Array[Dictionary]:
+	for region in regions:
+		var style: Dictionary = styles.get(region["id"], {})
+		if style.has("opacity"):
+			region["opacity"] = style["opacity"]
+	return regions
+
+
+static func _custom_positions(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary, styles: Dictionary = {}) -> Array[Dictionary]:
 	var result := _default_buttons(area, multiplier, combat, mode)
 	var r := action_radius(area, multiplier, combat, mode)
+	var altered := {}
 	for region in result:
 		var id: String = region["id"]
-		if not offsets.has(id):
+		var style: Dictionary = styles.get(id, {})
+		if not offsets.has(id) and not style.has("scale"):
 			continue
-		var v: Array = offsets[id]
+		altered[id] = true
 		var at: Vector2 = region["at"]
-		at += Vector2(float(v[0]), float(v[1])) * r
+		if offsets.has(id):
+			var v: Array = offsets[id]
+			at += Vector2(float(v[0]), float(v[1])) * r
+		region["radius"] = float(region["radius"]) * float(style.get("scale", 1.0))
 		var hit := float(region["radius"]) * HIT_PADDING
 		# Keep custom controls in the lower-right action zone. The upper
 		# HUD, pause button, and left movement area remain reserved.
@@ -129,31 +190,31 @@ static func _custom_positions(area: Rect2, multiplier: float, combat: bool, mode
 			var second: Dictionary = result[j]
 			# Do not reject the unchanged legacy presets, whose padded hit
 			# circles may slightly intersect; every moved control is checked.
-			if not offsets.has(first["id"]) and not offsets.has(second["id"]):
+			if not altered.has(first["id"]) and not altered.has(second["id"]):
 				continue
 			var a: Vector2 = first["at"]
 			var b: Vector2 = second["at"]
 			var required := (float(first["radius"]) + float(second["radius"])) * HIT_PADDING
 			if a.distance_to(b) + 0.001 < required:
 				return []
-	return result
+	return _apply_opacity(result, styles)
 
 
-static func custom_fits(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary) -> bool:
-	return not _custom_positions(area, multiplier, combat, mode, sanitize_profile(offsets)).is_empty()
+static func custom_fits(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary, styles: Dictionary = {}) -> bool:
+	return not _custom_positions(area, multiplier, combat, mode, sanitize_profile(offsets), sanitize_styles(styles)).is_empty()
 
 
-static func buttons(area: Rect2, multiplier: float, combat: bool, mode: String = COMPACT, offsets: Dictionary = {}) -> Array[Dictionary]:
+static func buttons(area: Rect2, multiplier: float, combat: bool, mode: String = COMPACT, offsets: Dictionary = {}, styles: Dictionary = {}) -> Array[Dictionary]:
 	var clean := sanitize_profile(offsets)
-	if clean.is_empty():
+	var appearance := sanitize_styles(styles)
+	if clean.is_empty() and appearance.is_empty():
 		return _default_buttons(area, multiplier, combat, mode)
-	var candidate := _custom_positions(area, multiplier, combat, mode, clean)
-	# Fail as a whole so a screen change never moves only some buttons
-	# into collision. Keep the saved customization for compatible sizes.
-	return candidate if not candidate.is_empty() else _default_buttons(area, multiplier, combat, mode)
+	var candidate := _custom_positions(area, multiplier, combat, mode, clean, appearance)
+	# Fall back as a whole for geometry; opacity is independent of hit areas.
+	return candidate if not candidate.is_empty() else _apply_opacity(_default_buttons(area, multiplier, combat, mode), appearance)
 
 
-static func move_button(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary, id: String, at: Vector2) -> Dictionary:
+static func move_button(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary, id: String, at: Vector2, styles: Dictionary = {}) -> Dictionary:
 	if not CUSTOM_ACTIONS.has(id) or not at.is_finite():
 		return {"ok": false, "offsets": offsets}
 	var candidate := sanitize_profile(offsets)
@@ -169,10 +230,28 @@ static func move_button(area: Rect2, multiplier: float, combat: bool, mode: Stri
 			candidate.erase(id)
 		else:
 			candidate[id] = [delta.x, delta.y]
-		if custom_fits(area, multiplier, combat, mode, candidate):
+		if custom_fits(area, multiplier, combat, mode, candidate, styles):
 			return {"ok": true, "offsets": candidate}
 		break
 	return {"ok": false, "offsets": offsets}
+
+
+static func resize_button(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary, styles: Dictionary, id: String, factor: float) -> Dictionary:
+	if not CUSTOM_ACTIONS.has(id) or not is_finite(factor) or factor < SIZE_MIN or factor > SIZE_MAX:
+		return {"ok": false, "styles": styles}
+	var candidate := sanitize_styles(styles)
+	var style: Dictionary = candidate.get(id, {})
+	if is_equal_approx(factor, 1.0):
+		style.erase("scale")
+	else:
+		style["scale"] = factor
+	if style.is_empty():
+		candidate.erase(id)
+	else:
+		candidate[id] = style
+	if not custom_fits(area, multiplier, combat, mode, offsets, candidate):
+		return {"ok": false, "styles": styles}
+	return {"ok": true, "styles": candidate}
 
 
 static func stick_radius(area: Rect2, multiplier: float) -> float:
@@ -184,12 +263,12 @@ static func stick_home(area: Rect2, multiplier: float) -> Vector2:
 	return Vector2(area.position.x + sr * 1.45, area.end.y - sr * 1.45)
 
 
-static func bottom_lane(area: Rect2, multiplier: float, combat: bool, mode: String = COMPACT, offsets: Dictionary = {}) -> Rect2:
+static func bottom_lane(area: Rect2, multiplier: float, combat: bool, mode: String = COMPACT, offsets: Dictionary = {}, styles: Dictionary = {}) -> Rect2:
 	# Reserve the visible resting stick and the inflated hit areas of all
 	# right-hand actions. The radar and lower captions share this free lane.
 	var left := stick_home(area, multiplier).x + stick_radius(area, multiplier) + 12.0
 	var right := area.end.x
-	for region in buttons(area, multiplier, combat, mode, offsets):
+	for region in buttons(area, multiplier, combat, mode, offsets, styles):
 		if region["id"] == "pause":
 			continue
 		var at: Vector2 = region["at"]

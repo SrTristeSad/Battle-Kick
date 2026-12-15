@@ -87,6 +87,8 @@ static func sanitize(saved: Dictionary, defaults: Dictionary) -> Dictionary:
 					profiles.erase(key)
 	if clean.has("touch_button_offsets"):
 		clean["touch_button_offsets"] = MatchLayout.sanitize_offsets(clean["touch_button_offsets"])
+	if clean.has("touch_button_styles"):
+		clean["touch_button_styles"] = MatchLayout.sanitize_style_profiles(clean["touch_button_styles"])
 	return clean
 
 

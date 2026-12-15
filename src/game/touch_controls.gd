@@ -17,6 +17,9 @@ var tilt := false
 var fixed_stick := false
 var touch_preset := MatchLayout.COMPACT
 var button_offsets := {}
+var button_styles := {}
+const CONFIRM_SECONDS := 0.22
+var confirmed := {}
 var charge_percent := -1
 var energy_percent := -1
 var power_ready := false
@@ -33,6 +36,7 @@ var _regions_scale := -1.0
 var _regions_combat := false
 var _regions_preset := ""
 var _regions_offsets := {}
+var _regions_styles := {}
 
 
 func _ready() -> void:
@@ -44,6 +48,7 @@ func _ready() -> void:
 	scale_k = clampf(float(Game.settings.get("touch_size", 1.0)), 0.65, 1.8)
 	touch_preset = MatchLayout.preset(str(Game.settings.get("touch_layout", "compact")))
 	button_offsets = MatchLayout.offsets_for(Game.settings, touch_preset)
+	button_styles = MatchLayout.styles_for(Game.settings, touch_preset)
 	tilt = Game.settings.get("steering", "stick") == "tilt"
 	fixed_stick = Game.settings.get("steering", "stick") == "fixed"
 	_font = ThemeDB.fallback_font
@@ -67,6 +72,7 @@ func reset_input() -> void:
 	charge_percent = -1
 	energy_percent = -1
 	power_ready = false
+	confirmed.clear()
 	VirtualPads.release_all(device)
 	queue_redraw()
 
@@ -98,13 +104,14 @@ func _button_center(i: int) -> Vector2:
 
 func button_regions() -> Array[Dictionary]:
 	var area := _safe_area()
-	if _regions.is_empty() or area != _regions_area or scale_k != _regions_scale or street_combat != _regions_combat or touch_preset != _regions_preset or button_offsets != _regions_offsets:
+	if _regions.is_empty() or area != _regions_area or scale_k != _regions_scale or street_combat != _regions_combat or touch_preset != _regions_preset or button_offsets != _regions_offsets or button_styles != _regions_styles:
 		_regions_area = area
 		_regions_scale = scale_k
 		_regions_combat = street_combat
 		_regions_preset = touch_preset
 		_regions_offsets = button_offsets.duplicate(true)
-		_regions = MatchLayout.buttons(area, scale_k, street_combat, touch_preset, button_offsets)
+		_regions_styles = button_styles.duplicate(true)
+		_regions = MatchLayout.buttons(area, scale_k, street_combat, touch_preset, button_offsets, button_styles)
 	return _regions
 
 
@@ -197,7 +204,62 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-func _process(_dt: float) -> void:
+# Attribute actual simulation events in chronological order. A manual or
+# automatic switch changes which athlete owns subsequent events in this tick.
+static func confirmed_actions(events: Array, human_id: int, actor: int) -> Array[String]:
+	var result: Array[String] = []
+	if human_id < 0:
+		return result
+	for event in events:
+		var kind := str(event.get("type", ""))
+		var action := ""
+		if kind == "switch" and int(event.get("human", -1)) == human_id:
+			actor = int(event.get("to", -1))
+			if str(event.get("reason", "")).begins_with("manual"):
+				action = "switch"
+		elif actor >= 0:
+			if kind == "combat_hit" and int(event.get("victim", -1)) == actor and bool(event.get("blocked", false)):
+				action = "block"
+			elif int(event.get("by", -1)) == actor:
+				match kind:
+					"kick":
+						match str(event.get("kind", "")):
+							"shot": action = "shoot"
+							"pass": action = "pass"
+							"lob": action = "lob"
+							"flick", "aerial": action = "aerial"
+					"aerial": action = "aerial"
+					"skill": action = "skill"
+					"power_activate": action = "power"
+					"combat_attack": action = "attack"
+		if action != "" and not result.has(action):
+			result.append(action)
+	return result
+
+
+func confirm_actions(actions: Array[String]) -> void:
+	for action in actions:
+		if MatchLayout.CUSTOM_ACTIONS.has(action):
+			confirmed[action] = CONFIRM_SECONDS
+	if not actions.is_empty():
+		queue_redraw()
+
+
+func advance_feedback(dt: float) -> bool:
+	if confirmed.is_empty():
+		return false
+	for action in confirmed.keys():
+		var remaining := float(confirmed[action]) - maxf(0.0, dt)
+		if remaining <= 0.0:
+			confirmed.erase(action)
+		else:
+			confirmed[action] = remaining
+	return true
+
+
+func _process(dt: float) -> void:
+	if advance_feedback(dt):
+		queue_redraw()
 	if tilt and is_visible_in_tree():
 		VirtualPads.set_move(device, VirtualPads.tilt_vector())
 		queue_redraw()
@@ -234,20 +296,25 @@ func _draw() -> void:
 		var center: Vector2 = region["at"]
 		var rad: float = region["radius"]
 		var col: Color = region["color"]
+		var alpha := MatchLayout.button_opacity(region, opacity)
 		var on: bool = held.get(id, false)
 		var primary := id in ["shoot", "pass"]
 		var ready := id == "power" and power_ready
-		var fill := Color(0.05, 0.08, 0.12, a * (0.96 if on else 0.76))
+		var fill := Color(0.05, 0.08, 0.12, alpha * (0.96 if on else 0.76))
 		if on or primary:
-			fill = Color(col.darkened(0.52 if on else 0.76), a * (1.0 if on else 0.86))
+			fill = Color(col.darkened(0.52 if on else 0.76), alpha * (1.0 if on else 0.86))
 		draw_circle(center, rad, fill)
-		draw_arc(center, rad - 1.5, 0, TAU, 44, Color(col, minf(1.0, a + (0.42 if ready or primary else 0.24))), 3.0 if ready or primary else 2.0, true)
+		draw_arc(center, maxf(1.0, rad - 1.5), 0, TAU, 44, Color(col, minf(1.0, alpha + (0.42 if ready or primary else 0.24))), 3.0 if ready or primary else 2.0, true)
 		if on:
-			draw_circle(center, rad * 0.83, Color(col, a * 0.30))
+			draw_circle(center, rad * 0.83, Color(col, alpha * 0.30))
 		var meter := charge_percent if id == "shoot" else (energy_percent if id == "power" else -1)
 		if meter >= 0:
-			draw_arc(center, rad - 6.0, -PI * 0.5, -PI * 0.5 + TAU * float(meter) / 100.0, 40, Color(col if id == "power" else Color("ffdf86"), 0.98), 4.0, true)
-		_text(center, str(region["label"]), rad * (0.33 if primary else 0.31), Color(1, 1, 1, minf(1.0, a + 0.40)), rad * 1.74)
+			var ring_width := clampf(rad * 0.09, 1.5, 4.0)
+			draw_arc(center, rad * 0.78, -PI * 0.5, -PI * 0.5 + TAU * float(meter) / 100.0, 40, Color(col if id == "power" else Color("ffdf86"), 0.98), ring_width, true)
+		var confirmation := clampf(float(confirmed.get(id, 0.0)) / CONFIRM_SECONDS, 0.0, 1.0)
+		if confirmation > 0.0:
+			draw_arc(center, rad * 0.91, 0, TAU, 44, Color(1, 1, 1, confirmation * 0.9), clampf(rad * 0.1, 1.5, 4.0), true)
+		_text(center, str(region["label"]), rad * (0.33 if primary else 0.31), Color(1, 1, 1, minf(1.0, alpha + 0.40)), rad * 1.74)
 
 
 func _text(c: Vector2, s: String, px: float, col: Color, limit: float = INF) -> void:

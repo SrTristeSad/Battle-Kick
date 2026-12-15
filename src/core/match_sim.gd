@@ -1351,6 +1351,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String, presentation: int = -
 	ball.vel = v
 	ball.pos.y = maxf(ball.pos.y, C.BALL_R)
 	ball.last_touch = p.index
+	var prior_touch := touch_id
 	touch_id += 1
 	report_shooter = -1
 	report_shot_touch = -1
@@ -1386,7 +1387,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String, presentation: int = -
 		shot_live = false
 	# Capture contact before the ball is integrated or deflected.
 	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index, "team": p.team, "counter": counter,
-		"position": ball.pos, "velocity": v, "touch_id": touch_id, "style": style})
+		"position": ball.pos, "velocity": v, "touch_id": touch_id, "prior_touch": prior_touch, "style": style})
 	if kind == "fire_shot":
 		replay_fire_touch = touch_id
 		events.append({"type": "fire_shot", "by": p.index, "touch_id": touch_id,
@@ -2227,7 +2228,7 @@ func _shot_blocks(previous: Array[Vector2], prior_ball: Vector3) -> void:
 	best.touch_cd = maxf(best.touch_cd, 0.20)
 	_invalidate_tackle_path()
 	_mark_rebound(shooter.team)
-	events.append({"type": "shot_block", "by": best.index, "from": shooter.index, "attacking_team": shooter.team, "position": hit, "speed": incoming.length()})
+	events.append({"type": "shot_block", "by": best.index, "from": shooter.index, "attacking_team": shooter.team, "position": hit, "speed": incoming.length(), "touch_id": touch_id})
 
 
 func _steals(dt: float) -> void:
@@ -2829,6 +2830,7 @@ func _aerials() -> void:
 		var author := verified_pass_from(p)
 		var crossed := is_cross_for(p)
 		var contact := ball.pos
+		var prior_touch := touch_id
 		if interactive:
 			# Count the directed pass once, before the aerial kick replaces
 			# its touch token. No reward for deflected or intercepted lobs.
@@ -2846,7 +2848,7 @@ func _aerials() -> void:
 			_register_shot(p)
 			_report_shot(p)
 		events.append({"type": "aerial", "kind": kind, "by": p.index, "team": p.team, "position": contact,
-			"velocity": ball.vel, "shot": is_shot, "cross": crossed, "touch_id": touch_id})
+			"velocity": ball.vel, "shot": is_shot, "cross": crossed, "touch_id": touch_id, "prior_touch": prior_touch})
 		return
 
 
@@ -3125,7 +3127,7 @@ func _keeper_saves() -> void:
 				clear_rebound()
 				if released_team == attacking_team:
 					_mark_rebound(released_team)
-				events.append({"type": "save", "by": p.index, "team": t, "catch": false, "attacking_team": attacking_team, "position": contact, "velocity": incoming, "outgoing": out, "speed": speed, "diving": diving})
+				events.append({"type": "save", "by": p.index, "team": t, "catch": false, "attacking_team": attacking_team, "position": contact, "velocity": incoming, "outgoing": out, "speed": speed, "diving": diving, "touch_id": touch_id})
 			return
 		else:
 			# beaten: the dive is late, so the body does not end up on the ball's line

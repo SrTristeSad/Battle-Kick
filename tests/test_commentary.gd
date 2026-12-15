@@ -13,7 +13,7 @@ func test_commentary_modes_and_recording_ids() -> void:
 				ids[line["id"]] = true
 				runner.check(str(line["audio"]).begins_with(CommentaryCatalog.ROOT + "/" + CommentaryCatalog.mode_for(field)), "mode-specific local audio path")
 				runner.check(str(line["audio"]).ends_with(".ogg") and not str(line["text"]).is_empty(), "recordable original line")
-	runner.check(count == 198, "catalog matches recording sheet")
+	runner.check(count == 270, "catalog matches recording sheet")
 	runner.check(CommentaryCatalog.lines(C.FIELD_STREET, "save").is_empty(), "street has no keeper calls")
 	runner.check(CommentaryCatalog.lines(C.FIELD_COURT, "traffic_begin").is_empty(), "court has no traffic calls")
 
@@ -199,3 +199,105 @@ func test_commentary_counterattack_and_goal_priority() -> void:
 	runner.check(d.advance(0.0).get("category") == "counterattack", "forward release in transition")
 	d.offer_events([{"type": "shot_block", "attacking_team": 0}, {"type": "goal", "own": false}], [1, 0])
 	runner.check(d.advance(0.0).get("category") == "goal", "goal interrupts tactical chatter")
+
+
+func test_commentary_uses_confirmed_special_action_metadata() -> void:
+	for field: int in [C.FIELD_COURT, C.FIELD_STREET]:
+		var cases := [
+			[{"type": "kick", "kind": "shot", "style": KickPresentation.STYLE_PLACED}, "placed_shot"],
+			[{"type": "kick", "kind": "shot", "style": KickPresentation.STYLE_FIRST_SHOT}, "first_shot"],
+			[{"type": "kick", "kind": "flick"}, "flick"],
+			[{"type": "aerial", "kind": MatchSim.AER_HEADER, "shot": true}, "header"],
+			[{"type": "aerial", "kind": MatchSim.AER_VOLLEY, "shot": true}, "volley"],
+			[{"type": "aerial", "kind": MatchSim.AER_BICYCLE, "shot": true}, "bicycle"],
+			[{"type": "skill", "dribble": true, "technique": SkillTechnique.STEP_OVER}, "step_over"],
+			[{"type": "skill", "dribble": true, "technique": SkillTechnique.CUT}, "lateral_cut"],
+			[{"type": "skill", "dribble": true, "technique": SkillTechnique.TURN}, "turn_back"],
+			[{"type": "skill", "dribble": true, "technique": SkillTechnique.BURST}, "dribble_burst"],
+			[{"type": "skill", "dribble": true}, "dribble_attempt"],
+			[{"type": "combat_hit", "empowered": true, "blocked": false}, "powered_hit"]]
+		for row in cases:
+			var category := CommentaryCatalog.category_for(row[0], field, [0, 0])
+			runner.check(category == row[1] and CommentaryCatalog.lines(field, category).size() == 3, "real event selects recorded subtype: " + str(row[1]))
+		runner.check(CommentaryCatalog.category_for({"type": "receive", "height": 1.3, "chest": false}, field, [0, 0]) == "", "height alone cannot claim chest reception")
+		runner.check(CommentaryCatalog.category_for({"type": "receive", "chest": true}, field, [0, 0]) == "chest_control", "verified chest reception")
+		runner.check(CommentaryCatalog.category_for({"type": "combat_hit", "empowered": true, "blocked": true}, field, [0, 0]) == "block", "guard overrides powered attack")
+		runner.check(CommentaryCatalog.category_for({"type": "aerial", "kind": MatchSim.AER_HEADER, "shot": false}, field, [0, 0]) == "", "clearance never becomes headed finish")
+
+
+func test_commentary_outcome_overrides_launch_and_traffic_resume() -> void:
+	var d := CommentaryDirector.new()
+	d.configure(C.FIELD_COURT, 900)
+	d.offer_events([{"type": "kick", "kind": "fire_shot", "team": 0, "touch_id": 4}, {"type": "save", "catch": false, "attacking_team": 0, "touch_id": 5}], [0, 0])
+	runner.check(d.advance(0.0).get("category") == "parry", "same tick result replaces launch, despite lower priority")
+	d.clear()
+	d.offer("fire")
+	# Move past the previous call's cooldown if needed.
+	d.advance(0.0)
+	d.offer_events([{"type": "post", "touch_id": 6}], [0, 0])
+	runner.check(d.advance(0.0).get("category") == "post", "confirmed post can interrupt fire announcement")
+	d.clear()
+	d.offer("shot")
+	d.offer_events([{"type": "control", "team": 1}], [0, 0])
+	runner.check(d.pending.is_empty(), "unspoken shot removed after another possession")
+	var street := CommentaryDirector.new()
+	street.configure(C.FIELD_STREET, 901)
+	street.offer_events([{"type": "traffic_begin"}], [0, 0])
+	runner.check(street.advance(0.0).get("category") == "traffic_begin", "traffic stops play")
+	street.offer_events([{"type": "traffic_end"}], [0, 0])
+	runner.check(street.advance(0.0).get("category") == "traffic_end", "resume immediately replaces contradictory older line")
+	street.clear()
+	street.offer("shot")
+	street.advance(1.1)
+	runner.check(street.pending.is_empty() and street.active.is_empty(), "short-lived launch expires before late playback")
+
+
+func test_commentary_rebound_requires_matching_ball_contact_when_available() -> void:
+	var d := CommentaryDirector.new()
+	d.configure(C.FIELD_COURT, 902)
+	d.offer_events([{"type": "kick", "kind": "shot", "team": 0, "touch_id": 20}, {"type": "post", "touch_id": 21}], [0, 0])
+	runner.check(d._rebound_team == -1, "post from a new contact cannot inherit old shot")
+	d.clear()
+	d.offer_events([{"type": "shot_block", "attacking_team": 0, "touch_id": 22}], [0, 0])
+	d.offer_events([{"type": "kick", "kind": "shot", "team": 0, "prior_touch": 23, "touch_id": 24}], [0, 0])
+	runner.check(d.pending.get("category", "") != "rebound", "unrelated same-team shot is not rebound")
+	d.clear()
+	d.offer_events([{"type": "save", "catch": false, "attacking_team": 0, "touch_id": 25}], [0, 0])
+	d.offer_events([{"type": "kick", "kind": "shot", "team": 0, "prior_touch": 25, "touch_id": 26}], [0, 0])
+	runner.check(d.pending.get("category", "") == "rebound", "verified follow-up retains rebound priority")
+	d.clear()
+	for i in 2:
+		d.offer_events([{"type": "receive", "completed_pass_team": 0}], [0, 0])
+	d.advance(8.1)
+	d.offer_events([{"type": "receive", "completed_pass_team": 0}], [0, 0])
+	runner.check(d._passing_count == 1 and d.pending.is_empty(), "long interruption resets pass sequence")
+
+
+func test_commentary_recording_csv_matches_catalog_exactly() -> void:
+	var file := FileAccess.open("res://docs/commentary_pt_br.csv", FileAccess.READ)
+	runner.check(file != null, "recording manifest exists")
+	if file == null:
+		return
+	file.get_csv_line(";")
+	var expected := {}
+	for field: int in [C.FIELD_COURT, C.FIELD_STREET]:
+		for category in CommentaryCatalog.BANK:
+			for line in CommentaryCatalog.lines(field, category):
+				expected[line["id"]] = line
+	var seen := {}
+	while not file.eof_reached():
+		var row := file.get_csv_line(";")
+		if row.size() == 1 and row[0].is_empty():
+			continue
+		runner.check(row.size() == 7, "seven recording columns")
+		if row.size() != 7:
+			continue
+		var id := row[0] + "/" + row[3]
+		runner.check(expected.has(id) and not seen.has(id), "unique catalog recording: " + id)
+		if not expected.has(id):
+			continue
+		var line: Dictionary = expected[id]
+		runner.check(row[1] == line["role"] and row[2] == line["category"] and row[5] == line["text"] and "res://" + row[6] == line["audio"], "manifest matches exact spoken text and path: " + id)
+		seen[id] = true
+	file.close()
+	runner.check(seen.size() == expected.size() and seen.size() == 270, "all catalog lines present in manifest")

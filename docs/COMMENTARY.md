@@ -1,6 +1,6 @@
 # Narração do Battle Kick — PT-BR
 
-O banco contém 198 falas originais, separadas entre Fut Fight (transmissão esportiva) e Gozinho (pelada de bairro). Narrador e comentarista usam um único canal de voz, com prioridade de acontecimentos, intervalo mínimo entre falas, seleção sem repetição imediata e fila curta. As legendas funcionam mesmo sem arquivos de áudio.
+O banco contém 270 falas originais, separadas entre Fut Fight (transmissão esportiva) e Gozinho (pelada de bairro). Narrador e comentarista usam um único canal de voz, com prioridade de acontecimentos, intervalo mínimo entre falas, seleção sem repetição imediata e fila curta. As legendas funcionam mesmo sem arquivos de áudio.
 
 ## Gravação e integração
 
@@ -37,3 +37,9 @@ Ferramenta: `tools/prepare_commentary.py` (Python 3 e FFmpeg no PATH). Não há 
 - Para instalar um pacote de prévia em um jogo existente no Windows, copie a pasta `commentary` do ZIP para `%APPDATA%/Godot/app_userdata/Battle Kick/`. Para Android ou exportação definitiva, copie os áudios autorizados para `assets/commentary/pt_br` antes de exportar. Um pacote local em `user://commentary/pt_br` tem precedência sobre os áudios embutidos; remova-o para voltar às vozes oficiais. O jogo precisa ser reiniciado entre alterações.
 
 A documentação oficial da API de voz está em https://elevenlabs.io/docs/api-reference/text-to-speech/convert/. A escolha do modelo, voz e licença é responsabilidade de quem produz o pacote.
+
+## Etapa 70 — chamadas de jogadas especiais
+
+Foram acrescentadas 72 falas (12 categorias, três variantes em cada modo) para chute colocado, chute de primeira, elevação, cabeçada, voleio, bicicleta, pedalada, corte lateral, giro de retorno, arrancada com bola, tentativa de finta e golpe fortalecido. As categorias anteriores e seus IDs permanecem disponíveis. O narrador anuncia o contato confirmado; o comentarista reage às técnicas e golpes. Uma tentativa de finta não é anunciada como drible bem-sucedido. Domínio de peito exige o sinal explícito da simulação, não apenas altura. O cruzamento real e o subtipo do chute têm preferência sobre uma descrição genérica do contra-ataque; rebote verificado continua prioritário, exceto chute de fogo.
+
+O diretor cancela chamadas ainda não iniciadas quando a posse, o contato ou uma interrupção torna a descrição antiga. O resultado de uma finalização (trave, defesa, espalmada ou bloqueio) pode substituir a chamada do chute mesmo com prioridade numérica menor. A saída do trânsito interrompe a fala contraditória de entrada. Chamadas de chute e resultado aguardam no máximo 1 s antes de iniciar; outras usam prazos específicos. Reações de gol e fim de jogo preservam a prioridade. A sequência de passes expira após 8 s sem recepção confirmada. O contexto de rebote usa o identificador de toque, quando disponível, além da equipe e janela anterior de 3 s. A narração continua independente da física, com apenas um canal e uma fala pendente; não há conversa simultânea entre vozes. A CI verifica a correspondência literal do CSV com o catálogo. A atualização do CSV dispara a produção do pacote eSpeak de prévia; não inclui vozes profissionais ou síntese paga.

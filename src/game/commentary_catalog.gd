@@ -586,6 +586,210 @@ const BANK := {
 				"Mandou de primeira pelo alto!"
 			]
 		}
+	},
+	"placed_shot": {
+		"priority": 52,
+		"cooldown": 5,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Tentou a colocada!",
+				"Buscou o canto com precisão!",
+				"Uma batida colocada!"
+			],
+			"gozinho": [
+				"Tentou tirar do marcador com um chute colocado!",
+				"Olha a colocada!",
+				"Foi na precisão dessa vez!"
+			]
+		}
+	},
+	"first_shot": {
+		"priority": 62,
+		"cooldown": 5,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Bateu de primeira!",
+				"Não precisou dominar para finalizar!",
+				"Chute direto, no primeiro toque!"
+			],
+			"gozinho": [
+				"Pegou de primeira!",
+				"Nem dominou, já bateu!",
+				"Chegou a bola e mandou direto!"
+			]
+		}
+	},
+	"flick": {
+		"priority": 39,
+		"cooldown": 7,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Levantou a bola com o pé!",
+				"Tentou a elevação para a próxima jogada.",
+				"Olha o toque por baixo da bola!"
+			],
+			"gozinho": [
+				"Deu aquela levantadinha!",
+				"Botou a bola pra cima!",
+				"Olha o toque pra levantar a bola!"
+			]
+		}
+	},
+	"header": {
+		"priority": 73,
+		"cooldown": 5,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Cabeceou para o gol!",
+				"Finalizou de cabeça!",
+				"Subiu para cabecear!"
+			],
+			"gozinho": [
+				"Mandou de cabeça!",
+				"Olha a cabeçada!",
+				"Foi de cabeça nessa bola!"
+			]
+		}
+	},
+	"volley": {
+		"priority": 73,
+		"cooldown": 5,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Voleio! Bateu com a bola no ar!",
+				"Finalizou de voleio!",
+				"Mandou a batida antes da bola cair!"
+			],
+			"gozinho": [
+				"Pegou de voleio!",
+				"Olha o voleio, rapaz!",
+				"Bateu sem deixar a bola cair!"
+			]
+		}
+	},
+	"bicycle": {
+		"priority": 77,
+		"cooldown": 7,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Tentou a bicicleta!",
+				"De costas, finalizou de bicicleta!",
+				"Uma tentativa de bicicleta!"
+			],
+			"gozinho": [
+				"Olha a bicicleta!",
+				"Mandou uma bicicleta na pelada!",
+				"Arriscou a bicicleta, meu parceiro!"
+			]
+		}
+	},
+	"step_over": {
+		"priority": 48,
+		"cooldown": 6,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Começou a pedalada!",
+				"Tentou enganar a marcação com os pés.",
+				"Alterna os pés sobre a bola!"
+			],
+			"gozinho": [
+				"Olha a pedalada!",
+				"Tá pedalando em cima da bola!",
+				"Tentou aquela pedalada de rua!"
+			]
+		}
+	},
+	"lateral_cut": {
+		"priority": 46,
+		"cooldown": 6,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Cortou para o lado com a bola!",
+				"Mudança lateral de direção!",
+				"Tentou sair pelo lado da marcação."
+			],
+			"gozinho": [
+				"Cortou pro lado!",
+				"Olha o corte lateral!",
+				"Tentou escapar pelo canto!"
+			]
+		}
+	},
+	"turn_back": {
+		"priority": 47,
+		"cooldown": 6,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Girou para mudar de direção!",
+				"Tentou proteger a bola com um giro.",
+				"Voltou o movimento com a bola!"
+			],
+			"gozinho": [
+				"Girou com a bola!",
+				"Olha a volta que ele deu!",
+				"Mudou de rumo com aquele giro!"
+			]
+		}
+	},
+	"dribble_burst": {
+		"priority": 43,
+		"cooldown": 6,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Arrancou conduzindo a bola!",
+				"Acelerou com a posse!",
+				"Tentou ganhar espaço na velocidade."
+			],
+			"gozinho": [
+				"Disparou com a bola!",
+				"Olha a arrancada!",
+				"Acelerou com ela no pé!"
+			]
+		}
+	},
+	"dribble_attempt": {
+		"priority": 42,
+		"cooldown": 6,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Tentou a finta!",
+				"Procura espaço com o drible.",
+				"Arriscou uma mudança de movimento."
+			],
+			"gozinho": [
+				"Tentou a ginga!",
+				"Olha a finta!",
+				"Foi tentar o drible, rapaz!"
+			]
+		}
+	},
+	"powered_hit": {
+		"priority": 57,
+		"cooldown": 7,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Acertou um golpe fortalecido!",
+				"O poder de força entrou no contato!",
+				"Que impacto do golpe especial!"
+			],
+			"gozinho": [
+				"Acertou a pancada com poder!",
+				"Ih, esse golpe veio reforçado!",
+				"Olha a força desse impacto!"
+			]
+		}
 	}
 }
 
@@ -628,9 +832,14 @@ static func category_for(event: Dictionary, field: int, score: Array) -> String:
 		"kick":
 			match str(event.get("kind", "")):
 				"fire_shot": return "fire"
-				"shot": return "shot"
+				"shot":
+					match int(event.get("style", KickPresentation.STYLE_SHOT)):
+						KickPresentation.STYLE_PLACED: return "placed_shot"
+						KickPresentation.STYLE_FIRST_SHOT: return "first_shot"
+					return "shot"
 				"pass": return "pass"
-				"lob": return "lob"
+				"lob": return "cross" if int(event.get("style", -1)) == KickPresentation.STYLE_CROSS else "lob"
+				"flick": return "flick"
 		"fire_shot": return "fire"
 		"save":
 			if field == C.FIELD_STREET:
@@ -639,12 +848,30 @@ static func category_for(event: Dictionary, field: int, score: Array) -> String:
 		"shot_block": return "shot_block"
 		"combination": return "combination"
 		"cross": return "cross"
-		"aerial": return "aerial_shot" if bool(event.get("shot", false)) else ""
+		"aerial":
+			if not bool(event.get("shot", false)):
+				return ""
+			match int(event.get("kind", -1)):
+				MatchSim.AER_HEADER: return "header"
+				MatchSim.AER_VOLLEY: return "volley"
+				MatchSim.AER_BICYCLE: return "bicycle"
+			return "aerial_shot"
 		"post": return "post"
-		"skill": return "dribble" if bool(event.get("dribble", false)) else ""
+		"skill":
+			if not bool(event.get("dribble", false)):
+				return ""
+			match int(event.get("technique", SkillTechnique.LEGACY)):
+				SkillTechnique.BURST: return "dribble_burst"
+				SkillTechnique.CUT: return "lateral_cut"
+				SkillTechnique.TURN: return "turn_back"
+				SkillTechnique.STEP_OVER: return "step_over"
+			return "dribble_attempt"
 		"tackle": return "tackle" if bool(event.get("won_ball", true)) else ""
 		"combat_down": return "down"
-		"combat_hit": return "block" if bool(event.get("blocked", false)) else ""
+		"combat_hit":
+			if bool(event.get("blocked", false)):
+				return "block"
+			return "powered_hit" if bool(event.get("empowered", false)) else ""
 		"foul":
 			if bool(event.get("penalty", false)):
 				return "penalty"
@@ -652,7 +879,7 @@ static func category_for(event: Dictionary, field: int, score: Array) -> String:
 				"red", "second_yellow": return "red_card"
 				"yellow": return "yellow_card"
 			return "foul"
-		"receive": return "chest_control" if float(event.get("height", 0.0)) > 0.85 else ""
+		"receive": return "chest_control" if bool(event.get("chest", false)) else ""
 		"combat_stagger": return "interrupted" if bool(event.get("interrupted", false)) else ""
 		"traffic_begin": return "traffic_begin" if field == C.FIELD_STREET else ""
 		"traffic_end": return "traffic_end" if field == C.FIELD_STREET else ""

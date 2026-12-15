@@ -39,6 +39,9 @@ static var _scene: PackedScene
 static var _library: AnimationLibrary
 static var _body_mesh: ArrayMesh
 static var _tailored_meshes := {}
+static var _body_recency: Array[String] = []
+static var _accessory_meshes := {}
+const MAX_BODY_MESHES := 36
 static var _body_shader: Shader
 static var _hair := {}
 static var _hair_materials := {}
@@ -228,6 +231,70 @@ static func region_of(v: Vector3) -> int:
 	return R_SKIN
 
 
+static func jaw_vertex(v: Vector3, face: int) -> Vector3:
+	var amount := float(clampi(face, 0, 2) - 1)
+	if is_zero_approx(amount):
+		return v
+	# Only the lower face: the separate eyes/eyebrows start above 1.683 m.
+	# Blend out at the neck and cheekbones; apply this to beard geometry too.
+	var mask := smoothstep(1.545, 1.585, v.y) * (1.0 - smoothstep(1.635, 1.674, v.y))
+	mask *= 1.0 - smoothstep(0.095, 0.13, absf(v.x))
+	return Vector3(v.x * (1.0 + amount * 0.105 * mask), v.y, v.z)
+
+
+static func physique_vertex(v: Vector3, body: int, face: int) -> Vector3:
+	var result := jaw_vertex(v, face)
+	var amount := float(clampi(body, 0, 2) - 1)
+	if is_zero_approx(amount):
+		return result
+	# Local width/depth changes only. No rescaling of the skeleton, feet,
+	# hands, limb length or head height, and no change to gameplay reach.
+	var torso := smoothstep(0.90, 1.04, v.y) * (1.0 - smoothstep(1.40, 1.53, v.y))
+	torso *= 1.0 - smoothstep(0.27, 0.43, absf(v.x))
+	var waist := smoothstep(0.98, 1.07, v.y) * (1.0 - smoothstep(1.16, 1.29, v.y))
+	waist *= 1.0 - smoothstep(0.24, 0.35, absf(v.x))
+	result.x *= 1.0 + amount * (0.12 * torso + 0.04 * waist)
+	result.z *= 1.0 + amount * (0.16 * torso + 0.04 * waist)
+	return result
+
+
+static func hair_vertex(v: Vector3, cut: int) -> Vector3:
+	# Hairline and scalp seam stay fixed. Shape just the top of the existing
+	# parted hair, not the head, skin or skeleton.
+	var mask := smoothstep(1.795, 1.832, v.y)
+	var delta := 0.028 if cut == 4 else (-0.014 if cut == 5 else 0.0)
+	return Vector3(v.x, v.y + delta * mask, v.z)
+
+
+static func accessory_mesh(src: ArrayMesh, face: int, cut: int = -1) -> ArrayMesh:
+	if face == 1 and cut != 4 and cut != 5:
+		return src
+	var key := "%d_%d_%d" % [src.get_instance_id(), face, cut]
+	if _accessory_meshes.has(key):
+		return _accessory_meshes[key]
+	var out := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var arr := src.surface_get_arrays(s)
+		var vertices: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var shaped := vertices.duplicate()
+		for i in vertices.size():
+			shaped[i] = jaw_vertex(vertices[i], face) if cut < 0 else hair_vertex(vertices[i], cut)
+		arr[Mesh.ARRAY_VERTEX] = shaped
+		var flags := src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arr, [], {}, flags)
+		out.surface_set_material(s, src.surface_get_material(s))
+	_accessory_meshes[key] = out
+	return out
+
+
+static func _remember_body(key: String, mesh: ArrayMesh) -> void:
+	_body_recency.erase(key)
+	_body_recency.append(key)
+	_tailored_meshes[key] = mesh
+	while _body_recency.size() > MAX_BODY_MESHES:
+		_tailored_meshes.erase(_body_recency.pop_front())
+
+
 static func tailored_vertex(v: Vector3, normal: Vector3, style: int, goalkeeper: bool, outfit: int = Looks.OUTFIT_LEGACY) -> Vector3:
 	# Tailor the existing skinned geometry instead of placing rigid objects
 	# over animated limbs. The original bones and weights are untouched.
@@ -280,13 +347,17 @@ static func tailored_vertex(v: Vector3, normal: Vector3, style: int, goalkeeper:
 	return result
 
 
-static func body_mesh(src: ArrayMesh, style: int = -1, goalkeeper: bool = false, outfit: int = Looks.OUTFIT_LEGACY) -> ArrayMesh:
+static func body_mesh(src: ArrayMesh, style: int = -1, goalkeeper: bool = false, outfit: int = Looks.OUTFIT_LEGACY, body: int = 1, face: int = 1) -> ArrayMesh:
 	# Explicit outfits determine their own cut; power colours only affect
 	# the material. Each imported source/fit has a single shared mesh.
 	var geometry_style := style if outfit == Looks.OUTFIT_LEGACY else (0 if Looks.is_street_outfit(outfit) else -1)
-	var key := "%d_%d_%d_%d" % [src.get_instance_id(), geometry_style, int(goalkeeper), outfit]
+	body = clampi(body, 0, 2)
+	face = clampi(face, 0, 2)
+	var key := "%d_%d_%d_%d_%d_%d" % [src.get_instance_id(), geometry_style, int(goalkeeper), outfit, body, face]
 	if _tailored_meshes.has(key):
-		return _tailored_meshes[key]
+		var cached := _tailored_meshes[key] as ArrayMesh
+		_remember_body(key, cached)
+		return cached
 	var out := ArrayMesh.new()
 	for s in src.get_surface_count():
 		var arr := src.surface_get_arrays(s)
@@ -304,7 +375,9 @@ static func body_mesh(src: ArrayMesh, style: int = -1, goalkeeper: bool = false,
 			cols[i] = Color(float(region_of(v)) / 8.0, clampf(v.z / 0.4 + 0.5, 0.0, 1.0), clampf(v.x / 2.0 + 0.5, 0.0, 1.0), 1.0)
 			uv2[i] = Vector2(v.y, absf(v.x))
 			if normals.size() == verts.size():
-				fitted[i] = tailored_vertex(v, normals[i], geometry_style, goalkeeper, outfit)
+				fitted[i] = physique_vertex(tailored_vertex(v, normals[i], geometry_style, goalkeeper, outfit), body, face)
+			else:
+				fitted[i] = physique_vertex(v, body, face)
 		arr[Mesh.ARRAY_VERTEX] = fitted
 		arr[Mesh.ARRAY_COLOR] = cols
 		arr[Mesh.ARRAY_TEX_UV2] = uv2
@@ -315,8 +388,8 @@ static func body_mesh(src: ArrayMesh, style: int = -1, goalkeeper: bool = false,
 			_albedo = (m as BaseMaterial3D).albedo_texture
 			_normal = (m as BaseMaterial3D).normal_texture
 			_rough = (m as BaseMaterial3D).roughness_texture
-	_tailored_meshes[key] = out
-	if style < 0 and not goalkeeper:
+	_remember_body(key, out)
+	if style < 0 and not goalkeeper and body == 1 and face == 1:
 		_body_mesh = out
 	return out
 

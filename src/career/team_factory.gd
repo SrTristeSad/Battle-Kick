@@ -72,6 +72,13 @@ static func make_player(rng: RandomNumberGenerator, role: String, mean: float, n
 	p.hair = rng.randi() % HAIR_STYLES
 	p.hair_color = rng.randi() % HAIR_COLORS
 	p.beard = rng.randi() % BEARDS if rng.randf() < 0.4 else 0
+	p.assign_visual_shapes()
+	# Derived hair cuts reuse the original parted asset. Keep the old RNG
+	# sequence exactly; no attributes or subsequent rosters are rerolled.
+	if p.hair == 0:
+		var variation := PlayerData.default_shape("%s:%d" % [p.name, p.number], "hair")
+		if variation > 0:
+			p.hair = 3 + variation
 	return p
 
 

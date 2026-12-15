@@ -31,6 +31,9 @@ var combat_guard_recoil := 0.0
 const GUARD_RECOIL_TIME := 0.18
 var street_style := -1
 var outfit := Looks.OUTFIT_LEGACY
+var body_shape := 1
+var face_shape := 1
+var hair_cut := 0
 var kit_materials: Array[ShaderMaterial] = []
 var ability_glowing := false
 var skill_visual := 0.0
@@ -67,6 +70,9 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 	var is_gk := gk_kit.a > 0.0
 	street_style = -1 if is_gk else style_index
 	outfit = outfit_index
+	body_shape = clampi(pd.body_shape, 0, Looks.BODY_NAMES.size() - 1)
+	face_shape = clampi(pd.face_shape, 0, Looks.FACE_NAMES.size() - 1)
+	hair_cut = clampi(pd.hair, 0, Looks.HAIR_NAMES.size() - 1)
 	var shirt := gk_kit if is_gk else kit1
 	var shorts := Color("1f2937") if is_gk else kit2
 	var socks := shorts if is_gk else kit1
@@ -80,16 +86,15 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 		if c is MeshInstance3D:
 			var mi := c as MeshInstance3D
 			if mi.name.begins_with("SuperHero"):
-				mi.mesh = CharacterLib.body_mesh(mi.mesh, street_style, is_gk, outfit)
+				mi.mesh = CharacterLib.body_mesh(mi.mesh, street_style, is_gk, outfit, body_shape, face_shape)
 				var kit := CharacterLib.body_material(shirt, shorts, socks, skin, is_gk, street_style, Looks.power_color(street_style), low_detail, outfit, Looks.footwear(outfit, pd.number, shirt))
 				mi.material_override = kit
 				kit_materials.append(kit)
 			elif mi.name.begins_with("Eyebrows"):
 				_tint(mi, hair_c)
-	var styles := ["parted", "", "buzzed", "long"]
-	var style: String = styles[clampi(pd.hair, 0, 99) % styles.size()]
+	var style := Looks.hair_source(hair_cut)
 	if style != "":
-		_attach_hair(style, hair_c)
+		_attach_hair(style, hair_c, hair_cut)
 	if pd.beard > 0:
 		_attach_hair("beard", hair_c)
 	anim = AnimationPlayer.new()
@@ -158,7 +163,7 @@ func _tint(mi: MeshInstance3D, c: Color) -> void:
 			mi.set_surface_override_material(s, CharacterLib.hair_material(m as BaseMaterial3D, c))
 
 
-func _attach_hair(key: String, c: Color) -> void:
+func _attach_hair(key: String, c: Color, cut: int = -1) -> void:
 	var inst := CharacterLib.hair_scene(key).instantiate()
 	var meshes: Array = []
 	_collect(inst, meshes)
@@ -169,6 +174,8 @@ func _attach_hair(key: String, c: Color) -> void:
 		skel.add_child(mi)
 		mi.skeleton = NodePath("..")
 		mi.skin = skin_res
+		if mi.mesh is ArrayMesh:
+			mi.mesh = CharacterLib.accessory_mesh(mi.mesh, face_shape if key == "beard" else 1, cut)
 		_tint(mi, c)
 	inst.free()
 
@@ -562,7 +569,7 @@ func _place_number() -> void:
 		return
 	var gp := skel.global_transform * skel.get_bone_global_pose(bi).origin
 	var back := -global_basis.z
-	var shirt_depth := 0.195 if outfit == Looks.OUTFIT_STREET_LOOSE else 0.17
+	var shirt_depth := (0.195 if outfit == Looks.OUTFIT_STREET_LOOSE else 0.17) + float(body_shape - 1) * 0.022
 	number_label.global_position = gp + back * shirt_depth + Vector3(0, 0.02, 0)
 	number_label.global_rotation = Vector3(0, rotation.y + PI, 0)
 

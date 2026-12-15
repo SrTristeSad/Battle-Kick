@@ -7,6 +7,8 @@ var first_time := false
 var sel := 0
 var preview_root: Node3D
 var player_box: VBoxContainer
+var preview_camera: Camera3D
+var preview_mode := 0
 
 const COLOR_NAMES := ["Vermelho", "Azul", "Verde", "Amarelo", "Laranja", "Roxo", "Azul-marinho", "Branco", "Verde-azulado", "Magenta", "Verde-limão", "Marrom", "Cinza", "Carmesim", "Azul-oceano", "Dourado"]
 
@@ -59,10 +61,13 @@ func _ready() -> void:
 	svc.add_child(sv)
 	preview_root = Node3D.new()
 	sv.add_child(preview_root)
-	var cam := Camera3D.new()
-	cam.fov = 32
-	sv.add_child(cam)
-	cam.look_at_from_position(Vector3(0, 1.5, 6.6), Vector3(0, 1.0, 0), Vector3.UP)
+	preview_camera = Camera3D.new()
+	preview_camera.fov = 32
+	sv.add_child(preview_camera)
+	preview_camera.look_at_from_position(Vector3(0, 1.5, 6.6), Vector3(0, 1.0, 0), Vector3.UP)
+	right.add_child(Screen.cycler("Visualização", ["Equipe", "Corpo inteiro", "Rosto"], preview_mode, func(i):
+		preview_mode = i
+		_rebuild_preview(), 0))
 	var light := DirectionalLight3D.new()
 	light.rotation = Vector3(deg_to_rad(-40), deg_to_rad(25), 0)
 	light.shadow_enabled = true
@@ -163,7 +168,13 @@ func _rebuild_player_box() -> void:
 	player_box.add_child(Screen.cycler("Pele", ["1", "2", "3", "4", "5", "6"], pd.skin, func(i):
 		pd.skin = i
 		_rebuild_preview(), 0))
-	player_box.add_child(Screen.cycler("Cabelo", Looks.HAIR_NAMES, pd.hair % Looks.HAIR_NAMES.size(), func(i):
+	player_box.add_child(Screen.cycler("Porte físico", Looks.BODY_NAMES, clampi(pd.body_shape, 0, Looks.BODY_NAMES.size() - 1), func(i):
+		pd.body_shape = i
+		_rebuild_preview(), 0))
+	player_box.add_child(Screen.cycler("Formato do rosto", Looks.FACE_NAMES, clampi(pd.face_shape, 0, Looks.FACE_NAMES.size() - 1), func(i):
+		pd.face_shape = i
+		_rebuild_preview(), 0))
+	player_box.add_child(Screen.cycler("Cabelo", Looks.HAIR_NAMES, clampi(pd.hair, 0, Looks.HAIR_NAMES.size() - 1), func(i):
 		pd.hair = i
 		_rebuild_preview(), 0))
 	player_box.add_child(Screen.cycler("Cor do cabelo", ["Preto", "Castanho-escuro", "Castanho", "Loiro", "Ruivo", "Grisalho"], pd.hair_color, func(i):
@@ -188,17 +199,27 @@ func _rebuild_preview() -> void:
 	if preview_root == null:
 		return
 	for ch in preview_root.get_children():
+		preview_root.remove_child(ch)
 		ch.queue_free()
-	for i in 6:
+	var slots: Array = range(6) if preview_mode == 0 else [sel]
+	for i: int in slots:
 		var v := PlayerView.new()
 		preview_root.add_child(v)
 		var gk := Color("22c55e") if i == 0 else Color(0, 0, 0, 0)
-		v.build(team.color1, team.color2, team.players[i], gk)
-		var x := (i - 2.5) * 0.72
+		v.build(team.color1, team.color2, team.players[i], gk, -1, Looks.outfit_for(C.FIELD_COURT, 0, i, i == 0))
+		var x := (i - 2.5) * 0.72 if preview_mode == 0 else 0.0
 		v.pose(Vector2(x, 0), PI * 0.5, C.ST_RUN, 0, 0.0, 0.0, 0.0)
-		v.rotation.y = 0.0 if i != sel else 0.4
-		v.set_controller(0 if i == sel else -1)
+		v.rotation.y = 0.4 if preview_mode == 0 and i == sel else 0.0
+		v.set_controller(0 if preview_mode == 0 and i == sel else -1)
 		v.tag.visible = false
+	if preview_camera != null:
+		match preview_mode:
+			1:
+				preview_camera.look_at_from_position(Vector3(0, 1.15, 3.65), Vector3(0, 0.95, 0), Vector3.UP)
+			2:
+				preview_camera.look_at_from_position(Vector3(0.12, 1.68, 1.10), Vector3(0, 1.64, 0), Vector3.UP)
+			_:
+				preview_camera.look_at_from_position(Vector3(0, 1.5, 6.6), Vector3(0, 1.0, 0), Vector3.UP)
 
 
 func back() -> void:

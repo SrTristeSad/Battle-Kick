@@ -37,6 +37,7 @@ var settings := {
 	"pad_buttons": {},       # optional complete physical button permutation
 	"phone_link": true,       # accept phones as controllers over Wi-Fi
 	"graphics": "auto",       # auto / high / low
+	"visual_fx": "auto",      # auto / reduced / minimal
 	"fps_limit": "auto",      # auto / 30 / 45 / 60 / 120 / unlimited
 }
 var remote: RemoteLink

@@ -12,6 +12,8 @@ var cfg: Dictionary = {}
 var sim: MatchSim
 var arena: ArenaView
 var ball_view: BallView
+var effects: MatchFx
+var fx_quality := MatchFx.FULL
 var views: Array = []
 var cam: CameraRig
 var hud: MatchHud
@@ -133,9 +135,13 @@ func _ready() -> void:
 	if staged:
 		await get_tree().process_frame
 		t0 = Time.get_ticks_usec()
+	fx_quality = MatchFx.profile(Game.settings, Game.low_graphics())
+	effects = MatchFx.new()
+	add_child(effects)
+	effects.build(fx_quality, sim.half_length(), sim.half_width())
 	ball_view = BallView.new()
 	add_child(ball_view)
-	ball_view.build(sim.field_type)
+	ball_view.build(sim.field_type, fx_quality)
 	_pick_kits()
 	var active_count := 0
 	for obj in sim.players:
@@ -159,7 +165,7 @@ func _ready() -> void:
 		var outfit := Looks.outfit_for(sim.field_type, p.team, p.slot, p.is_gk())
 		v.build(k[0], k[1], p.data, k[2] if p.is_gk() else Color(0, 0, 0, 0), style, outfit)
 		if sim.street_combat:
-			v.build_power_fx(p.power_kind, sim.field_type == C.FIELD_STREET)
+			v.build_power_fx(p.power_kind, sim.field_type == C.FIELD_STREET, fx_quality)
 		v.team_color = k[0]
 		v.team_marker = Game.settings.get("markers", "all") == "all"
 		if Game.dbg("no_players"):
@@ -439,6 +445,7 @@ func _physics_body() -> void:
 
 
 func _handle_events() -> void:
+	effects.present_events(sim.events, sim)
 	sfx.present_events(sim.events)
 	if Game.dbg("log_events"):
 		for e in sim.events:
@@ -547,6 +554,7 @@ func _show_fulltime() -> void:
 	if done:
 		return
 	done = true
+	effects.clear()
 	_clear_gameplay_inputs()
 	if touch != null:
 		touch.hide()
@@ -785,6 +793,10 @@ func _input(event: InputEvent) -> void:
 
 func _process_body(dt: float) -> void:
 	arena.set_crowd_context(paused or in_replay, sim.phase == C.PH_TRAFFIC and not in_replay)
+	if not paused and not done and not in_replay and match_intro == null and match_finale == null and sim.phase in [C.PH_PLAY, C.PH_GOAL]:
+		effects.advance(dt)
+	else:
+		effects.clear()
 	_device_check_t -= dt
 	if _device_check_t <= 0.0:
 		_device_check_t = 0.35
@@ -989,6 +1001,8 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 
 
 func _reset_replay_presentation() -> void:
+	if effects != null:
+		effects.clear()
 	ball_view.set_fire(false)
 	cam.shake = 0.0
 	for obj in views:
@@ -1193,6 +1207,8 @@ func _toggle_pause() -> void:
 		hud.flash("", "Conecte um controle para continuar.", 2.0)
 		return
 	paused = not paused
+	if paused:
+		effects.clear()
 	if sfx != null:
 		sfx.pause_audio(paused)
 	if paused and commentary != null:
@@ -1280,6 +1296,8 @@ func pause_from_app() -> void:
 		_end_replay()
 	_clear_gameplay_inputs()
 	paused = true
+	if effects != null:
+		effects.clear()
 	if sfx != null:
 		sfx.pause_audio(true)
 	if commentary != null:

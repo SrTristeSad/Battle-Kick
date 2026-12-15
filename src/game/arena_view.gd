@@ -1208,8 +1208,10 @@ func _roof() -> void:
 func _lights() -> void:
 	var key := DirectionalLight3D.new()
 	key.rotation = Vector3(deg_to_rad(-62), deg_to_rad(22), 0)
-	key.light_energy = 0.95 if field_type == C.FIELD_STREET else 0.87
-	key.light_color = Color("ffeed4") if street else Color(1.0, 0.97, 0.92)
+	# Warm daylight in the neighborhood, neutral sports lighting on the
+	# court. Keep exposure similar so player kits remain distinguishable.
+	key.light_energy = 0.94 if field_type == C.FIELD_STREET else 0.88
+	key.light_color = Color("ffebd0") if field_type == C.FIELD_STREET else Color("f4f6ff")
 	key.shadow_enabled = true
 	key.shadow_blur = 1.5
 	key.directional_shadow_max_distance = 80.0
@@ -1217,8 +1219,8 @@ func _lights() -> void:
 	add_child(key)
 	var fill := DirectionalLight3D.new()
 	fill.rotation = Vector3(deg_to_rad(-55), deg_to_rad(202), 0)
-	fill.light_energy = 0.3
-	fill.light_color = Color(0.85, 0.9, 1.0)
+	fill.light_energy = 0.30 if field_type == C.FIELD_STREET else 0.34
+	fill.light_color = Color("dae5ff") if field_type == C.FIELD_STREET else Color("f5f3ea")
 	add_child(fill)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -1235,8 +1237,8 @@ func _lights() -> void:
 		env.sky = sky
 		env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("aab4c0")
-	env.ambient_light_energy = 0.63 if street else 0.40
+	env.ambient_light_color = Color("b2bcc8") if field_type == C.FIELD_STREET else Color("bac8d5")
+	env.ambient_light_energy = 0.63 if field_type == C.FIELD_STREET else (0.59 if street else 0.40)
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.95
 	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"

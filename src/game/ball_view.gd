@@ -14,11 +14,13 @@ var fire_history: Array[Vector3] = []
 var fire_elapsed := 0.0
 var fire_last := Vector3.ZERO
 var fire_enabled := false
+var trail_limit := TRAIL_COUNT
 static var _shadow_mesh: QuadMesh
 static var _shadow_material: StandardMaterial3D
 
 
-func build(field: int = C.FIELD_COURT) -> void:
+func build(field: int = C.FIELD_COURT, quality: int = MatchFx.FULL) -> void:
+	trail_limit = MatchFx.trail_budget(quality)
 	mesh = MeshInstance3D.new()
 	mesh.mesh = FootballArt.mesh_for(field)
 	# Visual size only; simulation retains C.BALL_R.
@@ -29,8 +31,10 @@ func build(field: int = C.FIELD_COURT) -> void:
 	m.metallic_specular = 0.36
 	mesh.material_override = m
 	ball_material = m
-	ball_material.emission = Color("ff650a")
-	ball_material.emission_energy_multiplier = 1.6
+	ball_material.emission = Color("ff9a42")
+	# Preserve the original ball panels; the trail supplies most of the
+	# fire color rather than flattening the ball into an orange light.
+	ball_material.emission_energy_multiplier = 0.75
 	add_child(mesh)
 	blob = MeshInstance3D.new()
 	_prepare_shadow()
@@ -66,12 +70,12 @@ static func _prepare_shadow() -> void:
 
 func _build_fire_trail() -> void:
 	var shape := Looks.sphere(0.5, 1.0, 8, 4)
-	for i in TRAIL_COUNT:
+	for i in trail_limit:
 		var part := MeshInstance3D.new()
 		part.mesh = shape
-		var f := float(i) / float(TRAIL_COUNT - 1)
-		var color := Color("ffe39a").lerp(Color("ff5b1e"), f)
-		color.a = lerpf(0.88, 0.16, f)
+		var f := float(i) / float(maxi(1, trail_limit - 1))
+		var color := Color("fff2c2").lerp(Color("f76024"), smoothstep(0.0, 1.0, f))
+		color.a = lerpf(0.82, 0.12, f)
 		part.material_override = Looks.unshaded(color)
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		part.hide()
@@ -111,7 +115,7 @@ func set_fire(enabled: bool, dt: float = 0.0) -> void:
 			offset += until_sample
 			remaining -= until_sample
 			fire_history.push_front(fire_last.lerp(p, clampf(offset / step, 0.0, 1.0)))
-			if fire_history.size() > TRAIL_COUNT:
+			if fire_history.size() > trail_limit:
 				fire_history.pop_back()
 			fire_elapsed = 0.0
 		fire_elapsed += remaining
@@ -129,7 +133,7 @@ func set_fire(enabled: bool, dt: float = 0.0) -> void:
 			part.hide()
 			from = to
 			continue
-		var width := lerpf(0.24, 0.055, float(i) / float(TRAIL_COUNT - 1))
+		var width := lerpf(0.19, 0.045, float(i) / float(maxi(1, trail_limit - 1)))
 		part.position = (from + to) * 0.5
 		part.quaternion = Quaternion(Vector3.UP, delta / distance)
 		part.scale = Vector3(width, distance + width * 0.75, width)

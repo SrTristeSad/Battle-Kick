@@ -9,16 +9,20 @@ var halo: MeshInstance3D
 var accents: Array[MeshInstance3D] = []
 
 
-func build(power: int, street: bool) -> void:
+func build(power: int, street: bool, quality: int = MatchFx.FULL) -> void:
 	kind = clampi(power, 0, C.POWER_NAMES.size() - 1)
 	compact = street
 	var color := Looks.power_color(kind)
 	halo = _piece(Looks.torus(0.51, 0.57, 24, 5), Color(color, 0.75))
 	halo.position.y = 0.035
 	halo.scale.y = 0.12
-	var detail := Looks.sphere(0.5, 1.0, 8, 4)
-	for i in (3 if compact else 5):
-		accents.append(_piece(detail, Color(color, 0.82)))
+	# Keep a readable halo in every quality setting. Strength has
+	# faceted shards, speed elongated streaks, fire tapering embers.
+	var detail: Mesh = Looks.cone(0.0, 0.45, 1.0, 5) if kind == C.POWER_STRENGTH or kind == C.POWER_FIRE else Looks.sphere(0.5, 1.0, 7, 3)
+	var count := 0 if quality == MatchFx.MINIMAL else (2 if quality == MatchFx.REDUCED else (4 if compact else 6))
+	for i in count:
+		var tint := color.lerp(Color.WHITE, 0.22 if i % 2 == 0 else 0.0)
+		accents.append(_piece(detail, Color(tint, 0.80)))
 	hide()
 
 
@@ -49,9 +53,9 @@ func present(active: bool, speed: float, dt: float) -> void:
 				var angle := TAU * float(i) / float(accents.size()) + elapsed * 1.5
 				var part := accents[i]
 				part.show()
-				part.position = Vector3(cos(angle) * 0.64, 0.22 + 0.14 * sin(angle + elapsed * 3.0), sin(angle) * 0.64) * size
-				part.rotation = Vector3(0, -angle, 0.25)
-				part.scale = Vector3(0.10, 0.34, 0.10) * size
+				part.position = Vector3(cos(angle) * 0.65, 0.23 + 0.18 * sin(angle + elapsed * 3.0), sin(angle) * 0.65) * size
+				part.rotation = Vector3(0, -angle, 0.32)
+				part.scale = Vector3(0.13, 0.40, 0.13) * size
 		C.POWER_SPEED:
 			for i in accents.size():
 				var part := accents[i]
@@ -66,6 +70,7 @@ func present(active: bool, speed: float, dt: float) -> void:
 				var part := accents[i]
 				var angle := elapsed * 5.0 + TAU * float(i) / float(accents.size())
 				part.show()
-				part.position = Vector3(cos(angle) * 0.24, 0.30 + sin(angle) * 0.16, 0.55) * size
-				part.rotation = Vector3(0, 0, angle)
-				part.scale = Vector3(0.09, 0.24, 0.09) * size
+				var rise := fposmod(elapsed * 1.6 + float(i) / float(accents.size()), 1.0)
+				part.position = Vector3(cos(angle) * 0.27, 0.15 + rise * 0.48, 0.52 + sin(angle) * 0.10) * size
+				part.rotation = Vector3(0.14, 0, sin(angle) * 0.25)
+				part.scale = Vector3(0.13, 0.30, 0.13) * size * lerpf(1.0, 0.30, rise)

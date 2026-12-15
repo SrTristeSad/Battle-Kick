@@ -161,6 +161,7 @@ func _dur(st: int) -> float:
 
 func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 	Game.settings["match_intro"] = true
+	Game.settings["visual_fx"] = "auto"
 	if use_touch:
 		Game.settings["graphics"] = "low"
 		Game.settings["steering"] = "stick"
@@ -266,6 +267,21 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 	if not (mv.ball_view.mesh.mesh is ArrayMesh) or not mv.ball_view.ball_material.vertex_color_use_as_albedo:
 		_smoke_fail("original football mesh missing")
 		return
+	if mv.effects == null or mv.effects.capacity != MatchFx.spark_budget(mv.fx_quality) or mv.ball_view.trail.size() != MatchFx.trail_budget(mv.fx_quality):
+		_smoke_fail("visual effects pool or quality profile missing")
+		return
+	# Render actual pooled geometry in the exported scene, then clear it
+	# so synthetic impact particles do not contaminate the match.
+	mv.effects.burst(mv.sim.ball.pos + Vector3.UP * 0.15, MatchFx.TINT_FIRE, 12, 2.0, 3)
+	mv.effects.pulse(mv.sim.ball.pos, MatchFx.TINT_FIRE, 1.0, 3)
+	mv.effects.illuminate(mv.sim.ball.pos, MatchFx.TINT_FIRE, 0.5)
+	mv.effects.advance(0.025)
+	if mv.effects.particles.is_empty() or not mv.effects.spark_view.visible:
+		_smoke_fail("impact particles failed to initialize")
+		return
+	await get_tree().process_frame
+	mv.effects.clear()
+	print("BK_SMOKE_FX_OK")
 	if not _verify_arcade_camera(mv):
 		_smoke_fail("arcade camera did not frame the play")
 		return

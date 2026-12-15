@@ -228,10 +228,10 @@ func set_controller(human_slot: int) -> void:
 	tag.outline_modulate = Color(0, 0, 0, 0.8)
 
 
-func build_power_fx(kind: int, compact: bool) -> void:
+func build_power_fx(kind: int, compact: bool, quality: int = MatchFx.FULL) -> void:
 	ability_fx = AbilityFx.new()
 	add_child(ability_fx)
-	ability_fx.build(kind, compact)
+	ability_fx.build(kind, compact, quality)
 
 
 func set_power_visual(active: bool, speed: float = 0.0, dt: float = 0.0) -> void:

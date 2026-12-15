@@ -80,7 +80,7 @@ func offer(category: String) -> void:
 
 func _context_category(event: Dictionary, score: Array) -> String:
 	var kind := str(event.get("type", ""))
-	if kind in ["goal", "fulltime", "whistle", "foul", "traffic_begin", "street_restart", "tackle", "deflect", "catch", "save", "post", "aerial", "overtime"] or (kind == "kick" and str(event.get("kind", "")) not in ["pass", "lob"]):
+	if kind in ["goal", "fulltime", "whistle", "foul", "traffic_begin", "street_restart", "tackle", "deflect", "shot_block", "catch", "save", "post", "aerial", "overtime"] or (kind == "kick" and str(event.get("kind", "")) not in ["pass", "lob"]):
 		_passing_team = -1
 		_passing_count = 0
 	if kind == "receive":

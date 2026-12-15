@@ -59,3 +59,38 @@ static func access(challenger: SimPlayer, at: Vector2) -> float:
 	var facing := lerpf(0.65, 1.0, smoothstep(-0.35, 0.65, alignment))
 	var near := lerpf(1.0, 0.82, smoothstep(0.40, C.STEAL_DIST, distance))
 	return facing * near
+
+
+const BLOCK_RADIUS := 0.50
+const BLOCK_MAX_Y := 1.55
+const BLOCK_MIN_SPEED := 12.0
+
+
+static func shot_contact(before: Vector3, after: Vector3, defender_before: Vector2, defender_after: Vector2) -> float:
+	var a := Vector2(before.x, before.z)
+	var b := Vector2(after.x, after.z)
+	var relative := (b - a) - (defender_after - defender_before)
+	var offset := a - defender_before
+	# An already overlapping ball travelling away is not a second impact.
+	if relative.length_squared() < 0.000001 or (offset.length_squared() > 0.0001 and offset.dot(relative) >= 0.0):
+		return -1.0
+	var t := first_contact(a, b, defender_before, defender_after, BLOCK_RADIUS)
+	if t < 0.0 or lerpf(before.y, after.y, t) > BLOCK_MAX_Y:
+		return -1.0
+	return t
+
+
+static func block_velocity(incoming: Vector2, offset: Vector2) -> Vector2:
+	var normal := offset.normalized() if offset.length_squared() > 0.0001 else -incoming.normalized()
+	var reflected := incoming - normal * minf(0.0, incoming.dot(normal)) * 1.55
+	return reflected.limit_length(incoming.length() * 0.58)
+
+
+static func approach_factor(challenger: SimPlayer, carrier: SimPlayer, at: Vector2) -> float:
+	# Preserve the old chance for a stationary or closing defender, but
+	# reduce it if the ball is escaping faster than the defender can pursue.
+	var toward := at - challenger.pos
+	if toward.length_squared() < 0.01:
+		return 1.0
+	var closing := (challenger.vel - carrier.vel).dot(toward.normalized())
+	return lerpf(0.78, 1.0, smoothstep(-4.0, 0.0, closing))

@@ -236,6 +236,8 @@ static func plan_events(events: Array, which_field: int, which_surface: int) -> 
 				_cue(result, "guard_hit" if blocked else "body_hit", -9.0 if blocked else -5.0, 60)
 			"combat_down":
 				_cue(result, "fall", -8.0, 64)
+			"shot_block":
+				_cue(result, "tackle", -5.0, 65)
 			"tackle", "trip":
 				_cue(result, "tackle", -6.0, 55)
 			"save":

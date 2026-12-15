@@ -607,11 +607,14 @@ func _play_tick(dt: float) -> void:
 			slide_before.append((obj as SimPlayer).pos)
 	_integrate_players(dt)
 	# ball
+	var straight_shot_path := ball.owner < 0
 	if ball.owner >= 0:
 		_keep_ball_with_owner()
 	else:
 		for e in ball.step(dt):
 			events.append({"type": e, "speed": ball.vel.length()})
+			if e in ["wall", "post", "net", "netsfx", "ball_out"]:
+				straight_shot_path = false
 	if ball.in_goal != 0:
 		_goal_scored(0 if ball.in_goal > 0 else 1)
 		return
@@ -625,9 +628,12 @@ func _play_tick(dt: float) -> void:
 	# discontinuity belonging to the earlier touch.
 	if touch_id != touch_before_aerials or ball.owner != owner_before_aerials:
 		ball_before = ball.pos
+		straight_shot_path = false
 	_slides(slide_before, ball_before)
 	if phase != C.PH_PLAY:
 		return # a whistle ends this tick's possession contests
+	if straight_shot_path:
+		_shot_blocks(slide_before, ball_before)
 	_keeper_saves()
 	_acquire()
 	_steals(dt)
@@ -1965,6 +1971,48 @@ func _gain(p: SimPlayer) -> void:
 		events.append({"type": "control", "by": p.index})
 
 
+func _shot_blocks(previous: Array[Vector2], prior_ball: Vector3) -> void:
+	# Fast ordinary shots may strike a standing opponent before reaching
+	# the keeper. Never infer a block from a pass, a power shot or a teleport.
+	if not OffensiveCombination.enabled(self) or ball.owner >= 0 or not shot_live or replay_fire_touch == touch_id:
+		return
+	if report_shot_touch != touch_id or report_shooter < 0 or report_shooter >= players.size() or ball.last_touch != report_shooter:
+		return
+	if previous.size() != players.size() or ball.ground_speed() < TackleContact.BLOCK_MIN_SPEED:
+		return
+	if prior_ball.distance_to(ball.pos) > TackleContact.MAX_CONTINUOUS_DISTANCE:
+		return
+	var shooter := players[report_shooter] as SimPlayer
+	var before := Vector2(prior_ball.x, prior_ball.z)
+	var after := ball_flat()
+	var best: SimPlayer = null
+	var best_t := INF
+	for obj in team_players(1 - shooter.team, true):
+		var p := obj as SimPlayer
+		if p.state != C.ST_RUN or not p.can_touch():
+			continue
+		var old := TackleContact.continuous(previous[p.index], p.pos)
+		var contact := TackleContact.shot_contact(prior_ball, ball.pos, old, p.pos)
+		if contact >= 0.0 and contact < best_t:
+			best_t = contact
+			best = p
+	if best == null:
+		return
+	var hit := prior_ball.lerp(ball.pos, best_t)
+	var centre := TackleContact.continuous(previous[best.index], best.pos).lerp(best.pos, best_t)
+	var incoming := Vector2(ball.vel.x, ball.vel.z)
+	var normal := Vector2(hit.x, hit.z) - centre
+	var outgoing := TackleContact.block_velocity(incoming, normal)
+	# Keep the rebound free for either team. A block is neither a tackle
+	# nor a completed save, and cannot trigger a fake pass/shot statistic.
+	ball.pos = hit
+	ball.vel = Vector3(outgoing.x, clampf(absf(ball.vel.y) * 0.28 + 0.8, 0.8, 3.2), outgoing.y)
+	ball.last_touch = best.index
+	best.touch_cd = maxf(best.touch_cd, 0.20)
+	_invalidate_tackle_path()
+	events.append({"type": "shot_block", "by": best.index, "from": shooter.index, "position": hit, "speed": incoming.length()})
+
+
 func _steals(dt: float) -> void:
 	if ball.owner < 0:
 		return
@@ -1996,6 +2044,7 @@ func _steals(dt: float) -> void:
 			rate *= _street_steal_multiplier(c, o, bf)
 		if interactive:
 			rate *= TackleContact.access(o, bf)
+			rate *= TackleContact.approach_factor(o, c, bf)
 		if c.skill_t > 0.0:
 			rate *= C.SKILL_STEAL_MUL
 		if rng.randf() < 1.0 - exp(-rate * dt):
@@ -2147,6 +2196,7 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 
 
 func _invalidate_tackle_path() -> void:
+	chest_control_owner = -1
 	pending_cross = false
 	cross_touch = -1
 	clear_attack_combination()

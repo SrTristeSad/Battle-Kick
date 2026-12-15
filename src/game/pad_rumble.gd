@@ -90,7 +90,7 @@ static func collect(events: Array, initial_owners: Dictionary, devices: Dictiona
 				_add(result, victim, devices, BLOCK if blocked else HIT_TAKEN)
 			"combat_down":
 				_add(result, victim, devices, DOWN)
-			"tackle", "trip":
+			"tackle", "trip", "shot_block":
 				_add(result, human, devices, TACKLE)
 			"save":
 				var team: int = int(player_teams.get(actor, -1))

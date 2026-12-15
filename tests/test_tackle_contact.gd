@@ -134,3 +134,69 @@ func test_steal_opportunities_are_bounded_and_reward_once() -> void:
 	runner.check(int(sim.stats[0]["tackles"]) == 1 and rival.state == C.ST_RUN, "standing steal not a knockdown")
 	sim._steals(100.0)
 	runner.check(int(sim.stats[0]["tackles"]) == 1 and sim.touch_id == before + 1, "fresh possession protected as before")
+
+
+func _set_shot(sim: MatchSim) -> Array[Vector2]:
+	var shooter := sim.players[7] as SimPlayer
+	var defender := sim.players[1] as SimPlayer
+	shooter.pos = Vector2(5, 0)
+	defender.pos = Vector2.ZERO
+	sim.ball.owner = -1
+	sim.ball.pos = Vector3(0.3, 0.5, 0)
+	sim.ball.vel = Vector3(-24, 0, 0)
+	sim.ball.last_touch = shooter.index
+	sim.shot_by = shooter.index
+	sim.shot_live = true
+	sim.report_shooter = shooter.index
+	sim.report_shot_touch = sim.touch_id
+	var previous: Array[Vector2] = []
+	for obj in sim.players:
+		previous.append((obj as SimPlayer).pos)
+	return previous
+
+
+func test_shot_block_uses_actual_contact_and_free_rebound() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var previous := _set_shot(sim)
+		var before := sim.touch_id
+		sim._shot_blocks(previous, Vector3(0.7, 0.5, 0))
+		var event := _event(sim, "shot_block")
+		runner.check(event.get("by", -1) == 1 and sim.ball.last_touch == 1, "standing opponent physically blocks shot")
+		runner.check(sim.ball.owner == -1 and sim.ball.vel.x > 0.0 and sim.ball.ground_speed() < 24.0, "damped loose rebound")
+		runner.check(sim.touch_id == before + 1 and not sim.shot_live and sim.report_shot_touch == -1, "old shot token invalidated")
+		runner.check(int(sim.stats[0]["tackles"]) == 0 and int(sim.stats[0]["saves"]) == 0, "not a tackle or keeper save")
+		sim._shot_blocks(previous, Vector3(0.7, 0.5, 0))
+		runner.check(sim.touch_id == before + 1, "no repeated block")
+
+
+func test_shot_block_excludes_high_ball_power_and_stale_shot() -> void:
+	var sim := _sim(C.FIELD_COURT)
+	var previous := _set_shot(sim)
+	sim.ball.pos.y = 2.0
+	sim._shot_blocks(previous, Vector3(0.7, 2.0, 0))
+	runner.check(_event(sim, "shot_block").is_empty(), "cannot block above body")
+	sim = _sim(C.FIELD_STREET)
+	previous = _set_shot(sim)
+	sim.replay_fire_touch = sim.touch_id
+	sim._shot_blocks(previous, Vector3(0.7, 0.5, 0))
+	runner.check(_event(sim, "shot_block").is_empty(), "special shot rules unchanged")
+	sim.replay_fire_touch = -1
+	sim.report_shot_touch = -1
+	sim._shot_blocks(previous, Vector3(0.7, 0.5, 0))
+	runner.check(_event(sim, "shot_block").is_empty(), "stale shot cannot block")
+	runner.check(TackleContact.shot_contact(Vector3(0.3, 0.5, 0), Vector3(0.7, 0.5, 0), Vector2.ZERO, Vector2.ZERO) < 0.0, "outgoing ball not blocked again")
+
+
+func test_standing_contest_respects_relative_momentum() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	var defender := sim.players[1] as SimPlayer
+	var carrier := sim.players[7] as SimPlayer
+	defender.pos = Vector2.ZERO
+	var at := Vector2(0.5, 0)
+	carrier.vel = Vector2.RIGHT * 5.0
+	defender.vel = Vector2.ZERO
+	var escaping := TackleContact.approach_factor(defender, carrier, at)
+	defender.vel = Vector2.RIGHT * 6.0
+	runner.check(escaping < TackleContact.approach_factor(defender, carrier, at), "closing defender has better access")
+	runner.check(escaping >= 0.78 and TackleContact.approach_factor(defender, carrier, at) <= 1.0, "bounded modifier without new reach")

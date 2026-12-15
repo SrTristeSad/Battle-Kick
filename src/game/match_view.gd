@@ -510,6 +510,11 @@ func _handle_events() -> void:
 				var receiver := sim.players[int(e["by"])] as SimPlayer
 				if sim.team_has_human(receiver.team):
 					_combat_popup(receiver.pos, "TABELINHA", Color("a5e9f3"))
+			"shot_block":
+				var defender := sim.players[int(e["by"])] as SimPlayer
+				if sim.team_has_human(defender.team):
+					_combat_popup(defender.pos, "CHUTE BLOQUEADO", Color("a5e9f3"))
+				arena.cheer(0.25, defender.team)
 			"tackle":
 				if bool(e.get("won_ball", true)):
 					var defender := sim.players[int(e["by"])] as SimPlayer

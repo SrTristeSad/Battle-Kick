@@ -286,6 +286,28 @@ func clear_transient_pose() -> void:
 	combat_blocking = false
 
 
+func reset_presentation() -> void:
+	# A replay starts at another point in time. Never inherit a celebration,
+	# kick, guard or blend from the live frame that was just on screen.
+	clear_transient_pose()
+	set_power_visual(false)
+	ov_w = 0.0
+	tilt = 0.0
+	oneshot = ""
+	oneshot_t = 0.0
+	oneshot_min = 0.0
+	last_state = -1
+	last_anim = -1
+	cur = ""
+	locomotion_clip = "Idle"
+	if overlay != null:
+		overlay.set_rot([], 0.0)
+	if anim != null:
+		anim.stop()
+		anim.speed_scale = 1.0
+		_play("Idle", 0.0)
+
+
 ## Applies a pose. state/anim/state_t come from SimPlayer (or a replay snapshot).
 ## Motion-capture one-shots are started on state changes; locomotion loops fill the rest.
 func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: float, state_t: float, dt: float) -> void:

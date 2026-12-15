@@ -18,6 +18,10 @@ var end_dir := 1.0
 var _framed := false
 var _last_mode := -1
 var _distance := 14.0
+var _zoom_hold := 0.0
+var _shake_clock := 0.0
+const ZOOM_HOLD_TIME := 0.25
+const ZOOM_DEADBAND := 0.025
 
 
 func _ready() -> void:
@@ -125,6 +129,26 @@ func follow(target: Vector3, dt: float) -> void:
 	frame_action(PackedVector3Array([target - Vector3(5, 0, 2.7), target + Vector3(5, 2, 2.7)]), dt)
 
 
+static func tracking_center(current: Vector3, desired: Vector3, dt: float) -> Vector3:
+	# Catch up faster to long passes and switches, but keep short movement
+	# smooth. This reduces extra widening caused solely by a lagging centre.
+	var gap := current.distance_to(desired)
+	var rate := 7.0 + clampf(gap - 1.0, 0.0, 8.0) * 1.5
+	return current.lerp(desired, 1.0 - exp(-maxf(dt, 0.0) * rate))
+
+
+static func advance_zoom(current: float, desired: float, required: float, dt: float, hold: float) -> Vector2:
+	# Protect every important point immediately. Delay narrowing after a
+	# wide frame so a sequence of passes does not make the lens pump.
+	if required > current:
+		return Vector2(required * 1.015, ZOOM_HOLD_TIME)
+	var remaining := maxf(0.0, hold - maxf(dt, 0.0))
+	if remaining > 0.0 or absf(current - desired) <= maxf(desired, 0.01) * ZOOM_DEADBAND:
+		return Vector2(current, remaining)
+	var next := maxf(required, lerpf(current, desired, 1.0 - exp(-maxf(dt, 0.0) * 1.75)))
+	return Vector2(next, remaining)
+
+
 func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false) -> void:
 	if points.is_empty():
 		return
@@ -144,23 +168,26 @@ func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false
 		focus = center
 		_distance = desired
 		size = desired_size
+		_zoom_hold = 0.0
 	else:
-		# Follow quickly but ease zoom-in. Widen only enough to protect the
-		# relevant points from clipping while the tracking centre catches up.
-		focus = focus.lerp(center, 1.0 - exp(-maxf(dt, 0.0) * 7.0))
+		focus = tracking_center(focus, center, dt)
 		if orthographic:
 			var safe_size := required_size(points, focus, axes, aspect, desired_size)
-			size = maxf(safe_size, lerpf(size, desired_size, 1.0 - exp(-maxf(dt, 0.0) * 1.75)))
+			var zoom := advance_zoom(size, desired_size, safe_size, dt, _zoom_hold)
+			size = zoom.x
+			_zoom_hold = zoom.y
 		else:
 			var safe_distance := required_distance(points, focus, axes, aspect, vertical_fov, desired)
-			_distance = maxf(safe_distance, lerpf(_distance, desired, 1.0 - exp(-maxf(dt, 0.0) * 1.75)))
+			var zoom := advance_zoom(_distance, desired, safe_distance, dt, _zoom_hold)
+			_distance = zoom.x
+			_zoom_hold = zoom.y
 	_framed = true
 	_last_mode = mode
-	shake = maxf(0.0, shake - dt * 2.5)
+	shake = maxf(0.0, shake - maxf(dt, 0.0) * 2.5)
+	_shake_clock = fposmod(_shake_clock + maxf(dt, 0.0), TAU)
 	var offset := Vector3.ZERO
 	if shake > 0.0:
-		var t := Time.get_ticks_msec() / 1000.0
-		offset = (axes.x * sin(t * 47.0) + axes.y * cos(t * 39.0)) * minf(shake, 0.35) * 0.06
+		offset = (axes.x * sin(_shake_clock * 47.0) + axes.y * cos(_shake_clock * 39.0)) * minf(shake, 0.35) * 0.06
 	global_transform = Transform3D(axes, focus + axes.z * (58.0 if orthographic else _distance) + offset)
 
 

@@ -30,6 +30,7 @@ var paused := false
 var in_replay := false
 var replay_frames: Array = []
 var replay_pos := 0.0
+const REPLAY_SPEED := 0.6
 var replay_pending := false
 var replay_cam_saved := 0
 var done := false
@@ -612,13 +613,15 @@ func _process_body(dt: float) -> void:
 	if not paused and not done and _camera_key():
 		_cycle_camera()
 	if in_replay:
-		replay_pos += dt * 60.0 * 0.6
+		replay_pos += dt * 60.0 * REPLAY_SPEED
 		if router.any_button_pressed(devices) and replay_pos > 30.0:
 			_end_replay()
 		elif replay_pos >= replay_frames.size() - 1:
 			_end_replay()
 		else:
-			_pose_from_snapshot(replay_frames[int(replay_pos)], dt)
+			var index := int(replay_pos)
+			var frame := MatchSim.interpolate_replay(replay_frames[index], replay_frames[index + 1], replay_pos - float(index), views.size())
+			_pose_from_snapshot(frame, dt * REPLAY_SPEED)
 	else:
 		var f := Engine.get_physics_interpolation_fraction() if not (paused or done) else 1.0
 		var tp := Time.get_ticks_usec() if _profiling else 0
@@ -641,7 +644,7 @@ func _process_body(dt: float) -> void:
 		second_traffic_car.present(traffic_now and sim.traffic_count == 2, sim.traffic_car_x(1), sim.traffic_vehicle_direction(1), sim.traffic_car_z(1))
 	if arena.neighborhood_near != null:
 		arena.neighborhood_near.hide()
-	cam.frame_action(_camera_points(bp, traffic_now), 0.0 if paused or done else dt)
+	cam.frame_action(_camera_points(bp, traffic_now), dt if in_replay or (not paused and not done) else 0.0)
 	_update_mouse_anchor()
 	var cp := OS.get_environment("OP_CAMPOS")
 	if cp != "":
@@ -654,7 +657,8 @@ func _process_body(dt: float) -> void:
 	hud.update_ability(sim, not in_replay and not paused and not done and not traffic_now)
 	hud.update_radar(sim, not in_replay and not paused and not done and not traffic_now, dt)
 	hud.update_play_guide(sim, cam, views, bp, not in_replay and not paused and not done and not traffic_now and sim.phase == C.PH_PLAY and not sim.humans.is_empty(), Game.settings.get("pass_indicator", true))
-	ball_view.set_fire(not paused and not done and not in_replay and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id, dt)
+	if not in_replay:
+		ball_view.set_fire(not paused and not done and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id, dt)
 
 
 var _cam_key_prev := false
@@ -741,21 +745,39 @@ func _pose_traffic(dt: float) -> void:
 
 func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 	var bp := Vector3(s[0], s[1], s[2])
-	var prev := ball_view.mesh.position
-	ball_view.show_at(bp, (bp - prev) / maxf(dt, 0.001) * 0.6, dt)
-	var i := 5
-	for k in sim.players.size():
+	var effect_offset := MatchSim.replay_effect_offset(views.size())
+	var effects := MatchSim.replay_has_effects(s, views.size())
+	var velocity := Vector3.ZERO
+	var owner := -1
+	var fire := false
+	if effects:
+		fire = s[effect_offset] > 0.5
+		owner = int(s[effect_offset + 1])
+		velocity = Vector3(s[effect_offset + 2], s[effect_offset + 3], s[effect_offset + 4])
+	var i := MatchSim.REPLAY_HEADER
+	for k in views.size():
 		var v := views[k] as PlayerView
-		if sim.field_type == C.FIELD_STREET:
-			v.visible = (sim.players[k] as SimPlayer).active
-			if not v.visible:
-				i += 7
-				continue
-		v.clear_transient_pose()
-		v.set_power_visual(false)
-		v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt * 0.6)
-		v.set_controller(-1)
-		i += 7
+		var e := effect_offset + MatchSim.REPLAY_EFFECT_HEADER + k * MatchSim.REPLAY_EFFECT_STRIDE
+		v.visible = v.model != null and (s[e] > 0.5 if effects else (sim.players[k] as SimPlayer).active)
+		if v.visible:
+			v.combat_blocking = effects and s[e + 2] > 0.5
+			v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt)
+			v.set_power_visual(effects and s[e + 1] > 0.5, s[i + 5], dt)
+			v.set_controller(-1)
+			if owner == k and int(s[i + 3]) == C.ST_HOLD:
+				bp = v.hands_pos()
+		i += MatchSim.REPLAY_PLAYER_STRIDE
+	ball_view.show_at(bp, velocity, dt)
+	ball_view.set_fire(fire, dt)
+
+
+func _reset_replay_presentation() -> void:
+	ball_view.set_fire(false)
+	cam.shake = 0.0
+	for obj in views:
+		var v := obj as PlayerView
+		if v.model != null:
+			v.reset_presentation()
 
 
 func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
@@ -862,8 +884,11 @@ func _start_replay(frames: Array) -> void:
 	hud.replay_lbl.visible = true
 	replay_cam_saved = cam.mode
 	cam.mode = CameraRig.CAM_LOW if cam.mode != CameraRig.CAM_LOW else CameraRig.CAM_BROADCAST
+	_reset_replay_presentation()
 	var s: PackedFloat32Array = frames[0]
+	_pose_from_snapshot(s, 0.0)
 	cam.snap_to(Vector3(s[0], 0, s[2]))
+	cam.frame_action(_camera_points(ball_view.mesh.position, false), 0.0, true)
 	if OS.get_environment("OP_SHOT_ON") == "replay":
 		Game.capture_in(90)
 
@@ -873,6 +898,11 @@ func _end_replay() -> void:
 	in_replay = false
 	hud.replay_lbl.visible = false
 	cam.mode = replay_cam_saved
+	replay_frames.clear()
+	_reset_replay_presentation()
+	_pose_from_sim(1.0, 0.0)
+	cam.snap_to(sim.ball.pos)
+	cam.frame_action(_camera_points(ball_view.mesh.position, sim.phase == C.PH_TRAFFIC), 0.0, true)
 	hud.update_interruption(false, false)
 	if paused:
 		hud.show_pause(true, CameraRig.NAMES[cam.mode])
@@ -915,7 +945,7 @@ func _cycle_camera() -> void:
 	hud.flash("", "Câmera: " + CameraRig.NAMES[cam.mode], 1.0)
 	if paused:
 		hud.show_pause(true, CameraRig.NAMES[cam.mode])
-	if Game:
+	if Game and not in_replay:
 		Game.settings["camera_street" if sim.field_type == C.FIELD_STREET else "camera_court"] = cam.mode
 		if sim.field_type == C.FIELD_COURT:
 			Game.settings["camera"] = cam.mode

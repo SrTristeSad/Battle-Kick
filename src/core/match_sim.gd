@@ -70,6 +70,11 @@ var chase_order: Array = [[], []]
 const REPLAY_TICKS := int(C.REPLAY_SECONDS * 60.0) + 120
 var replay_buf: Array = []
 var replay_head: int = 0
+var replay_fire_touch := -1
+const REPLAY_HEADER := 5
+const REPLAY_PLAYER_STRIDE := 7
+const REPLAY_EFFECT_HEADER := 5 # fire, owner, velocity xyz
+const REPLAY_EFFECT_STRIDE := 3 # active, power, guard
 
 const PATH_N := 40
 const PATH_DT := 0.05
@@ -138,6 +143,7 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 		humans.append({"id": int(h["id"]), "team": int(h["team"]), "player": -1, "input": InputFrame.new(), "switch_cd": 0.0})
 	replay_buf.clear()
 	replay_head = 0
+	replay_fire_touch = -1
 	start_kickoff(int(opts.get("kickoff", 0)))
 
 
@@ -1011,6 +1017,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 		shot_live = false
 	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index})
 	if kind == "fire_shot":
+		replay_fire_touch = touch_id
 		events.append({"type": "fire_shot", "by": p.index, "touch_id": touch_id})
 
 
@@ -2425,15 +2432,74 @@ func _goal_tick(dt: float) -> void:
 
 # ------------------------------------------------------------------ replay
 
+static func replay_effect_offset(count: int) -> int:
+	return REPLAY_HEADER + count * REPLAY_PLAYER_STRIDE
+
+
+static func replay_has_effects(frame: PackedFloat32Array, count: int) -> bool:
+	return frame.size() >= replay_effect_offset(count) + REPLAY_EFFECT_HEADER + count * REPLAY_EFFECT_STRIDE
+
+
+static func interpolate_replay(first: PackedFloat32Array, second: PackedFloat32Array, fraction: float, count: int) -> PackedFloat32Array:
+	# Keep the old snapshot fields intact. Interpolate kinematics, never
+	# blend discrete states, possession, power flags or inactive players.
+	var f := clampf(fraction, 0.0, 1.0)
+	if f <= 0.0 or first.size() != second.size() or first.size() < replay_effect_offset(count):
+		return first
+	if f >= 1.0:
+		return second
+	if int(first[4]) != int(second[4]):
+		return first
+	var frame := first.duplicate()
+	var a := Vector3(first[0], first[1], first[2])
+	var b := Vector3(second[0], second[1], second[2])
+	# Kickoff and restart teleports must not create a flying ball or athlete.
+	if a.distance_to(b) <= 3.0:
+		var at := a.lerp(b, f)
+		frame[0] = at.x
+		frame[1] = at.y
+		frame[2] = at.z
+		frame[3] = lerpf(first[3], second[3], f)
+	var effects := replay_has_effects(first, count)
+	var offset := replay_effect_offset(count)
+	if effects and first[offset + 1] == second[offset + 1]:
+		for j in range(2, 5):
+			frame[offset + j] = lerpf(first[offset + j], second[offset + j], f)
+	for k in count:
+		var i := REPLAY_HEADER + k * REPLAY_PLAYER_STRIDE
+		var e := offset + REPLAY_EFFECT_HEADER + k * REPLAY_EFFECT_STRIDE
+		if effects and (first[e] < 0.5 or second[e] < 0.5):
+			continue
+		var from := Vector2(first[i], first[i + 1])
+		var to := Vector2(second[i], second[i + 1])
+		if from.distance_to(to) > 2.5:
+			continue
+		var pos := from.lerp(to, f)
+		frame[i] = pos.x
+		frame[i + 1] = pos.y
+		frame[i + 2] = lerp_angle(first[i + 2], second[i + 2], f)
+		frame[i + 5] = lerpf(first[i + 5], second[i + 5], f)
+		if first[i + 3] == second[i + 3] and first[i + 4] == second[i + 4]:
+			frame[i + 6] = lerpf(first[i + 6], second[i + 6], f)
+	return frame
+
+
 func _record() -> void:
 	var snap := PackedFloat32Array()
-	snap.resize(5 + players.size() * 7)
+	var effect_offset := replay_effect_offset(players.size())
+	snap.resize(effect_offset + REPLAY_EFFECT_HEADER + players.size() * REPLAY_EFFECT_STRIDE)
 	snap[0] = ball.pos.x
 	snap[1] = ball.pos.y
 	snap[2] = ball.pos.z
 	snap[3] = ball.spin
 	snap[4] = float(phase)
-	var i := 5
+	snap[effect_offset] = float(phase == C.PH_PLAY and shot_live and ball.owner < 0 and replay_fire_touch == touch_id)
+	snap[effect_offset + 1] = float(ball.owner)
+	snap[effect_offset + 2] = ball.vel.x
+	snap[effect_offset + 3] = ball.vel.y
+	snap[effect_offset + 4] = ball.vel.z
+	var i := REPLAY_HEADER
+	var e := effect_offset + REPLAY_EFFECT_HEADER
 	for sp in players:
 		var p := sp as SimPlayer
 		snap[i] = p.pos.x
@@ -2443,7 +2509,12 @@ func _record() -> void:
 		snap[i + 4] = float(p.anim)
 		snap[i + 5] = p.vel.length()
 		snap[i + 6] = p.state_t
-		i += 7
+		var winding_fire := p.power_kind == C.POWER_FIRE and p.state == C.ST_KICK and p.kick_t > 0.0 and p.pending_kind == "fire_shot" and ball.owner == p.index
+		snap[e] = float(p.active)
+		snap[e + 1] = float(street_combat and phase == C.PH_PLAY and (p.power_t > 0.0 or winding_fire))
+		snap[e + 2] = float(street_combat and phase == C.PH_PLAY and p.blocking)
+		i += REPLAY_PLAYER_STRIDE
+		e += REPLAY_EFFECT_STRIDE
 	if replay_buf.size() < REPLAY_TICKS:
 		replay_buf.append(snap)
 	else:

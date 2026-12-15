@@ -584,6 +584,13 @@ func _play_tick(dt: float) -> void:
 		var sp := p as SimPlayer
 		if sp.active:
 			_update_state(sp, dt)
+	# Sample the actual pre-integration positions only for interactive
+	# games. CPU-only simulations retain the original tackle ordering.
+	var slide_before: Array[Vector2] = []
+	var ball_before := ball.pos
+	if not humans.is_empty():
+		for obj in players:
+			slide_before.append((obj as SimPlayer).pos)
 	_integrate_players(dt)
 	# ball
 	if ball.owner >= 0:
@@ -597,8 +604,16 @@ func _play_tick(dt: float) -> void:
 	if ball.out_of_play:
 		_start_street_restart()
 		return
+	var owner_before_aerials := ball.owner
+	var touch_before_aerials := touch_id
 	_aerials()
-	_slides()
+	# A new aerial contact starts a new path, never sweep across a
+	# discontinuity belonging to the earlier touch.
+	if touch_id != touch_before_aerials or ball.owner != owner_before_aerials:
+		ball_before = ball.pos
+	_slides(slide_before, ball_before)
+	if phase != C.PH_PLAY:
+		return # a whistle ends this tick's possession contests
 	_keeper_saves()
 	_acquire()
 	_steals(dt)
@@ -1715,29 +1730,40 @@ func _steals(dt: float) -> void:
 	if c.state == C.ST_HOLD or c.steal_guard > 0.0:
 		return
 	var bf := ball_flat()
+	var interactive := not humans.is_empty()
+	var candidates: Array[SimPlayer] = []
 	for so in players:
 		var o := so as SimPlayer
 		if o.team == c.team or not o.can_act() or o.is_gk() or o.touch_cd > 0.0:
 			continue
 		if o.pos.distance_to(bf) > C.STEAL_DIST:
 			continue
+		candidates.append(o)
+	if interactive and candidates.size() > 1:
+		# Test the best exposed-foot opportunity first, not array order.
+		candidates.sort_custom(func(a, b):
+			var left := TackleContact.access(a, bf)
+			var right := TackleContact.access(b, bf)
+			return a.index < b.index if is_equal_approx(left, right) else left > right)
+	for o in candidates:
 		var mult: float = 1.0 if o.human >= 0 else float(level(o.team)["steal"])
 		var att := float(o.data.stat("tkl")) + 5.0
 		var dfn := float(c.data.stat("pas") + c.data.stat("spd")) * 0.5 + 5.0
 		var rate := C.STEAL_RATE * mult * att / dfn
 		if field_type == C.FIELD_STREET:
 			rate *= _street_steal_multiplier(c, o, bf)
+		if interactive:
+			rate *= TackleContact.access(o, bf)
 		if c.skill_t > 0.0:
 			rate *= C.SKILL_STEAL_MUL
 		if rng.randf() < 1.0 - exp(-rate * dt):
 			c.touch_cd = 0.4
 			_gain(o)
+			_invalidate_tackle_path()
 			o.steal_guard = 0.5
-			stats[o.team]["tackles"] += 1
-			pstats[o.index]["tackles"] += 1
-			if street_combat:
-				o.gain_power(C.POWER_TACKLE_GAIN)
-			events.append({"type": "tackle", "by": o.index})
+			_credit_tackle(o)
+			events.append({"type": "tackle", "by": o.index, "victim": c.index,
+				"slide": false, "won_ball": true, "position": C.v3(bf, ball.pos.y)})
 			return
 
 
@@ -1878,62 +1904,119 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 	return true
 
 
-func _slides() -> void:
+func _invalidate_tackle_path() -> void:
+	# A tackle is a new contact. Do not keep the previous pass's receiver,
+	# fire-shot token or shot attribution after the ball changes hands.
+	touch_id += 1
+	pass_from = -1
+	pass_target = -1
+	pass_t = 0.0
+	visual_pass_from = -1
+	visual_pass_target = -1
+	visual_pass_touch = -1
+	visual_pending_kicker = -1
+	visual_pending_receiver = -1
+	report_shooter = -1
+	report_shot_touch = -1
+	shot_live = false
+
+
+func _credit_tackle(p: SimPlayer) -> void:
+	stats[p.team]["tackles"] += 1
+	pstats[p.index]["tackles"] += 1
+	if street_combat:
+		p.gain_power(C.POWER_TACKLE_GAIN)
+
+
+func _slide_protected(p: SimPlayer) -> bool:
+	return not p.active or p.state == C.ST_DOWN or p.state == C.ST_HOLD or (street_combat and p.combat_protected())
+
+
+func _slides(previous: Array[Vector2] = [], prior_ball: Vector3 = Vector3.ZERO) -> void:
+	var interactive := not humans.is_empty()
+	var sampled := interactive and previous.size() == players.size()
 	for sp in players:
 		var p := sp as SimPlayer
-		if p.state != C.ST_SLIDE or p.slide_done:
+		if not p.active or p.state != C.ST_SLIDE or p.slide_done:
 			continue
-		var hp := p.pos + p.facing * 0.5
-		# ball
+		var hp := p.pos + p.facing * TackleContact.FOOT_OFFSET
+		var foot_before := TackleContact.continuous(previous[p.index] + p.facing * TackleContact.FOOT_OFFSET, hp) if sampled else hp
 		var bf := ball_flat()
+		var bf_before := TackleContact.continuous(Vector2(prior_ball.x, prior_ball.z), bf) if sampled else bf
 		var owner_team := possession_team()
-		if ball.pos.y < 0.6 and hp.distance_to(bf) < C.SLIDE_REACH and owner_team != p.team:
-			var victim: SimPlayer = null
-			if ball.owner >= 0:
-				victim = players[ball.owner] as SimPlayer
-				if street_combat and victim.combat_protected():
-					p.slide_done = true
-					continue
-				var behind := (victim.pos - p.pos).dot(victim.facing) > 0.2 and p.facing.dot(victim.facing) > 0.4
-				if fouls_on and behind:
-					p.slide_done = true
-					victim.knock_down()
-					_foul(p, victim, true)
-					return
-				victim.knock_down()
-				stats[p.team]["tackles"] += 1
-				pstats[p.index]["tackles"] += 1
-				if street_combat:
-					p.gain_power(C.POWER_TACKLE_GAIN)
+		var owner: SimPlayer = players[ball.owner] as SimPlayer if ball.owner >= 0 else null
+		var ball_time := -1.0
+		if ball.pos.y < TackleContact.MAX_BALL_HEIGHT and owner_team != p.team:
+			ball_time = TackleContact.first_contact(foot_before, hp, bf_before, bf, C.SLIDE_REACH)
+			if ball_time >= 0.0 and owner != null and _slide_protected(owner):
+				p.slide_done = true
+				continue
+		var body: SimPlayer = null
+		var body_time := -1.0
+		var owner_body_time := -1.0
+		for so in players:
+			var o := so as SimPlayer
+			if o.team == p.team or _slide_protected(o):
+				continue
+			var old := TackleContact.continuous(previous[o.index], o.pos) if sampled else o.pos
+			var contact := TackleContact.first_contact(foot_before, hp, old, o.pos, TackleContact.BODY_REACH)
+			if contact < 0.0:
+				continue
+			if o == owner:
+				owner_body_time = contact
+			if body == null or contact < body_time:
+				body = o
+				body_time = contact
+		var clean := ball_time >= 0.0 and (not interactive or TackleContact.ball_first(ball_time, body_time, body == owner))
+		if clean:
 			p.slide_done = true
+			if owner != null:
+				var behind := TackleContact.behind(p, owner)
+				# Preserve the existing foul/card rules for a tackle from
+				# behind. A real ball-only contact otherwise avoids a fall.
+				if fouls_on and behind:
+					owner.knock_down()
+					_foul(p, owner, true)
+					return
+				if not interactive or owner_body_time >= 0.0:
+					owner.knock_down()
+				elif owner.skill_dribble:
+					owner.cancel_skill()
+				if interactive:
+					owner.touch_cd = maxf(owner.touch_cd, 0.4)
+				_credit_tackle(p)
 			var dir := p.facing.rotated(rng.randf_range(-0.45, 0.45))
 			var spd := 7.0 + p.data.stat("tkl") * 0.25
+			var contact_at := bf_before.lerp(bf, ball_time)
 			ball.owner = -1
 			ball.vel = Vector3(dir.x * spd, 1.2, dir.y * spd)
 			ball.last_touch = p.index
-			touch_id += 1
-			shot_live = false
-			events.append({"type": "tackle", "by": p.index, "slide": true})
+			_invalidate_tackle_path()
+			if interactive:
+				p.touch_cd = maxf(p.touch_cd, 0.18)
+			events.append({"type": "tackle", "by": p.index, "slide": true,
+				"won_ball": owner != null, "position": C.v3(contact_at, ball.pos.y)})
+			# Later slides must sample the new touch at its actual position.
+			prior_ball = ball.pos
 			continue
-		# bodies: taking the man without the ball
-		for so in players:
-			var o := so as SimPlayer
-			if o.team == p.team or not o.active or o.state == C.ST_DOWN:
-				continue
-			if street_combat and o.combat_protected():
-				continue
-			if o.pos.distance_to(hp) < 0.75:
-				o.knock_down()
-				p.slide_done = true
-				events.append({"type": "trip", "by": p.index})
-				if fouls_on:
-					var behind := (o.pos - p.pos).dot(o.facing) > 0.2 and p.facing.dot(o.facing) > 0.4
-					_foul(p, o, behind)
-					return
-				if ball.owner == o.index:
-					ball.owner = -1
-					ball.vel = C.v3(p.facing * 4.0, 1.0)
-				break
+		if body == null:
+			continue
+		# Body-first contact is not a successful steal. Street mode keeps
+		# its original no-whistle rules, but never awards a fake tackle.
+		body.knock_down()
+		p.slide_done = true
+		events.append({"type": "trip", "by": p.index, "victim": body.index,
+			"position": C.v3(body.pos, 0.35)})
+		if fouls_on:
+			_foul(p, body, TackleContact.behind(p, body))
+			return
+		if ball.owner == body.index:
+			ball.owner = -1
+			ball.vel = C.v3(p.facing * 4.0, 1.0)
+			# The defender hit the athlete, not the ball; preserve the
+			# actual last toucher but invalidate the previous trajectory.
+			_invalidate_tackle_path()
+			prior_ball = ball.pos
 
 
 # ------------------------------------------------------------------ fouls and set pieces

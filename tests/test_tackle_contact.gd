@@ -1,0 +1,136 @@
+extends RefCounted
+var runner
+
+
+func _sim(field: int, fouls: bool = false) -> MatchSim:
+	var teams := TeamFactory.quick_pair(214)
+	var sim := MatchSim.new()
+	sim.setup(teams[0], teams[1], {"field_type": field, "street_combat": true, "traffic": false,
+		"humans": [{"id": 0, "team": 0}], "fouls": fouls})
+	sim.phase = C.PH_PLAY
+	sim.fouls_on = fouls
+	for obj in sim.players:
+		var p := obj as SimPlayer
+		p.pos = Vector2(-10, -3)
+		p.vel = Vector2.ZERO
+		p.set_state(C.ST_RUN, 0.0)
+		p.combat_guard_t = 0.0
+		p.touch_cd = 0.0
+		p.steal_guard = 0.0
+	sim.events.clear()
+	return sim
+
+
+func _event(sim: MatchSim, kind: String) -> Dictionary:
+	for event in sim.events:
+		if event["type"] == kind:
+			return event
+	return {}
+
+
+func test_swept_contact_uses_relative_motion_and_entry_order() -> void:
+	var a := TackleContact.first_contact(Vector2.ZERO, Vector2(2, 0), Vector2(1, 0), Vector2(1, 0), 0.25)
+	runner.check(is_equal_approx(a, 0.375), "crossing between endpoints detected")
+	var b := TackleContact.first_contact(Vector2.ZERO, Vector2(1, 0), Vector2(1, 0), Vector2(2, 0), 0.25)
+	runner.check(b < 0.0, "target moving away never contacted")
+	runner.check(not TackleContact.ball_first(0.7, 0.2, true) and TackleContact.ball_first(0.2, 0.7, true), "actual order decides")
+	runner.check(TackleContact.ball_first(0.31, 0.29, true) and not TackleContact.ball_first(0.31, 0.29, false), "small tie tolerance only for carrier")
+	runner.check(TackleContact.continuous(Vector2(-20, 0), Vector2.ZERO) == Vector2.ZERO, "teleport not swept")
+
+
+func test_clean_slide_releases_ball_without_remote_knockdown() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var tackler := sim.players[1] as SimPlayer
+		var carrier := sim.players[7] as SimPlayer
+		tackler.pos = Vector2.ZERO
+		carrier.pos = Vector2(1.65, 0)
+		carrier.facing = Vector2.LEFT
+		sim.ball.owner = carrier.index
+		sim.ball.last_touch = carrier.index
+		sim.ball.pos = Vector3(1.0, C.BALL_R, 0)
+		sim.pass_target = carrier.index
+		sim.visual_pass_touch = sim.touch_id
+		var touch := sim.touch_id
+		var power := tackler.power
+		sim.start_slide(tackler, Vector2.RIGHT)
+		sim._slides()
+		runner.check(sim.ball.owner == -1 and sim.ball.last_touch == tackler.index and carrier.state == C.ST_RUN, "ball-only contact does not knock down distant carrier")
+		runner.check(int(sim.stats[0]["tackles"]) == 1 and int(sim.pstats[tackler.index]["tackles"]) == 1, "exactly one tackle credited")
+		runner.check(tackler.power >= power and sim.touch_id == touch + 1 and sim.pass_target == -1 and sim.visual_pass_touch == -1, "reward and trajectory updated")
+		var event := _event(sim, "tackle")
+		runner.check(bool(event.get("won_ball", false)) and event.get("position") == Vector3(1.0, C.BALL_R, 0), "actual contact metadata")
+		sim._slides()
+		runner.check(int(sim.stats[0]["tackles"]) == 1 and sim.touch_id == touch + 1, "no duplicate reward")
+
+
+func test_body_first_is_not_a_clean_tackle() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field, field == C.FIELD_COURT)
+		var tackler := sim.players[1] as SimPlayer
+		var carrier := sim.players[7] as SimPlayer
+		tackler.pos = Vector2.ZERO
+		carrier.pos = Vector2(0.9, 0)
+		carrier.facing = Vector2.RIGHT
+		sim.ball.owner = carrier.index
+		sim.ball.last_touch = carrier.index
+		sim.ball.pos = Vector3(1.5, C.BALL_R, 0)
+		var power := tackler.power
+		sim.start_slide(tackler, Vector2.RIGHT)
+		sim._slides()
+		runner.check(not _event(sim, "trip").is_empty() and _event(sim, "tackle").is_empty(), "body hit is not tackle")
+		runner.check(int(sim.stats[0]["tackles"]) == 0 and tackler.power == power, "no false statistic or power")
+		if field == C.FIELD_COURT:
+			runner.check(sim.phase == C.PH_SETPIECE and not _event(sim, "foul").is_empty(), "court whistle")
+		else:
+			runner.check(sim.phase == C.PH_PLAY and sim.ball.owner == -1 and sim.ball.last_touch == carrier.index, "street collision preserves actual last touch")
+
+
+func test_slide_respects_height_inactive_players_and_protected_keeper() -> void:
+	var sim := _sim(C.FIELD_COURT)
+	var tackler := sim.players[1] as SimPlayer
+	tackler.pos = Vector2.ZERO
+	sim.ball.owner = -1
+	sim.ball.pos = Vector3(0.6, 1.2, 0)
+	sim.start_slide(tackler, Vector2.RIGHT)
+	sim._slides()
+	runner.check(not tackler.slide_done and _event(sim, "tackle").is_empty(), "cannot tackle airborne ball")
+	sim.ball.pos.y = C.BALL_R
+	tackler.active = false
+	sim._slides()
+	runner.check(_event(sim, "tackle").is_empty(), "inactive player cannot tackle")
+	tackler.active = true
+	var keeper := sim.players[6] as SimPlayer
+	keeper.pos = Vector2(0.6, 0)
+	keeper.set_state(C.ST_HOLD, 1.0)
+	sim.ball.owner = keeper.index
+	sim._slides()
+	runner.check(sim.ball.owner == keeper.index and keeper.state == C.ST_HOLD, "held ball protected")
+
+
+func test_steal_opportunities_are_bounded_and_reward_once() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	var a := sim.players[1] as SimPlayer
+	a.pos = Vector2.ZERO
+	a.facing = Vector2.RIGHT
+	var at := Vector2(0.4, 0)
+	var exposed := TackleContact.access(a, at)
+	a.facing = Vector2.LEFT
+	var back := TackleContact.access(a, at)
+	runner.check(exposed == 1.0 and back > 0.0 and back < exposed, "facing is a soft modifier")
+	runner.check(TackleContact.access(a, Vector2(3, 0)) == 0.0, "no increased reach")
+	a.facing = Vector2.RIGHT
+	var rival := sim.players[7] as SimPlayer
+	rival.pos = Vector2(1.0, 0)
+	sim.ball.owner = rival.index
+	sim.ball.last_touch = rival.index
+	sim.ball.pos = C.v3(at, C.BALL_R)
+	sim.pass_target = rival.index
+	var before := sim.touch_id
+	# A deliberately long direct call makes the existing stochastic rate
+	# effectively certain without introducing a simulation cheat.
+	sim._steals(100.0)
+	runner.check(sim.ball.owner == a.index and sim.touch_id == before + 1 and sim.pass_target == -1, "real steal invalidates old trajectory")
+	runner.check(int(sim.stats[0]["tackles"]) == 1 and rival.state == C.ST_RUN, "standing steal not a knockdown")
+	sim._steals(100.0)
+	runner.check(int(sim.stats[0]["tackles"]) == 1 and sim.touch_id == before + 1, "fresh possession protected as before")

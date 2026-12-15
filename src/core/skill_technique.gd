@@ -26,7 +26,8 @@ static func name_for(kind: int) -> String:
 
 
 static func side_for(facing: Vector2, direction: Vector2, slot: int) -> float:
-	var side := facing.cross(direction)
+	# Keep the sign convention of the original rig and receive events.
+	var side := facing.orthogonal().dot(direction)
 	return signf(side) if absf(side) > 0.05 else (1.0 if slot % 2 == 0 else -1.0)
 
 

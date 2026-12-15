@@ -42,10 +42,12 @@ func _piece(mesh: Mesh, color: Color) -> MeshInstance3D:
 
 func present(active: bool, speed: float, dt: float) -> void:
 	if not active:
-		elapsed = 0.0
-		hide()
+		if visible:
+			elapsed = 0.0
+			hide()
 		return
-	show()
+	if not visible:
+		show()
 	elapsed += clampf(dt, 0.0, 0.1)
 	var size := 0.83 if compact else 1.0
 	var pulse := 1.0 + 0.12 * sin(elapsed * 8.0)

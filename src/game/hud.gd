@@ -51,6 +51,11 @@ var ability_status: Label
 var ability_fills: Array[StyleBoxFlat] = []
 var radar: MatchRadar
 var play_guide: PlayGuide
+var _score_key := Vector2i(-1, -1)
+var _clock_key := -999
+var _ability_kind := -1
+var _ability_player := -1
+var _ability_percent := -1
 
 
 func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = false) -> void:
@@ -300,13 +305,22 @@ func _build_combat_bars(count: int) -> void:
 
 
 func update_combat(sim: MatchSim, camera: Camera3D, views: Array, show_bars: bool) -> void:
+	if not show_bars:
+		for bar in combat_bars:
+			if bar.visible:
+				bar.hide()
+		return
 	var area := _safe_area()
 	for i in combat_bars.size():
 		var bar := combat_bars[i]
 		var p := sim.players[i] as SimPlayer
+		if not p.active or p.human >= 0 or (p.resistance >= C.COMBAT_MAX - 0.5 and not p.blocking):
+			if bar.visible:
+				bar.hide()
+			continue
 		var v := views[i] as PlayerView
 		var world_pos := v.global_position + Vector3(0, 2.05, 0)
-		bar.visible = show_bars and p.active and p.human < 0 and not camera.is_position_behind(world_pos) and (p.resistance < C.COMBAT_MAX - 0.5 or p.blocking)
+		bar.visible = not camera.is_position_behind(world_pos)
 		if not bar.visible:
 			continue
 		bar.value = p.resistance
@@ -384,15 +398,26 @@ func update_ability(sim: MatchSim, show_panel: bool) -> void:
 		status = "CARREGANDO"
 	elif p.power_kind == C.POWER_FIRE and sim.ball.owner != idx:
 		status = "SEM BOLA"
-	var power_names := ["FORÇA", "VELOCIDADE", "CHUTE DE FOGO"]
-	player_label.text = "%s  ·  %s" % [str(p.data.number), p.data.name]
-	ability_label.text = "%s  %d%%" % [power_names[p.power_kind], roundi(p.power_energy)]
-	ability_label.add_theme_color_override("font_color", Looks.power_color(p.power_kind))
-	ability_status.text = ("DEFESA · " if sim.is_shielding(p) else "") + status
-	ability_energy.add_theme_stylebox_override("fill", ability_fills[p.power_kind])
+	var percent := roundi(p.power_energy)
+	if idx != _ability_player:
+		_ability_player = idx
+		player_label.text = "%s  ·  %s" % [str(p.data.number), p.data.name]
+	if p.power_kind != _ability_kind or percent != _ability_percent:
+		var power_names := ["FORÇA", "VELOCIDADE", "CHUTE DE FOGO"]
+		ability_label.text = "%s  %d%%" % [power_names[p.power_kind], percent]
+		_ability_percent = percent
+	if p.power_kind != _ability_kind:
+		_ability_kind = p.power_kind
+		ability_label.add_theme_color_override("font_color", Looks.power_color(p.power_kind))
+		ability_energy.add_theme_stylebox_override("fill", ability_fills[p.power_kind])
+	var display_status := ("DEFESA · " if sim.is_shielding(p) else "") + status
+	if ability_status.text != display_status:
+		ability_status.text = display_status
 	ability_energy.value = p.power_energy
 	resistance_bar.value = p.resistance
-	resistance_bar.add_theme_stylebox_override("fill", combat_block if p.blocking else (combat_low if p.resistance < 35.0 else combat_fill))
+	var fill := combat_block if p.blocking else (combat_low if p.resistance < 35.0 else combat_fill)
+	if resistance_bar.get_theme_stylebox("fill") != fill:
+		resistance_bar.add_theme_stylebox_override("fill", fill)
 	if not ability_card.visible:
 		ability_card.show()
 		_layout_hud.call_deferred()
@@ -461,15 +486,26 @@ func flash(text: String, sub: String = "", secs: float = 2.0) -> void:
 	sub_banner.modulate.a = 1.0
 
 
+static func clock_key(sim: MatchSim) -> int:
+	return -1 if sim.overtime else (-2 if sim.length <= 0.0 else maxi(0, ceili(sim.clock)))
+
+
+static func clock_text(key: int) -> String:
+	match key:
+		-1: return "OURO"
+		-2: return "TREINO"
+	return "%d:%02d" % [key / 60, key % 60]
+
+
 func update_hud(sim: MatchSim, dt: float) -> void:
-	score_lbl.text = "%d - %d" % [sim.score[0], sim.score[1]]
-	if sim.overtime:
-		clock_lbl.text = "OURO"
-	elif sim.length <= 0.0:
-		clock_lbl.text = "TREINO"
-	else:
-		var s := int(ceil(sim.clock))
-		clock_lbl.text = "%d:%02d" % [s / 60, s % 60]
+	var score := Vector2i(sim.score[0], sim.score[1])
+	if score != _score_key:
+		_score_key = score
+		score_lbl.text = "%d - %d" % [score.x, score.y]
+	var key := clock_key(sim)
+	if key != _clock_key:
+		_clock_key = key
+		clock_lbl.text = clock_text(key)
 	if hint.text != "":
 		hint_t += dt
 		hint.modulate.a = clampf(1.0 - (hint_t - 8.0), 0.0, 1.0)

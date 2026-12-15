@@ -23,6 +23,7 @@ var settings := {
 	"pad_buttons": {},       # optional complete physical button permutation
 	"phone_link": true,       # accept phones as controllers over Wi-Fi
 	"graphics": "auto",       # auto / high / low
+	"fps_limit": "auto",      # auto / 30 / 45 / 60 / 120 / unlimited
 }
 var remote: RemoteLink
 var career = null          # Career, when one is open
@@ -224,11 +225,23 @@ func start_phone_link() -> void:
 		push_warning("phone link: port %d busy" % RemoteLink.PORT)
 
 
+static func fps_cap(value: Variant, mobile: bool) -> int:
+	match str(value):
+		"30": return 30
+		"45": return 45
+		"60": return 60
+		"120": return 120
+		"unlimited": return 0
+	return 60 if mobile else 0
+
+
 func apply_graphics() -> void:
 	## Same settings on every platform; only the "auto" default differs (low on phones).
 	var low := low_graphics()
 	if dbg("no_apply_graphics"):
 		return
+	# Only the render loop is capped. MatchSim and input physics stay at 60 Hz.
+	Engine.max_fps = fps_cap(settings.get("fps_limit", "auto"), OS.has_feature("mobile"))
 	var vp := get_viewport()
 	var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	vp.msaa_3d = Viewport.MSAA_DISABLED if low or compat else Viewport.MSAA_2X

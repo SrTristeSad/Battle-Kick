@@ -22,6 +22,10 @@ func _ready() -> void:
 	content.add_child(Screen.cycler("Gráficos", ["Automático", "Alto", "Baixo"], ["auto", "high", "low"].find(st.get("graphics", "auto")), func(i):
 		_setv("graphics", ["auto", "high", "low"][i])
 		Game.apply_graphics()))
+	var fps_modes := ["auto", "30", "45", "60", "120", "unlimited"]
+	content.add_child(Screen.cycler("Limite de FPS", ["Automático", "30 FPS", "45 FPS", "60 FPS", "120 FPS", "Sem limite"], maxi(0, fps_modes.find(str(st.get("fps_limit", "auto")))), func(i):
+		_setv("fps_limit", fps_modes[i])
+		Game.apply_graphics()))
 	content.add_child(Screen.section("Toque e movimento"))
 	var ops := ["30%", "45%", "55%", "70%", "85%"]
 	var opv := [0.3, 0.45, 0.55, 0.7, 0.85]
@@ -69,7 +73,7 @@ func _ready() -> void:
 			grid.add_child(cl)
 	content.add_child(grid)
 	content.add_child(extra)
-	var tip := UiTheme.label("Segure o chute para carregar a força.", 17, UiTheme.MUTED)
+	var tip := UiTheme.label("Segure o chute para carregar a força e solte para finalizar.", 17, UiTheme.MUTED)
 	content.add_child(tip)
 	content.add_child(Screen.section("Arquivos da liga"))
 	var info := UiTheme.label("Pasta da liga: " + LeagueIO.folder(), 18, UiTheme.MUTED)

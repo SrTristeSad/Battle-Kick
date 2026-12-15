@@ -8,6 +8,7 @@ var near_stand: Node3D        # stand between the side cameras and the pitch
 var excitement := 0.0
 var nets: Array = []
 var _net_t := {}
+const NET_SETTLE_TIME := 3.0
 
 const BOARD_H := 1.0
 const GLASS_H := 1.6
@@ -79,14 +80,24 @@ func build(home: TeamData, away: TeamData, street_court: bool = false, field: in
 
 
 func _process(dt: float) -> void:
-	for n in nets:
-		var id := (n as MeshInstance3D).get_instance_id()
-		if _net_t.has(id):
-			_net_t[id] += dt
-			((n as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("hit_t", _net_t[id])
-	excitement = maxf(0.0, excitement - dt * 0.35)
-	if crowd_mat:
-		crowd_mat.set_shader_parameter("excite", excitement)
+	if not _net_t.is_empty():
+		for n in nets:
+			var id := (n as MeshInstance3D).get_instance_id()
+			if not _net_t.has(id):
+				continue
+			var elapsed: float = float(_net_t[id]) + dt
+			var mat := (n as MeshInstance3D).material_override as ShaderMaterial
+			if elapsed >= NET_SETTLE_TIME:
+				mat.set_shader_parameter("hit_t", NET_SETTLE_TIME)
+				mat.set_shader_parameter("hit_amp", 0.0)
+				_net_t.erase(id)
+			else:
+				_net_t[id] = elapsed
+				mat.set_shader_parameter("hit_t", elapsed)
+	if excitement > 0.0:
+		excitement = maxf(0.0, excitement - dt * 0.35)
+		if crowd_mat:
+			crowd_mat.set_shader_parameter("excite", excitement)
 
 
 func cheer(amount: float = 1.0) -> void:

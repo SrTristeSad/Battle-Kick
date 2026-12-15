@@ -228,28 +228,37 @@ func _collide_arena(ev: Array) -> void:
 ## Predicted ground-plane positions for the next n samples of step dt (ignores boards).
 func predict(n: int, dt: float) -> PackedVector3Array:
 	var out := PackedVector3Array()
+	out.resize(maxi(0, n))
 	var p := pos
 	var v := vel
+	# These constants are invariant over the entire prediction. Keep the exact
+	# integration order and sample times, but avoid repeating field lookups.
+	var gravity_step := C.GRAVITY * dt
+	var drag := 1.0 - C.BALL_AIR_DRAG * dt
+	var restitution := floor_restitution()
+	var friction := roll_decel() * dt
+	var limit_x := C.field_half_length(field_type) - 0.3
+	var limit_z := C.field_half_width(field_type) - 0.3
 	for i in n:
-		v.y -= C.GRAVITY * dt
-		v *= 1.0 - C.BALL_AIR_DRAG * dt
+		v.y -= gravity_step
+		v *= drag
 		p += v * dt
 		if p.y < C.BALL_R:
 			p.y = C.BALL_R
 			if v.y < -1.5:
-				v.y = -v.y * floor_restitution()
+				v.y = -v.y * restitution
 			else:
 				v.y = 0.0
 		if p.y <= C.BALL_R + 0.001 and v.y == 0.0:
 			var h := Vector2(v.x, v.z)
 			var s := h.length()
 			if s > 0.0:
-				var ns := maxf(0.0, s - roll_decel() * dt)
+				var ns := maxf(0.0, s - friction)
 				h = h / s * ns
 				v.x = h.x
 				v.z = h.y
 		# clamp into the arena so targets stay reachable
-		p.x = clampf(p.x, -C.field_half_length(field_type) + 0.3, C.field_half_length(field_type) - 0.3)
-		p.z = clampf(p.z, -C.field_half_width(field_type) + 0.3, C.field_half_width(field_type) - 0.3)
-		out.append(p)
+		p.x = clampf(p.x, -limit_x, limit_x)
+		p.z = clampf(p.z, -limit_z, limit_z)
+		out[i] = p
 	return out

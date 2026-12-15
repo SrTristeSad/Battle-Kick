@@ -47,15 +47,18 @@ func setup(config: Dictionary) -> void:
 
 
 var _prof := {}     # debug timings (ms), logged on phones in debug builds
+var _profiling := false
 
 
 func _mark(key: String, t0: int) -> int:
 	var t1 := Time.get_ticks_usec()
-	_prof[key] = float(_prof.get(key, 0.0)) + (t1 - t0) / 1000.0
+	if _profiling:
+		_prof[key] = float(_prof.get(key, 0.0)) + (t1 - t0) / 1000.0
 	return t1
 
 
 func _ready() -> void:
+	_profiling = OS.is_debug_build() and OS.has_feature("mobile")
 	var t0 := Time.get_ticks_usec()
 	sim = MatchSim.new()
 	var humans: Array = []
@@ -223,9 +226,10 @@ func _hint_text(dev: String) -> String:
 func _physics_process(_delta: float) -> void:
 	if paused or in_replay or done:
 		return
-	var pt0 := Time.get_ticks_usec()
+	var pt0 := Time.get_ticks_usec() if _profiling else 0
 	_physics_body()
-	_mark("sim", pt0)
+	if _profiling:
+		_mark("sim", pt0)
 
 
 func _physics_body() -> void:
@@ -447,14 +451,16 @@ func _process(dt: float) -> void:
 		first_frame.emit()
 	if _frame_no <= 4 and OS.is_debug_build() and OS.has_feature("mobile"):
 		print("OPBX match frame %d dt %.0f ms" % [_frame_no, dt * 1000.0])
-	var t0 := Time.get_ticks_usec()
+	var t0 := Time.get_ticks_usec() if _profiling else 0
 	_process_body(dt)
 	if _frame_no <= 2 and OS.is_debug_build() and OS.has_feature("mobile"):
 		print("OPBX match frame %d script %.0f ms" % [_frame_no, (Time.get_ticks_usec() - t0) / 1000.0])
+	if not _profiling:
+		return
 	_mark("view", t0)
 	_prof_n += 1
 	_prof_t += dt
-	if _prof_t > 5.0 and OS.is_debug_build() and OS.has_feature("mobile"):
+	if _prof_t > 5.0:
 		var line := "OPBX per frame ms:"
 		for k in _prof:
 			line += " %s %.1f" % [k, float(_prof[k]) / _prof_n]
@@ -574,9 +580,10 @@ func _process_body(dt: float) -> void:
 			_pose_from_snapshot(replay_frames[int(replay_pos)], dt)
 	else:
 		var f := Engine.get_physics_interpolation_fraction() if not (paused or done) else 1.0
-		var tp := Time.get_ticks_usec()
+		var tp := Time.get_ticks_usec() if _profiling else 0
 		_pose_from_sim(f, dt)
-		_mark("pose", tp)
+		if _profiling:
+			_mark("pose", tp)
 	# Camera-facing decorative barriers must not obscure the field.
 	if arena.near_stand != null:
 		arena.near_stand.hide()

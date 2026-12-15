@@ -16,6 +16,7 @@ var show_ball := false
 var ball_arrow := false
 var arrow_dir := Vector2.ZERO
 var safe := Rect2()
+var _had_drawables := false
 
 
 func _ready() -> void:
@@ -45,7 +46,7 @@ func present(sim: MatchSim, camera: Camera3D, views: Array, ball_world: Vector3,
 	safe = play_area
 	visible = enabled
 	if not enabled:
-		queue_redraw()
+		_refresh_drawing()
 		return
 	if not camera.is_position_behind(ball_world):
 		var projected := camera.unproject_position(ball_world)
@@ -63,7 +64,7 @@ func present(sim: MatchSim, camera: Camera3D, views: Array, ball_world: Vector3,
 			ball_radius = maxf(7.5, screen_radius + 3.5)
 			show_ball = screen_radius < 8.0
 	if not preview_enabled:
-		queue_redraw()
+		_refresh_drawing()
 		return
 	var target := sim.visible_pass_receiver()
 	var from := -1
@@ -89,7 +90,15 @@ func present(sim: MatchSim, camera: Camera3D, views: Array, ball_world: Vector3,
 						if carrier.visible and not camera.is_position_behind(start):
 							source_at = camera.unproject_position(start)
 							has_source = safe.has_point(source_at)
-	queue_redraw()
+	_refresh_drawing()
+
+
+func _refresh_drawing() -> void:
+	var has_drawables := show_ball or receiver_index >= 0
+	# Clear old geometry once, then stop requesting redraws for an empty guide.
+	if has_drawables or _had_drawables:
+		queue_redraw()
+	_had_drawables = has_drawables
 
 
 func _draw() -> void:

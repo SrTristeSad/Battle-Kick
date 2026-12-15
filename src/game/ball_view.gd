@@ -83,6 +83,8 @@ func _build_fire_trail() -> void:
 func set_fire(enabled: bool, dt: float = 0.0) -> void:
 	if ball_material == null:
 		return
+	if not enabled and not fire_enabled:
+		return
 	ball_material.emission_enabled = enabled
 	if not enabled:
 		fire_enabled = false

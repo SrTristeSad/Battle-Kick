@@ -1306,11 +1306,12 @@ func _auto_switch() -> void:
 var _instant_kick := false     # first-time actions skip the wind-up
 
 
-func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1, is_cross: bool = false) -> void:
+func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1, is_cross: bool = false, presentation: int = -1) -> void:
 	if chest_control_owner == p.index and ball.owner == p.index:
 		ball.pos.y = C.BALL_R
 	chest_control_owner = -1
 	pending_cross = is_cross and kind == "lob" and visual_receiver >= 0
+	var style := presentation if presentation >= 0 else KickPresentation.kick_style(kind, pending_cross, false, _instant_kick, p.state == C.ST_HOLD)
 	cross_touch = -1
 	# Record only the destination explicitly supplied by pass_to/lob_to.
 	# It does not affect targeting, movement or ball physics.
@@ -1322,7 +1323,7 @@ func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1, is_
 	## A kick from the feet has a short wind-up: the ball stays at the foot until the
 	## kicking leg reaches it, so the animation and the ball leaving agree.
 	if ball.owner == p.index and p.state == C.ST_RUN and kind != "flick" and not _instant_kick:
-		p.set_state(C.ST_KICK, C.KICK_WINDUP + C.KICK_RECOVERY_TIME)
+		p.set_state(C.ST_KICK, C.KICK_WINDUP + C.KICK_RECOVERY_TIME, style)
 		p.kick_t = C.KICK_WINDUP
 		p.pending_v = v
 		p.pending_kind = kind
@@ -1331,11 +1332,12 @@ func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1, is_
 			shot_live = false
 		events.append({"type": "windup", "kind": kind, "by": p.index})
 		return
-	_release_kick(p, v, kind)
+	_release_kick(p, v, kind, style)
 
 
-func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
+func _release_kick(p: SimPlayer, v: Vector3, kind: String, presentation: int = -1) -> void:
 	clear_rebound()
+	var style := presentation if presentation >= 0 else KickPresentation.kick_style(kind, pending_cross, false, _instant_kick, p.state == C.ST_HOLD)
 	var counter := counterattacking(p.team) and kind in ["pass", "lob", "shot"] and v.x * attack_dir(p.team) > 3.0
 	var crossed := pending_cross and kind == "lob" and visual_pending_kicker == p.index and visual_pending_receiver >= 0
 	pending_cross = false
@@ -1379,7 +1381,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 	p.clear_buffer()
 	p.kick_t = 0.0
 	if p.state == C.ST_RUN or p.state == C.ST_HOLD:
-		p.set_state(C.ST_KICK, C.KICK_RECOVERY_TIME)
+		p.set_state(C.ST_KICK, C.KICK_RECOVERY_TIME, style)
 	if kind not in ["shot", "fire_shot"]:
 		shot_live = false
 	# Capture contact before the ball is integrated or deflected.
@@ -1435,18 +1437,22 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 	var low := 0.25 if field_type == C.FIELD_COURT else 0.19
 	var high := 1.9 if field_type == C.FIELD_COURT else 0.42
 	var height_noise := 1.0
+	var placed := false
 	if OffensiveCombination.enabled(self) and not first_time and not fire and ball.owner == p.index:
 		var profile := FinishingPlay.profile(self, p, power01, dist, d.normalized())
 		sigma *= float(profile["sigma_scale"])
 		low = float(profile["height_low"])
 		high = float(profile["height_high"])
 		height_noise = float(profile["height_noise"])
+		placed = bool(profile["placed"])
 	var dir := _noise_dir(d.normalized(), sigma)
 	var t := dist / speed
 	var h := rng.randf_range(low, high)
 	var vy := (h - kick_origin_height(p) + 0.5 * C.GRAVITY * t * t) / maxf(t, 0.05)
 	vy += rng.randfn(0.0, lerpf(1.2, 0.3, s01) * (1.0 if field_type == C.FIELD_COURT else 0.45) * height_noise)
-	kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "fire_shot" if fire else "shot")
+	var kind := "fire_shot" if fire else "shot"
+	var style := KickPresentation.kick_style(kind, false, placed, first_time, p.state == C.ST_HOLD)
+	kick(p, Vector3(dir.x * speed, vy, dir.y * speed), kind, -1, false, style)
 	_register_shot(p)
 
 
@@ -1516,8 +1522,7 @@ func _register_shot(p: SimPlayer) -> void:
 	shot_live = true
 	stats[p.team]["shots"] += 1
 	pstats[p.index]["shots"] += 1
-	if p.anim == 0 and p.state == C.ST_KICK:
-		p.anim = 1
+	# The kick already carries its actual presentation subtype.
 
 
 func ground_pass_speed(distance: float) -> float:
@@ -3181,6 +3186,8 @@ func _goal_scored(team: int) -> void:
 	# Keep the original single celebration RNG draw for a normal scorer.
 	# All group reactions are deterministic and occur only during stoppage.
 	var choice := rng.randi_range(0, 2) if scorer >= 0 and not own else 0
+	if scorer >= 0 and not own and not practice and not humans.is_empty():
+		choice = MatchCelebration.contextual_style(choice, late_lead, overtime)
 	goal_celebrant = MatchCelebration.leader(self, team, scorer, own)
 	for sp in players:
 		var p := sp as SimPlayer
@@ -3197,7 +3204,7 @@ func set_celebration(kind: int) -> void:
 		return
 	var p := players[goal_celebrant] as SimPlayer
 	if p.active and p.state == C.ST_CELEBRATE:
-		p.anim = clampi(kind, 0, 2)
+		p.anim = MatchCelebration.selected_style(kind)
 
 
 func _goal_tick(dt: float) -> void:

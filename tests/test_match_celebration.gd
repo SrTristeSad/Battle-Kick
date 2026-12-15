@@ -94,3 +94,35 @@ func test_finale_title_requires_real_completed_final() -> void:
 	runner.check(MatchCelebration.finale_reaction(sim.players[1], -1) == -1, "draw neutral")
 	runner.check(not MatchCelebration.finale_enabled(sim, {"match_finale": false}), "optional")
 	runner.check(not MatchCelebration.finale_enabled(_sim(C.FIELD_COURT, true), {}) and not MatchCelebration.finale_enabled(_sim(C.FIELD_STREET, false, false), {}), "practice and CPU only skip")
+
+
+func test_extra_celebrations_preserve_manual_choices_and_team_reactions() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		sim.ball.last_touch = p.index
+		sim._goal_scored(0)
+		var clock := sim.clock
+		var remaining := sim.phase_t
+		for style: int in [0, 1, 2, C.CELEBRATE_FIST, C.CELEBRATE_ARMS]:
+			sim.set_celebration(style)
+			runner.check(p.anim == style and MatchCelebration.leader_style(style), "all five choices apply to leader")
+			runner.check((sim.players[2] as SimPlayer).anim == C.CELEBRATE_SUPPORT and (sim.players[7] as SimPlayer).anim == C.CELEBRATE_DISAPPOINT, "team and opponent reactions unchanged")
+			runner.check(sim.clock == clock and sim.phase_t == remaining and sim.score == [1, 0], "selection does not restart stoppage")
+		sim._record()
+		var frame: PackedFloat32Array = sim.replay_frames(1.0).back()
+		var index := MatchSim.REPLAY_HEADER + p.index * MatchSim.REPLAY_PLAYER_STRIDE
+		runner.check(int(frame[index + 4]) == C.CELEBRATE_ARMS, "new leader pose recorded")
+		sim.set_celebration(C.CELEBRATE_DISAPPOINT)
+		runner.check(p.anim == 2, "invalid leader choice retains legacy clamp")
+	runner.check(MatchCelebration.contextual_style(1, false, false) == 1 and MatchCelebration.contextual_style(1, true, false) == C.CELEBRATE_FIST and MatchCelebration.contextual_style(1, true, true) == C.CELEBRATE_ARMS, "contextual styles do not need extra RNG")
+
+
+func test_celebration_gestures_are_distinct_and_stable() -> void:
+	var a := MatchCelebration.leader_arms(C.CELEBRATE_FIST, 2, 2.5)
+	var b := MatchCelebration.leader_arms(C.CELEBRATE_FIST, 3, 2.5)
+	runner.check(a.x > a.y and b.x < b.y and is_equal_approx(a.x, b.y), "dominant hand determined by jersey")
+	var arms := MatchCelebration.leader_arms(C.CELEBRATE_ARMS, 2, 2.5)
+	runner.check(absf(arms.x - arms.y) < 0.2 and arms != a, "open arms distinct from fist pump")
+	runner.check(MatchCelebration.support_arms(1, 2.0) != MatchCelebration.support_arms(2, 2.0), "supporters no longer share one identical arm pose")
+	runner.check(MatchCelebration.support_arms(1, 2.0) == MatchCelebration.support_arms(1, 2.0), "stable replay sample")

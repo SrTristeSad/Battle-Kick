@@ -60,3 +60,7 @@ Teste corrida e parada, mudanças rápidas de direção, carrinhos que acertam o
 ## Passada, apoio e orientação do pé
 
 Compare trote/corrida e parada junto à lateral, com e sem bola, em ambos os perfis gráficos. Observe mudanças de fase da passada, apoio do modelo, pequenos giros do tornozelo somente ao conduzir uma bola baixa e próxima, replays e interrupções. A simulação não usa a posição dos ossos para decidir desarmes ou chutes. Os testes exercitam a biblioteca real de animações, a presença dos ossos, os limites geométricos e o reset temporal. O ajuste de altura é limitado e não representa IK completa; não foram medidas diferenças de FPS ou de deslizamento em aparelhos reais.
+
+## Variedade de animações
+
+Teste passe rasteiro, passe alto, cruzamento, chute colocado curto, chute carregado, chute de fogo, elevação e chute de primeira nos dois campos. Compare o instante de liberação com a pose e o replay. Durante a janela original de escolha após gol, teste passe, chute, passe alto, voleio (braços abertos) e troca de atleta (soco no ar). A escolha não muda o tempo de parada. Verifique pedaladas para ambos os lados, cortes, giros e arrancadas. As novas poses utilizam os clipes e rig existentes; os testes verificam subtipos, tempos, snapshots e curvas de pose, não a qualidade estética final.

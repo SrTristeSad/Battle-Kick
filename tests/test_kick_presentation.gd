@@ -105,3 +105,52 @@ func test_feedback_scales_per_field_and_contact_pose_never_lags_release() -> voi
 	var recovery := Vector4(0, 0, C.KICK_RECOVERY_TIME, C.ST_KICK)
 	var next := KickPresentation.state_time(recovery, C.ST_KICK, C.KICK_RECOVERY_TIME - C.TICK, 0.5)
 	runner.check(is_equal_approx(next, C.KICK_RECOVERY_TIME - C.TICK * 0.5), "follow-through still interpolates")
+
+
+func test_kick_styles_survive_windup_release_and_replay_without_physical_changes() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		for data in [["pass", false, -1, KickPresentation.STYLE_PASS],
+				["lob", false, -1, KickPresentation.STYLE_LOB],
+				["lob", true, -1, KickPresentation.STYLE_CROSS],
+				["shot", false, KickPresentation.STYLE_PLACED, KickPresentation.STYLE_PLACED],
+				["fire_shot", false, -1, KickPresentation.STYLE_FIRE]]:
+			var sim := _sim(field)
+			var p := sim.players[1] as SimPlayer
+			p.set_state(C.ST_RUN, 0.0)
+			sim.ball.owner = p.index
+			sim.ball.pos = Vector3(0.5, C.BALL_R, 0)
+			var v := Vector3(18, 2, 1)
+			var touch := sim.touch_id
+			sim.kick(p, v, data[0], 2, data[1], data[2])
+			runner.check(p.anim == data[3] and p.state == C.ST_KICK and p.pending_v == v, "style recorded without changing velocity")
+			for i in 5:
+				sim._update_state(p, C.TICK)
+			runner.check(sim.ball.owner == p.index and sim.touch_id == touch, "same windup duration")
+			sim._update_state(p, C.TICK)
+			runner.check(p.anim == data[3] and sim.ball.owner == -1 and sim.ball.vel == v and sim.touch_id == touch + 1, "same contact, recorded style retained")
+			sim._record()
+			var frame: PackedFloat32Array = sim.replay_frames(1.0).back()
+			var i := MatchSim.REPLAY_HEADER + p.index * MatchSim.REPLAY_PLAYER_STRIDE
+			runner.check(int(frame[i + 4]) == data[3], "replay carries subtype")
+
+
+func test_kick_visual_profiles_use_real_clips_and_contact_frame() -> void:
+	var lib := CharacterLib.library()
+	for style in range(KickPresentation.STYLE_KEEPER_THROW + 1):
+		var clip := KickPresentation.clip_for_style(style, "Kick_Shot")
+		runner.check(lib.has_animation(clip), "all styles reuse available original animations")
+		if not lib.has_animation(clip):
+			continue
+		var length := lib.get_animation(clip).length
+		var expected := float(PlayerView.KICK_CONTACT[clip])
+		runner.check(is_equal_approx(PlayerView.kick_clip_time(clip, C.KICK_RECOVERY_TIME, length), expected), "original clip strike preserved")
+	runner.check(KickPresentation.style_pose(KickPresentation.STYLE_LOB) != KickPresentation.style_pose(KickPresentation.STYLE_PLACED), "lift and placed finish have distinct torso poses")
+	runner.check(KickPresentation.style_weight(C.KICK_WINDUP + C.KICK_RECOVERY_TIME) <= 0.000001 and KickPresentation.style_weight(C.KICK_RECOVERY_TIME) == 1.0 and KickPresentation.style_weight(0.0) == 0.0, "style follows physical timeline")
+	runner.check(KickPresentation.kick_style("shot", false, true, true) == KickPresentation.STYLE_FIRST_SHOT and KickPresentation.kick_style("pass", false, false, false, true) == KickPresentation.STYLE_KEEPER_THROW, "instant finish and held distribution have distinct subtype")
+	var sim := _sim(C.FIELD_STREET)
+	var p := sim.players[1] as SimPlayer
+	p.set_state(C.ST_RUN, 0.0)
+	sim.ball.owner = p.index
+	var touch := sim.touch_id
+	sim.flick_up(p, Vector2.RIGHT)
+	runner.check(p.anim == KickPresentation.STYLE_FLICK and sim.ball.owner == -1 and sim.touch_id == touch + 1, "flick remains immediate")

@@ -414,6 +414,10 @@ func _physics_body() -> void:
 				sim.set_celebration(1)
 			elif f.lob_pressed:
 				sim.set_celebration(2)
+			elif f.aerial_pressed:
+				sim.set_celebration(C.CELEBRATE_ARMS)
+			elif f.switch_pressed:
+				sim.set_celebration(C.CELEBRATE_FIST)
 	var before_phase := sim.phase
 	var intensity := clampf(float(Game.settings.get("pad_vibration", PadRumble.DEFAULT_INTENSITY)), 0.0, 1.0)
 	var owners := {}

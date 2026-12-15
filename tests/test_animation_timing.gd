@@ -161,3 +161,15 @@ func test_body_motion_is_frozen_and_reset_at_timeline_boundaries() -> void:
 	view.reset_presentation()
 	runner.check(view.previous_speed == 0.0 and view.run_pitch == 0.0 and view.run_drift == 0.0, "replay cut clears presentation history")
 	view.free()
+
+
+func test_directional_feints_have_distinct_timing_and_mirrored_steps() -> void:
+	var early := C.SKILL_TIME * 0.7
+	var burst := PlayerView.feint_timing(SkillTechnique.BURST, early)
+	var turn := PlayerView.feint_timing(SkillTechnique.TURN, early)
+	runner.check(burst.x > turn.x and is_equal_approx(burst.x, 1.0), "burst drives early while return turn develops later")
+	var first := PlayerView.feint_timing(SkillTechnique.STEP_OVER, C.SKILL_TIME * 0.75)
+	var second := PlayerView.feint_timing(SkillTechnique.STEP_OVER, C.SKILL_TIME * 0.25)
+	runner.check(first.y > 0.0 and second.y < 0.0, "two alternating leg phases")
+	for kind in range(SkillTechnique.STEP_OVER + 1):
+		runner.check(PlayerView.feint_timing(kind, C.SKILL_TIME).is_zero_approx() and PlayerView.feint_timing(kind, 0.0).is_zero_approx(), "no abrupt pose at start or end")

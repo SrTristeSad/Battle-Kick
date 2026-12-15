@@ -6,6 +6,53 @@ const CONTACT_EPSILON := 0.000001
 const VISUAL_BALL_RADIUS := C.BALL_R * 1.18
 const MAX_CONTINUOUS_DISTANCE := 3.0
 const AIR_SPIN_FACTOR := 0.30
+# Animation subtypes only; the existing replay anim field carries them.
+enum { STYLE_PASS, STYLE_SHOT, STYLE_LOB, STYLE_CROSS, STYLE_PLACED, STYLE_FIRE, STYLE_FLICK, STYLE_FIRST_SHOT, STYLE_KEEPER_THROW }
+
+
+static func kick_style(kind: String, crossed: bool = false, placed: bool = false, immediate: bool = false, held: bool = false) -> int:
+	if held:
+		return STYLE_KEEPER_THROW
+	match kind:
+		"lob": return STYLE_CROSS if crossed else STYLE_LOB
+		"fire_shot": return STYLE_FIRE
+		"shot":
+			if immediate:
+				return STYLE_FIRST_SHOT
+			return STYLE_PLACED if placed else STYLE_SHOT
+		"aerial": return STYLE_SHOT
+		"flick": return STYLE_FLICK
+	return STYLE_PASS
+
+
+static func clip_for_style(style: int, preferred_shot: String) -> String:
+	match style:
+		STYLE_SHOT, STYLE_FIRE, STYLE_FIRST_SHOT:
+			return preferred_shot
+		STYLE_CROSS:
+			return "Kick_Shot2" if preferred_shot == "Kick_Shot" else "Kick_Shot"
+		STYLE_KEEPER_THROW:
+			return "GK_Throw"
+	return "Kick_Pass"
+
+
+# Upper-body adjustments preserve the measured leg/ball contact in the
+# existing clips. X = pitch, Y = arm spread, Z = shoulder rotation.
+static func style_pose(style: int) -> Vector3:
+	match style:
+		STYLE_LOB: return Vector3(-0.16, 0.28, 0.0)
+		STYLE_CROSS: return Vector3(-0.09, 0.38, 0.12)
+		STYLE_PLACED: return Vector3(0.07, 0.12, 0.0)
+		STYLE_FIRE: return Vector3(0.20, 0.35, 0.18)
+		STYLE_FLICK: return Vector3(-0.12, 0.16, 0.0)
+		STYLE_FIRST_SHOT: return Vector3(0.12, 0.25, 0.0)
+	return Vector3.ZERO
+
+
+static func style_weight(remaining: float) -> float:
+	if remaining > C.KICK_RECOVERY_TIME:
+		return 1.0 - smoothstep(0.0, C.KICK_WINDUP, remaining - C.KICK_RECOVERY_TIME)
+	return smoothstep(0.0, C.KICK_RECOVERY_TIME, maxf(remaining, 0.0))
 
 
 static func windup_finished(remaining: float) -> bool:

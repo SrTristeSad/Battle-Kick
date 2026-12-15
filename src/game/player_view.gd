@@ -62,6 +62,7 @@ const SPRINT_SPEED := 6.0
 const KICK_CONTACT := {"Kick_Pass": 0.125, "Kick_Shot": 0.125, "Kick_Shot2": 0.125, "GK_Throw": 0.35}
 const KICK_CLIP_RATE := 1.25
 var shot_clip := "Kick_Shot"
+var visual_number := 0
 var locomotion_clip := "Idle"
 var compact_animation := false
 var idle_animation_elapsed := 0.0
@@ -119,6 +120,7 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 	# and slow-motion replay), rather than a second independent wall clock.
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	anim.add_animation_library("", CharacterLib.library())
+	visual_number = pd.number
 	shot_clip = "Kick_Shot" if pd.number % 2 == 0 else "Kick_Shot2"
 	overlay = PoseOverlay.new()
 	skel.add_child(overlay)
@@ -536,7 +538,7 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	if changed:
 		# Do not carry a guard, reception or stagger overlay across a
 		# contact pose boundary (including a direct cut into a replay).
-		if timed_clip != "" or contact_clip(last_state, last_anim, state_t) != "":
+		if state in [C.ST_KICK, C.ST_CELEBRATE] or timed_clip != "" or contact_clip(last_state, last_anim, state_t) != "":
 			ov_w = 0.0
 			overlay.set_rot([], 0.0)
 		if state == C.ST_RUN and last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN, C.ST_STAGGER, C.ST_KICK, C.ST_SLIDE, C.ST_RECOVER]:
@@ -618,7 +620,7 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 					stride_speed = FootPresentation.smooth_cadence(stride_speed, target_speed, dt, changed or (dt > 0.0 and not continuous))
 					_locomotion(stride_speed, dt)
 		C.ST_CELEBRATE:
-			if anim_id >= C.CELEBRATE_SUPPORT:
+			if not MatchCelebration.leader_style(anim_id) or MatchCelebration.procedural_leader(anim_id):
 				# Reuse the locomotion rig when joining the celebration; the
 				# reaction overlay below fades in as the athlete slows.
 				oneshot = ""
@@ -643,19 +645,31 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 		idle_sample_ready = false
 		idle_animation_elapsed = 0.0
 	# Procedural boxing overlay; uses the same rig as the football animations.
-	if state == C.ST_CELEBRATE and anim_id >= C.CELEBRATE_SUPPORT:
+	if state == C.ST_CELEBRATE and (not MatchCelebration.leader_style(anim_id) or MatchCelebration.procedural_leader(anim_id)):
 		var strength := MatchCelebration.reaction_strength(state_t)
 		var right: float = arm_side["upperarm_r"]
 		var left: float = arm_side["upperarm_l"]
 		if anim_id == C.CELEBRATE_SUPPORT:
 			# Arms lift as teammates reach their celebration positions.
 			strength *= 1.0 - smoothstep(0.5, 3.0, speed)
-			var wave := 0.12 * sin((C.GOAL_PAUSE - state_t) * 8.0)
-			rots = [[b["upperarm_r"], Vector3.BACK, right * (1.38 + wave) * strength],
-				[b["upperarm_l"], Vector3.BACK, left * (1.38 - wave) * strength],
+			var arms := MatchCelebration.support_arms(visual_number, state_t)
+			rots = [[b["upperarm_r"], Vector3.BACK, right * arms.x * strength],
+				[b["upperarm_l"], Vector3.BACK, left * arms.y * strength],
 				[b["lowerarm_r"], Vector3.RIGHT, -0.35 * strength],
 				[b["lowerarm_l"], Vector3.RIGHT, -0.35 * strength],
 				[b["spine_03"], Vector3.RIGHT, -0.08 * strength]]
+		elif MatchCelebration.procedural_leader(anim_id):
+			var arms := MatchCelebration.leader_arms(anim_id, visual_number, state_t)
+			rots = [[b["upperarm_r"], Vector3.BACK, right * arms.x * strength],
+				[b["upperarm_l"], Vector3.BACK, left * arms.y * strength]]
+			if anim_id == C.CELEBRATE_FIST:
+				var dominant := "r" if visual_number % 2 == 0 else "l"
+				rots.append([b["lowerarm_" + dominant], X, -1.15 * strength])
+				rots.append([b["spine_03"], X, -0.09 * strength])
+			else:
+				rots.append([b["lowerarm_r"], X, -0.12 * strength])
+				rots.append([b["lowerarm_l"], X, -0.12 * strength])
+				rots.append([b["spine_03"], X, -0.13 * strength])
 		else:
 			# Bowed head and shoulders for conceding players. An own-goal
 			# author additionally brings one arm toward the forehead.
@@ -688,7 +702,8 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 		if combat_contact and combat_swing_t >= COMBAT_SWING_TIME - 0.06:
 			ov_w = maxf(ov_w, 0.85)
 	elif state == C.ST_RUN and skill_visual > 0.0:
-		var bend := sin(PI * clampf(skill_visual / C.SKILL_TIME, 0.0, 1.0))
+		var timing := feint_timing(feint_kind, skill_visual)
+		var bend := timing.x
 		var side := feint_side
 		var leg: String = "r" if side > 0.0 else "l"
 		# Distinguish a ball cut from an off-ball burst, with a planted step,
@@ -711,8 +726,7 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				rots.append([b["pelvis"], Vector3.UP, 0.22 * side * bend])
 				rots.append([b["thigh_" + leg], X, 0.18 * bend])
 			SkillTechnique.STEP_OVER:
-				var phase := SkillTechnique.progress(skill_visual)
-				var alternate := sin(TAU * phase)
+				var alternate := timing.y * side
 				rots.append([b["thigh_r"], X, -0.38 * maxf(0.0, alternate)])
 				rots.append([b["thigh_l"], X, -0.38 * maxf(0.0, -alternate)])
 				rots.append([b["calf_r"], X, 0.32 * maxf(0.0, alternate)])
@@ -749,10 +763,21 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			want_w = 1.0
 	if state != C.ST_RUN:
 		receive_t = 0.0
-		# No leftover trap or feint overlay can distort the actual kick clip.
+		# No leftover trap or feint can distort the measured kick contact.
 		if state == C.ST_KICK:
-			ov_w = 0.0
-			overlay.set_rot([], 0.0)
+			var profile := KickPresentation.style_pose(anim_id)
+			var amount := KickPresentation.style_weight(state_t)
+			if profile.is_zero_approx() or amount <= 0.001:
+				ov_w = 0.0
+				overlay.set_rot([], 0.0)
+			else:
+				var side := 1.0 if shot_clip == "Kick_Shot" else -1.0
+				rots = [[b["spine_03"], X, profile.x * amount],
+					[b["upperarm_r"], Vector3.BACK, float(arm_side["upperarm_r"]) * profile.y * amount],
+					[b["upperarm_l"], Vector3.BACK, float(arm_side["upperarm_l"]) * profile.y * amount],
+					[b["spine_03"], Vector3.UP, profile.z * side * amount]]
+				want_w = 1.0
+				ov_w = 1.0
 	else:
 		receive_t = maxf(0.0, receive_t - maxf(dt, 0.0))
 	combat_guard_recoil = maxf(0.0, combat_guard_recoil - dt) if state == C.ST_RUN and combat_blocking else 0.0
@@ -795,6 +820,20 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 		marker.position.y = (2.2 if marker.scale.x > 0.9 else 2.1) + (sin(marker_clock * 5.0) * 0.06 if marker.scale.x > 0.9 else 0.0)
 		marker.rotation.y += dt * 2.5
 		tag.position.y = marker.position.y + 0.45
+
+
+# Distinct preparation and exit envelopes, sampled directly from the
+# recorded skill timer. Step-over alternates the lead leg with handedness.
+static func feint_timing(kind: int, remaining: float) -> Vector2:
+	var progress := SkillTechnique.progress(remaining)
+	var peak := 0.5
+	match kind:
+		SkillTechnique.BURST: peak = 0.30
+		SkillTechnique.CUT: peak = 0.40
+		SkillTechnique.TURN: peak = 0.55
+	var bend := smoothstep(0.0, peak, progress) * (1.0 - smoothstep(peak, 1.0, progress))
+	var alternate := sin(TAU * progress) if kind == SkillTechnique.STEP_OVER else 0.0
+	return Vector2(bend, alternate)
 
 
 static func kick_clip_time(clip: String, state_t: float, duration: float) -> float:
@@ -898,12 +937,8 @@ func _shot(clip: String, blend: float, min_t: float, spd: float = 1.0) -> void:
 func _enter(state: int, anim_id: int, prev: int) -> void:
 	match state:
 		C.ST_KICK:
-			if prev == C.ST_HOLD:
-				_shot("GK_Throw", 0.0, 99.0)
-			elif anim_id == 1:
-				_shot(shot_clip, 0.0, 99.0)
-			else:
-				_shot("Kick_Pass", 0.0, 99.0)
+			var style := KickPresentation.STYLE_KEEPER_THROW if prev == C.ST_HOLD else anim_id
+			_shot(KickPresentation.clip_for_style(style, shot_clip), 0.0, 99.0)
 			anim.advance(0.0)
 		C.ST_RECOVER:
 			if anim_id != 0:
@@ -927,7 +962,7 @@ func _enter(state: int, anim_id: int, prev: int) -> void:
 		C.ST_HOLD:
 			_shot("GK_Scoop" if catch_low else "GK_Catch", 0.1, 99.0, 1.2)
 		C.ST_CELEBRATE:
-			if anim_id < C.CELEBRATE_SUPPORT:
+			if anim_id in [0, 1, 2]:
 				_shot(["Celebrate_Hop", "Celebrate_JumpTurn", "Dance"][clampi(anim_id, 0, 2)], 0.2, 99.0, 1.0)
 			else:
 				oneshot = ""

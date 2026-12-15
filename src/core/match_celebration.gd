@@ -21,9 +21,50 @@ static func leader(sim: MatchSim, team: int, scorer: int, own: bool) -> int:
 	return selected
 
 
+static func leader_style(kind: int) -> bool:
+	return kind in [0, 1, 2, C.CELEBRATE_FIST, C.CELEBRATE_ARMS]
+
+
+static func procedural_leader(kind: int) -> bool:
+	return kind in [C.CELEBRATE_FIST, C.CELEBRATE_ARMS]
+
+
+static func selected_style(kind: int) -> int:
+	return kind if leader_style(kind) else clampi(kind, 0, 2)
+
+
+static func contextual_style(choice: int, late_lead: bool, overtime: bool) -> int:
+	# No additional random draw, score change or stoppage.
+	if overtime:
+		return C.CELEBRATE_ARMS
+	if late_lead:
+		return C.CELEBRATE_FIST
+	return selected_style(choice)
+
+
+static func support_arms(number: int, remaining: float) -> Vector2:
+	var elapsed := C.GOAL_PAUSE - clampf(remaining, 0.0, C.GOAL_PAUSE)
+	var wave := 0.12 * sin(elapsed * 8.0 + float(number % 5) * 0.55)
+	match posmod(number, 3):
+		0: return Vector2(1.38 + wave, 1.38 - wave)
+		1: return Vector2(0.95 + wave, 1.55 - wave)
+	return Vector2(1.55 + wave, 0.95 - wave)
+
+
+static func leader_arms(kind: int, number: int, remaining: float) -> Vector2:
+	var elapsed := C.GOAL_PAUSE - clampf(remaining, 0.0, C.GOAL_PAUSE)
+	if kind == C.CELEBRATE_ARMS:
+		var sway := sin(elapsed * 4.0) * 0.08
+		return Vector2(0.92 + sway, 0.92 - sway)
+	if kind == C.CELEBRATE_FIST:
+		var pump := 1.20 + 0.30 * sin(elapsed * 9.0)
+		return Vector2(pump, 0.35) if number % 2 == 0 else Vector2(0.35, pump)
+	return Vector2.ZERO
+
+
 static func goal_reaction(p: SimPlayer, team: int, scorer: int, own: bool, selected: int, choice: int) -> int:
 	if p.team == team:
-		return clampi(choice, 0, 2) if p.index == selected else C.CELEBRATE_SUPPORT
+		return selected_style(choice) if p.index == selected else C.CELEBRATE_SUPPORT
 	if own and p.index == scorer:
 		return C.CELEBRATE_OWN_GOAL
 	return C.CELEBRATE_DISAPPOINT

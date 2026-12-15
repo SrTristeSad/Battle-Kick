@@ -33,6 +33,8 @@ func _debug_screen(name: String) -> void:
 			var fx := c.next_user_fixture()
 			var home: bool = fx[0] == c.user_team
 			c.record_user_match({"score": [2, 1] if home else [1, 2], "pstats": []})
+			if i < 3 or name != "upgrade":
+				c.confirm_upgrades([])
 		c.history.append({"season": 0, "champion": c.divisions[0][0], "champion_name": c.team(c.divisions[0][0]).name,
 			"user_div": 3, "user_pos": 5, "user_playoff": "lost in the semi-final"})
 		Game.career = c

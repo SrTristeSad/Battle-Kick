@@ -12,6 +12,8 @@ func _ready() -> void:
 		var line := "Temporada %d   ·   Campeão da %s: %s   ·   Seu clube: %s, %s lugar, %s" % [
 			int(h["season"]), Career.CUP_NAME, str(h["champion_name"]), Career.div_name(int(h["user_div"])),
 			_ord(int(h["user_pos"])), Career.localized_playoff(str(h["user_playoff"]))]
+		if h.has("next_div") and int(h["next_div"]) != int(h["user_div"]):
+			line += " · " + ("Promovido" if int(h["next_div"]) < int(h["user_div"]) else "Rebaixado") + " à " + Career.div_name(int(h["next_div"]))
 		var l := UiTheme.label(line, 20, UiTheme.ACCENT2 if int(h["champion"]) == c.user_team else UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		content.add_child(l)

@@ -26,6 +26,7 @@ var stage: int = 0              # playoff stage 0..2
 var history: Array = []
 var opts := {"length": 180.0, "difficulty": 1, "devices": ["kb1"], "auto_upgrade": false, "roleplay": false}
 var last_summary := {}          # set after each user match (for the upgrade screen)
+var pending_summary := false     # persisted until the earned upgrade is confirmed
 var news: Array = []            # end-of-season lines
 
 
@@ -98,13 +99,22 @@ func _round_robin(ids: Array) -> Array:
 		arr[i] = arr[j]
 		arr[j] = tmp
 	var n := arr.size()
+	# The circle method defines opponents. A cyclic orientation on the
+	# shuffled order gives each club seven or eight home games; the old
+	# alternating pair index could give some clubs a very uneven split.
+	var order := {}
+	for i in n:
+		order[arr[i]] = i
 	var rounds: Array = []
 	for r in n - 1:
 		var games: Array = []
 		for i in n / 2:
 			var a = arr[i]
 			var b = arr[n - 1 - i]
-			if (r + i) % 2 == 0:
+			var rank_a := int(order[a])
+			var rank_b := int(order[b])
+			var gap := posmod(rank_b - rank_a, n)
+			if gap * 2 < n or (gap * 2 == n and rank_a < rank_b):
 				games.append([a, b])
 			else:
 				games.append([b, a])
@@ -136,14 +146,27 @@ func user_div() -> int:
 	return division_of(user_team)
 
 
+func season_division(id: int) -> int:
+	# After promotion/relegation, divisions is next year's membership.
+	# The table is authoritative for the season that actually took place.
+	for d in table.size():
+		if table[d].has(id):
+			return d
+	return division_of(id)
+
+
+func season_user_div() -> int:
+	return season_division(user_team)
+
+
 static func div_name(d: int) -> String:
 	return "Divisão %d" % (d + 1)
 
 
 func standings(d: int) -> Array:
 	## Team ids sorted by points, goal difference, goals for, name.
-	var ids: Array = divisions[d].duplicate()
 	var tb: Dictionary = table[d]
+	var ids: Array = tb.keys()
 	ids.sort_custom(func(a, b):
 		var zero := {"pts": 0, "gf": 0, "ga": 0}
 		var ra: Dictionary = tb.get(a, zero)
@@ -156,7 +179,9 @@ func standings(d: int) -> Array:
 			return gda > gdb
 		if ra["gf"] != rb["gf"]:
 			return ra["gf"] > rb["gf"]
-		return teams[a].name < teams[b].name)
+		if teams[a].name != teams[b].name:
+			return teams[a].name < teams[b].name
+		return int(a) < int(b))
 	return ids
 
 
@@ -189,6 +214,47 @@ func next_user_fixture() -> Array:
 			if g[0] == user_team or g[1] == user_team:
 				return [g[0], g[1], true]
 	return []
+
+
+func fixture_token() -> String:
+	var fx := next_user_fixture()
+	if fx.is_empty():
+		return ""
+	return "%d:%s:%d:%d:%d:%d" % [season, phase, matchday, stage, fx[0], fx[1]]
+
+
+func _calendar_row(label: String, home: int, away: int, score: Array, current: bool, knockout: bool) -> Dictionary:
+	return {"label": label, "home": home, "away": away, "score": score.duplicate(), "current": current, "knockout": knockout}
+
+
+func user_calendar() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var d := season_user_div()
+	if d < 0:
+		return rows
+	for round_index in ROUNDS:
+		for pair in fixtures[d][round_index]:
+			if not pair.has(user_team):
+				continue
+			var score: Array = []
+			for game in results[d][round_index]:
+				if game[0] == pair[0] and game[1] == pair[1]:
+					score = [game[2], game[3]]
+					break
+			rows.append(_calendar_row("Rodada %02d" % (round_index + 1), int(pair[0]), int(pair[1]), score, phase == "league" and round_index == matchday, false))
+			break
+	if phase in ["playoffs", "offseason"]:
+		var played: Array = playoffs[d]["stages"]
+		for i in played.size():
+			for game in played[i]:
+				if game[0] == user_team or game[1] == user_team:
+					rows.append(_calendar_row(STAGE_NAMES[i], int(game[0]), int(game[1]), [game[2], game[3]], false, true))
+					break
+		if phase == "playoffs":
+			var next := next_user_fixture()
+			if not next.is_empty():
+				rows.append(_calendar_row(STAGE_NAMES[stage], int(next[0]), int(next[1]), [], true, true))
+	return rows
 
 
 func stage_label() -> String:
@@ -290,33 +356,52 @@ func _apply_table(d: int, h: int, a: int, gh: int, ga: int) -> void:
 
 ## Records the user's match (from MatchView result) and simulates the rest of the matchday/stage.
 ## `result` needs "score" [home, away] and optionally "pstats" (12 entries, home 0..5, away 6..11).
-func record_user_match(result: Dictionary) -> Dictionary:
+func record_user_match(result: Dictionary, expected_token: String = "") -> Dictionary:
+	if pending_summary:
+		return {}
 	var fx := next_user_fixture()
-	if fx.is_empty():
+	if fx.is_empty() or (expected_token != "" and expected_token != fixture_token()):
 		return {}
 	var h: int = fx[0]
 	var a: int = fx[1]
-	var gh: int = result["score"][0]
-	var ga: int = result["score"][1]
-	if result.get("aborted", false):
+	var raw_score: Variant = result.get("score", [])
+	var aborted := bool(result.get("aborted", false))
+	if not aborted:
+		if not raw_score is Array or raw_score.size() != 2:
+			return {}
+		for value in raw_score:
+			if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0.0 or float(value) != floorf(float(value)):
+				return {}
+		if fx[2] and raw_score[0] == raw_score[1]:
+			# Knockout matches must finish through the existing golden goal.
+			return {}
+	var gh := 0 if aborted else int(raw_score[0])
+	var ga := 0 if aborted else int(raw_score[1])
+	if aborted:
 		# walking off counts as a 0-3 defeat
 		gh = 0 if h == user_team else 3
 		ga = 3 if h == user_team else 0
-	var ps: Array = result.get("pstats", [])
+	var raw_stats: Variant = result.get("pstats", [])
+	var ps: Array = raw_stats if raw_stats is Array else []
 	for side in 2:
 		var t: TeamData = teams[h if side == 0 else a]
 		for i in 6:
 			var pd: PlayerData = t.players[i]
 			pd.count("apps")
-			if ps.size() == 12 and not result.get("aborted", false):
+			if ps.size() == 12 and not aborted and ps[side * 6 + i] is Dictionary:
 				var st: Dictionary = ps[side * 6 + i]
 				for k in ["goals", "assists", "shots", "tackles", "saves"]:
-					pd.count(k, int(st.get(k, 0)))
+					pd.count(k, maxi(0, int(st.get(k, 0))))
 	var user_home := h == user_team
 	var gf := gh if user_home else ga
 	var gagainst := ga if user_home else gh
 	var opp := a if user_home else h
 	var summary := _award(gf, gagainst, opp)
+	if aborted:
+		summary["points"] = 0.0
+		summary["level"] = 0
+	summary["aborted"] = aborted
+	summary["fixture"] = fixture_token()
 	summary["home"] = h
 	summary["away"] = a
 	summary["score"] = [gh, ga]
@@ -327,14 +412,16 @@ func record_user_match(result: Dictionary) -> Dictionary:
 	else:
 		_finish_playoff_stage([h, a, gh, ga])
 	last_summary = summary
+	pending_summary = true
 	return summary
 
 
 func skip_without_user() -> void:
-	## Advances when the user has no match (eliminated / not qualified).
-	if phase == "league":
-		_finish_league_round()
-	elif phase == "playoffs":
+	## Advance only an elimination round in which the user has no fixture.
+	## Never silently omit a scheduled user match or pending reward.
+	if pending_summary or not next_user_fixture().is_empty():
+		return
+	if phase == "playoffs":
 		_finish_playoff_stage([])
 
 
@@ -437,6 +524,7 @@ func _end_season() -> void:
 			divisions[d + 1].append(tid)
 			if tid == user_team:
 				news.append("Rebaixado à %s." % div_name(d + 1))
+	entry["next_div"] = user_div()
 	_ai_offseason()
 
 
@@ -480,7 +568,10 @@ func _ai_offseason() -> void:
 
 
 func next_season() -> void:
+	if phase != "offseason" or pending_summary:
+		return
 	season += 1
+	last_summary.clear()
 	start_season()
 
 
@@ -519,12 +610,25 @@ static func auto_stat(pd: PlayerData, role: String) -> String:
 
 func apply_upgrades(choices: Array, level: int) -> void:
 	## choices[i] = stat key for player i (6 entries). Empty string = auto.
+	var earned := clampi(level, 0, 4)
+	if earned == 0:
+		return
 	var t := user()
 	for i in 6:
-		var key: String = choices[i] if i < choices.size() else ""
-		if key == "":
+		var key := str(choices[i]) if i < choices.size() else ""
+		if not C.STAT_KEYS.has(key):
 			key = auto_stat(t.players[i], t.role_of(i))
-		(t.players[i] as PlayerData).add_stat(key, level)
+		(t.players[i] as PlayerData).add_stat(key, earned)
+
+
+func confirm_upgrades(choices: Array = []) -> bool:
+	# Consume the reward exactly once, using its recorded level. The
+	# caller cannot supply a different level or replay a finished match.
+	if not pending_summary:
+		return false
+	apply_upgrades(choices, int(last_summary.get("level", 0)))
+	pending_summary = false
+	return true
 
 
 # ------------------------------------------------------------------ leaders
@@ -535,7 +639,7 @@ func leaders(key: String, d: int = -1, n: int = 10) -> Array:
 	for dd in DIVS:
 		if d >= 0 and dd != d:
 			continue
-		for tid in divisions[dd]:
+		for tid in table[dd].keys():
 			var t: TeamData = teams[tid]
 			for p in t.players:
 				var v := int((p as PlayerData).season.get(key, 0))
@@ -558,10 +662,11 @@ func to_dict() -> Dictionary:
 			o[str(k)] = table[d][k]
 		tbl.append(o)
 	return {
-		"version": 1, "seed": seed, "rng_state": str(rng.state), "teams": ts, "divisions": divisions,
+		"version": 2, "seed": seed, "rng_state": str(rng.state), "teams": ts, "divisions": divisions,
 		"user_team": user_team, "season": season, "phase": phase, "round": matchday, "stage": stage,
 		"fixtures": fixtures, "results": results, "table": tbl, "playoffs": playoffs,
 		"history": history, "opts": opts, "news": news,
+		"last_summary": last_summary.duplicate(true), "pending_summary": pending_summary,
 	}
 
 
@@ -597,6 +702,11 @@ static func from_dict(d: Dictionary) -> Career:
 	for k in d.get("opts", {}):
 		c.opts[k] = d["opts"][k]
 	c.news = d.get("news", [])
+	var summary: Variant = d.get("last_summary", {})
+	c.last_summary = summary.duplicate(true) if summary is Dictionary else {}
+	# Version 1 never persisted pending upgrades. Do not invent rewards
+	# when reopening an old save or reapply any already spent attributes.
+	c.pending_summary = bool(d.get("pending_summary", false)) and not c.last_summary.is_empty()
 	return c
 
 

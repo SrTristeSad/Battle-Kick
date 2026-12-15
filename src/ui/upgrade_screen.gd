@@ -10,6 +10,9 @@ var level := 0
 
 func _ready() -> void:
 	c = Game.career
+	if not c.pending_summary:
+		Game.show_menu.call_deferred(CareerHub.new())
+		return
 	var s: Dictionary = c.last_summary
 	level = int(s.get("level", 0))
 	var sc: Array = s.get("score", [0, 0])
@@ -22,7 +25,7 @@ func _ready() -> void:
 	if level <= 0:
 		content.add_child(UiTheme.label("Sem evolução nesta partida.", 22))
 	elif c.opts.get("auto_upgrade", false):
-		c.apply_upgrades([], level)
+		c.confirm_upgrades([])
 		Game.save_career()
 		level = 0
 		content.add_child(UiTheme.label("Evolução automática aplicada.", 22))
@@ -86,8 +89,7 @@ func _refresh() -> void:
 
 
 func _done() -> void:
-	if level > 0:
-		c.apply_upgrades(choices, level)
+	c.confirm_upgrades(choices)
 	Game.save_career()
 	Game.show_menu(CareerHub.new())
 

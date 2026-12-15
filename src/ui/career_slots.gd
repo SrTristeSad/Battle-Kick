@@ -40,7 +40,10 @@ func _open(slot: int) -> void:
 		return
 	Game.career = c
 	Game.career_slot = slot
-	Game.show_menu(CareerHub.new())
+	if c.pending_summary:
+		Game.show_menu(UpgradeScreen.new())
+	else:
+		Game.show_menu(CareerHub.new())
 
 
 func _delete(slot: int) -> void:

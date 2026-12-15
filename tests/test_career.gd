@@ -37,6 +37,7 @@ func _play_user(c: Career, gf: int, ga: int) -> void:
 	var fx := c.next_user_fixture()
 	var home: bool = fx[0] == c.user_team
 	c.record_user_match({"score": [gf, ga] if home else [ga, gf]})
+	c.confirm_upgrades([])
 
 
 func test_full_season_flow() -> void:
@@ -108,7 +109,6 @@ func test_many_seasons_stay_consistent() -> void:
 				c.skip_without_user()
 			else:
 				_play_user(c, 2, 1)
-				c.apply_upgrades([], c.last_summary.get("level", 0))
 			guard += 1
 		c.next_season()
 	var all := {}

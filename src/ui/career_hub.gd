@@ -8,9 +8,15 @@ var view_div := -1
 
 func _ready() -> void:
 	c = Game.career
+	if c.pending_summary:
+		Game.show_menu.call_deferred(UpgradeScreen.new())
+		return
 	if view_div < 0:
-		view_div = c.user_div()
-	base(c.user().name, "Temporada %d · %s · %s" % [c.season, Career.div_name(c.user_div()), c.stage_label()], 1120.0)
+		view_div = c.season_user_div()
+	var division_title := Career.div_name(c.season_user_div())
+	if c.phase == "offseason" and c.user_div() != c.season_user_div():
+		division_title += " → " + Career.div_name(c.user_div())
+	base(c.user().name, "Temporada %d · %s · %s" % [c.season, division_title, c.stage_label()], 1120.0)
 	var row := Screen.hbox(28)
 	content.add_child(row)
 	var left := VBoxContainer.new()
@@ -35,6 +41,7 @@ func _ready() -> void:
 			Game.show_menu(ed)],
 		["Destaques", func(): Game.show_menu(LeadersScreen.new())],
 		["Histórico", func(): Game.show_menu(HistoryScreen.new())],
+		["Calendário", func(): Game.show_menu(CareerCalendar.new())],
 	]
 	for l: Array in links:
 		var nb := UiTheme.button(l[0], l[1], 195)
@@ -75,6 +82,9 @@ func _fixture_panel(parent: Control) -> void:
 	p.add_child(vb)
 	if c.phase == "offseason":
 		vb.add_child(UiTheme.label("Fim da temporada %d" % c.season, 26, UiTheme.ACCENT2))
+		var place := c.standings(c.season_user_div()).find(c.user_team) + 1
+		vb.add_child(UiTheme.label("%dº lugar · %s" % [place, Career.div_name(c.season_user_div())], 19, UiTheme.MUTED))
+		vb.add_child(UiTheme.label("Próxima temporada: " + Career.div_name(c.user_div()), 18, UiTheme.ACCENT2))
 		for line in c.news:
 			var l := UiTheme.label(Career.localized_news(str(line)), 20)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -130,10 +140,16 @@ func _fixture_panel(parent: Control) -> void:
 
 
 func _play(fx: Array) -> void:
+	if c.pending_summary or fx != c.next_user_fixture() or fx.is_empty():
+		return
+	var token := c.fixture_token()
 	var user_home: bool = fx[0] == c.user_team
 	var humans: Array = []
 	var id := 0
-	var devs: Array = c.opts.get("devices", ["kb1"]).filter(func(d): return InputRouter.connected_devices().has(d))
+	var connected := InputRouter.connected_devices()
+	var devs: Array = c.opts.get("devices", ["kb1"]).filter(func(d): return connected.has(d))
+	if devs.size() > MatchSetupProfile.assignment_limit(C.FIELD_COURT):
+		devs = devs.slice(0, MatchSetupProfile.assignment_limit(C.FIELD_COURT))
 	if devs.is_empty():
 		devs = [InputRouter.default_device()]
 	for dev in devs:
@@ -145,11 +161,15 @@ func _play(fx: Array) -> void:
 	var cfg := {
 		"teams": [c.team(fx[0]), c.team(fx[1])], "humans": humans, "length": float(c.opts.get("length", 180.0)),
 		"difficulty": d, "needs_winner": fx[2], "roleplay": c.opts.get("roleplay", false),
-		"camera": Game.settings.get("camera", 0), "seed": randi(), "replays": Game.settings.get("replays", true),
+		"field_type": C.FIELD_COURT, "camera": Game.settings.get("camera_court", 0), "seed": randi(), "replays": Game.settings.get("replays", true),
 		"title": "%s · %s" % [Career.div_name(c.user_div()), c.stage_label()], "quit_text": "Desistir (0–3)",
 	}
 	Game.play_match(cfg, func(result):
-		c.record_user_match(result)
+		var recorded := c.record_user_match(result, token)
+		if recorded.is_empty():
+			push_warning("Resultado de carreira rejeitado: partida desatualizada ou inválida")
+			Game.show_menu(CareerHub.new())
+			return
 		Game.save_career()
 		Game.show_menu(UpgradeScreen.new()))
 

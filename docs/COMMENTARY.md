@@ -1,6 +1,6 @@
 # Narração do Battle Kick — PT-BR
 
-O banco inicial contém 117 falas originais, separadas entre Fut Fight (transmissão esportiva) e Gozinho (pelada de bairro). Narrador e comentarista usam um único canal de voz, com prioridade de acontecimentos, intervalo mínimo entre falas, seleção sem repetição imediata e fila curta. As legendas funcionam mesmo sem arquivos de áudio.
+O banco inicial contém 159 falas originais, separadas entre Fut Fight (transmissão esportiva) e Gozinho (pelada de bairro). Narrador e comentarista usam um único canal de voz, com prioridade de acontecimentos, intervalo mínimo entre falas, seleção sem repetição imediata e fila curta. As legendas funcionam mesmo sem arquivos de áudio.
 
 ## Gravação e integração
 
@@ -13,7 +13,7 @@ O banco inicial contém 117 falas originais, separadas entre Fut Fight (transmis
 4. Salve com o nome e na pasta da coluna `arquivo_ogg`, mantendo os IDs. O Godot importa os arquivos automaticamente.
 5. Execute `python tools/check_commentary.py` para verificar cobertura e arquivos OGG. Use `--strict` quando todos os arquivos estiverem prontos. Não existe dependência de ElevenLabs durante o jogo.
 
-O áudio definitivo ainda não está incluído nesta etapa. Não usamos voz de narradores reais sem autorização, nem copiamos áudios de outros jogos. Verifique a licença comercial antes de distribuir um pacote de vozes.
+As vozes definitivas ainda não estão incluídas. O pacote de prévia usa síntese eSpeak NG, deliberadamente provisória. Não usamos voz de narradores reais sem autorização, nem copiamos áudios de outros jogos. Verifique a licença comercial antes de distribuir um pacote de vozes.
 
 ## Comportamento
 
@@ -23,3 +23,16 @@ O áudio definitivo ainda não está incluído nesta etapa. Não usamos voz de n
 - O volume da narração é independente de efeitos e torcida. A torcida diminui durante a reprodução de voz, não durante legendas sem áudio.
 - As configurações de frequência e legenda são persistidas em `user://settings.json`.
 - O motor de futebol não depende da narração nem de sua aleatoriedade.
+
+
+## Produção em lote e pacote instalável
+
+Ferramenta: `tools/prepare_commentary.py` (Python 3 e FFmpeg no PATH). Não há geração paga automática. O GitHub Actions "Commentary preview pack" produz um ZIP separado com vozes sintéticas provisórias, usando eSpeak NG. Não é a voz definitiva e não altera as exportações normais do jogo.
+
+- Importar gravações próprias: organize `gravacoes/<modo>/<voz>/<id>.wav` (ou MP3/OGG), depois rode `python tools/prepare_commentary.py --source gravacoes`. Arquivos existentes são preservados.
+- Ver o plano sem modificar arquivos: `python tools/prepare_commentary.py --source gravacoes --dry-run`.
+- Gerar prévia grátis local: `python tools/prepare_commentary.py --draft` (instale também eSpeak NG). Saída em `build/commentary-preview`.
+- Produção opcional com ElevenLabs: copie `tools/commentary_voices.example.json` para `.local/commentary_voices.json`, escolha IDs de voz autorizados e defina a variável de ambiente ELEVENLABS_API_KEY no seu computador. Teste primeiro `python tools/prepare_commentary.py --elevenlabs --voice-config .local/commentary_voices.json --dry-run --limit 4`. Só o comando com `--allow-paid` chama a API. Use `--limit`, `--mode` e `--role` para controlar o lote. Não salve a chave em arquivos versionados. A ferramenta conserva os MP3 brutos em `.local/commentary_raw` para evitar pagar novamente se a conversão falhar. Nunca faz novas tentativas automáticas de uma chamada paga.
+- Para instalar um pacote de prévia em um jogo existente no Windows, copie a pasta `commentary` do ZIP para `%APPDATA%/Godot/app_userdata/Battle Kick/`. Para Android ou exportação definitiva, copie os áudios autorizados para `assets/commentary/pt_br` antes de exportar. Um pacote local em `user://commentary/pt_br` tem precedência sobre os áudios embutidos; remova-o para voltar às vozes oficiais. O jogo precisa ser reiniciado entre alterações.
+
+A documentação oficial da API de voz está em https://elevenlabs.io/docs/api-reference/text-to-speech/convert/. A escolha do modelo, voz e licença é responsabilidade de quem produz o pacote.

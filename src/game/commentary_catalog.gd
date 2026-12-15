@@ -353,6 +353,125 @@ const BANK := {
 				"Confere aí como foi!"
 			]
 		}
+	},
+	"pass_chain": {
+		"priority": 64,
+		"cooldown": 12,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Três passes certos em sequência!",
+				"A equipe está trabalhando bem a posse.",
+				"Boa troca de passes. O coletivo está funcionando!"
+			],
+			"gozinho": [
+				"Olha a tabelinha! Três passes certos!",
+				"A bola tá passando de pé em pé!",
+				"Isso sim é jogar junto, rapaziada!"
+			]
+		}
+	},
+	"chest_control": {
+		"priority": 38,
+		"cooldown": 8,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Dominou no peito!",
+				"Amorteceu a bola pelo alto.",
+				"Recebeu com o peito e ficou com a posse!"
+			],
+			"gozinho": [
+				"Matou no peito!",
+				"Dominou a bola no peito, bonito!",
+				"A bola desceu no peito e ficou com ele!"
+			]
+		}
+	},
+	"late_lead": {
+		"priority": 103,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Gol! Desempata nos instantes finais!",
+				"Abre vantagem perto do fim! Que momento!",
+				"É gol! Passa à frente na reta final!"
+			],
+			"gozinho": [
+				"Gooooool! Desempatou no finzinho!",
+				"Agora tá na frente! Que hora para fazer gol!",
+				"Guardou na reta final, meu parceiro!"
+			]
+		}
+	},
+	"golden_goal": {
+		"priority": 109,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Gol de ouro! Está decidida a partida!",
+				"Gooooool! O confronto está decidido!",
+				"A bola entrou! Valeu a vitória no gol de ouro!"
+			],
+			"gozinho": [
+				"Gol de ouro! Acabou a disputa!",
+				"É gol! Agora pode comemorar a vitória!",
+				"Guardou a última! Decidiu a pelada!"
+			]
+		}
+	},
+	"yellow_card": {
+		"priority": 86,
+		"cooldown": 5,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Cartão amarelo! Está advertido.",
+				"O árbitro mostrou o amarelo.",
+				"Recebe a advertência pela falta."
+			],
+			"gozinho": [
+				"Amarelou! Tem que tomar cuidado agora.",
+				"Cartão amarelo, meu parceiro!",
+				"Opa! Levou uma advertência."
+			]
+		}
+	},
+	"red_card": {
+		"priority": 94,
+		"cooldown": 0,
+		"role": "narrador",
+		"variants": {
+			"fut_fight": [
+				"Expulsão! A equipe fica com um jogador a menos!",
+				"Cartão vermelho! Vai deixar a quadra!",
+				"O jogador está expulso!"
+			],
+			"gozinho": [
+				"Foi expulso! A equipe perdeu um jogador!",
+				"Pode sair! A pelada acabou para ele!",
+				"Vermelho! Vai jogar com um a menos!"
+			]
+		}
+	},
+	"interrupted": {
+		"priority": 63,
+		"cooldown": 6,
+		"role": "comentarista",
+		"variants": {
+			"fut_fight": [
+				"Interrompeu a preparação da jogada!",
+				"Não deixou concluir o movimento!",
+				"O ataque foi interrompido antes da execução!"
+			],
+			"gozinho": [
+				"Cortou a jogada antes de sair!",
+				"Não deixou nem terminar o movimento!",
+				"Ih! Acabou com a preparação da jogada!"
+			]
+		}
 	}
 }
 
@@ -385,6 +504,10 @@ static func category_for(event: Dictionary, field: int, score: Array) -> String:
 		"goal":
 			if bool(event.get("own", false)):
 				return "own_goal"
+			if bool(event.get("overtime", false)):
+				return "golden_goal"
+			if bool(event.get("late_lead", false)):
+				return "late_lead"
 			if score.size() == 2 and score[0] == score[1]:
 				return "equalizer"
 			return "goal"
@@ -401,7 +524,15 @@ static func category_for(event: Dictionary, field: int, score: Array) -> String:
 		"tackle": return "tackle"
 		"combat_down": return "down"
 		"combat_hit": return "block" if bool(event.get("blocked", false)) else ""
-		"foul": return "penalty" if bool(event.get("penalty", false)) else "foul"
+		"foul":
+			if bool(event.get("penalty", false)):
+				return "penalty"
+			match str(event.get("card", "")):
+				"red", "second_yellow": return "red_card"
+				"yellow": return "yellow_card"
+			return "foul"
+		"receive": return "chest_control" if float(event.get("height", 0.0)) > 0.85 else ""
+		"combat_stagger": return "interrupted" if bool(event.get("interrupted", false)) else ""
 		"traffic_begin": return "traffic_begin" if field == C.FIELD_STREET else ""
 		"traffic_end": return "traffic_end" if field == C.FIELD_STREET else ""
 		"street_restart": return "restart" if field == C.FIELD_STREET else ""

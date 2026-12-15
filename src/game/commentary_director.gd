@@ -16,6 +16,8 @@ var _pending_until := 0.0
 var _last_category := {}
 var _last_variant := {}
 var _rng := RandomNumberGenerator.new()
+var _passing_team := -1
+var _passing_count := 0
 
 
 func configure(which: int, seed_value: int, frequency: String = "normal", commentator: bool = true) -> void:
@@ -76,12 +78,32 @@ func offer(category: String) -> void:
 	_pending_until = now + (4.0 if priority >= 80 else 1.8)
 
 
+func _context_category(event: Dictionary, score: Array) -> String:
+	var kind := str(event.get("type", ""))
+	if kind in ["goal", "fulltime", "whistle", "foul", "traffic_begin", "street_restart", "tackle", "deflect", "catch", "save", "post", "aerial", "overtime"] or (kind == "kick" and str(event.get("kind", "")) not in ["pass", "lob"]):
+		_passing_team = -1
+		_passing_count = 0
+	if kind == "receive":
+		var team := int(event.get("completed_pass_team", -1))
+		if team < 0 or team > 1:
+			_passing_team = -1
+			_passing_count = 0
+		else:
+			if team != _passing_team:
+				_passing_team = team
+				_passing_count = 0
+			_passing_count += 1
+			if _passing_count == 3:
+				return "pass_chain"
+	return CommentaryCatalog.category_for(event, field, score)
+
+
 func offer_events(events: Array, score: Array) -> void:
 	# A kick + fire event or catch + save in the same physics tick is one call.
 	var best := ""
 	var priority := -1
 	for event in events:
-		var category := CommentaryCatalog.category_for(event, field, score)
+		var category := _context_category(event, score)
 		if category == "" or not _eligible(category):
 			continue
 		var value := int(CommentaryCatalog.BANK[category]["priority"])

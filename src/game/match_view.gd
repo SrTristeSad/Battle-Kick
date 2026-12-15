@@ -664,7 +664,7 @@ func _process_body(dt: float) -> void:
 		if not paused or (in_replay and not commentary.director.active.is_empty()):
 			commentary.update(dt)
 		hud.show_commentary(commentary.caption() if not paused or in_replay else "")
-		sfx.set_commentary_duck(commentary.speaking())
+		sfx.set_commentary_duck(commentary.speaking(), dt)
 	hud.update_hud(sim, dt)
 	hud.update_traffic(sim, not paused and not done and not in_replay)
 	_update_power()
@@ -915,6 +915,8 @@ func _end_replay() -> void:
 	in_replay = false
 	hud.replay_lbl.visible = false
 	cam.mode = replay_cam_saved
+	if commentary != null:
+		commentary.stop_lines()
 	replay_frames.clear()
 	_reset_replay_presentation()
 	_pose_from_sim(1.0, 0.0)

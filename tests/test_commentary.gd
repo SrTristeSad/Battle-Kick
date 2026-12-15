@@ -13,7 +13,7 @@ func test_commentary_modes_and_recording_ids() -> void:
 				ids[line["id"]] = true
 				runner.check(str(line["audio"]).begins_with(CommentaryCatalog.ROOT + "/" + CommentaryCatalog.mode_for(field)), "mode-specific local audio path")
 				runner.check(str(line["audio"]).ends_with(".ogg") and not str(line["text"]).is_empty(), "recordable original line")
-	runner.check(count == 117, "catalog matches recording sheet")
+	runner.check(count == 159, "catalog matches recording sheet")
 	runner.check(CommentaryCatalog.lines(C.FIELD_STREET, "save").is_empty(), "street has no keeper calls")
 	runner.check(CommentaryCatalog.lines(C.FIELD_COURT, "traffic_begin").is_empty(), "court has no traffic calls")
 
@@ -100,3 +100,57 @@ func test_commentary_rng_never_consumes_match_rng() -> void:
 		d.offer("goal")
 		d.advance(5.0)
 	runner.check(sim.rng.state == before, "presentation RNG independent of physics")
+
+
+func test_commentary_completed_pass_chain_and_resets() -> void:
+	var d := CommentaryDirector.new()
+	d.configure(C.FIELD_COURT, 81)
+	for i in 2:
+		d.offer_events([{"type": "receive", "completed_pass_team": 0}], [0, 0])
+		runner.check(d.pending.is_empty(), "fewer than three completed passes")
+	d.offer_events([{"type": "receive", "completed_pass_team": 0}], [0, 0])
+	runner.check(d.advance(0.0).get("category", "") == "pass_chain", "three verified passes trigger contextual call")
+	d.clear()
+	d.offer_events([{"type": "tackle"}], [0, 0])
+	d.clear()
+	for i in 2:
+		d.offer_events([{"type": "receive", "completed_pass_team": 0}], [0, 0])
+	runner.check(d._passing_count == 2, "turnover resets streak")
+	d.offer_events([{"type": "receive", "completed_pass_team": 1}], [0, 0])
+	runner.check(d._passing_count == 1 and d._passing_team == 1, "different team starts new streak")
+	d.offer_events([{"type": "receive", "completed_pass_team": -1}], [0, 0])
+	runner.check(d._passing_count == 0, "unverified reception never counts as pass")
+
+
+func test_commentary_contextual_goal_and_card_priority() -> void:
+	var goal := {"type": "goal", "late_lead": true, "overtime": false}
+	runner.check(CommentaryCatalog.category_for(goal, C.FIELD_COURT, [2, 1]) == "late_lead", "late lead described accurately")
+	goal["overtime"] = true
+	runner.check(CommentaryCatalog.category_for(goal, C.FIELD_STREET, [2, 1]) == "golden_goal", "golden goal takes priority")
+	goal["own"] = true
+	runner.check(CommentaryCatalog.category_for(goal, C.FIELD_STREET, [2, 1]) == "own_goal", "own goal still identified")
+	runner.check(CommentaryCatalog.category_for({"type": "foul", "card": "second_yellow"}, C.FIELD_COURT, [0, 0]) == "red_card", "second yellow is expulsion")
+	runner.check(CommentaryCatalog.category_for({"type": "foul", "card": "red", "penalty": true}, C.FIELD_COURT, [0, 0]) == "penalty", "penalty retains existing call")
+
+
+func test_commentary_local_pack_and_bounded_cache() -> void:
+	var line := CommentaryCatalog.lines(C.FIELD_STREET, "goal")[0]
+	runner.check(MatchCommentary.user_audio_path(line["audio"]).begins_with("user://commentary/pt_br/gozinho/"), "local pack preserves mode and role")
+	runner.check(MatchCommentary.user_audio_path("res://other/file.ogg").is_empty(), "no unrelated external lookup")
+	runner.check(MatchCommentary.user_audio_path(CommentaryCatalog.ROOT + "/../escape.ogg").is_empty(), "no traversal")
+	var player := MatchCommentary.new()
+	var audio := AudioStreamWAV.new()
+	for i in range(MatchCommentary.MAX_CACHED_CLIPS + 5):
+		player._remember(str(i), audio)
+	runner.check(player._cache.size() == MatchCommentary.MAX_CACHED_CLIPS and not player._cache.has("0"), "old audio evicted")
+	player.close()
+	runner.check(player._cache.is_empty() and player._recent.is_empty(), "cache cleared on match exit")
+	player.free()
+
+
+func test_commentary_mix_has_smooth_attack_and_release() -> void:
+	var half := Sfx.duck_step(0.0, true, Sfx.DUCK_ATTACK * 0.5)
+	runner.check(is_equal_approx(half, 0.5), "gradual voice attack")
+	runner.check(is_equal_approx(Sfx.duck_step(half, true, Sfx.DUCK_ATTACK), 1.0), "bounded attenuation")
+	runner.check(Sfx.duck_step(1.0, false, 0.1) > 0.5, "crowd fades back slowly")
+	runner.check(Sfx.duck_step(1.0, false, Sfx.DUCK_RELEASE) == 0.0, "original crowd gain restored")

@@ -7,7 +7,10 @@ var director := CommentaryDirector.new()
 var voice: AudioStreamPlayer
 var subtitles := true
 var voice_volume := 0.8
+const MAX_CACHED_CLIPS := 16
+const MAX_EXTERNAL_BYTES := 2 * 1024 * 1024
 var _cache := {}
+var _recent: Array[String] = []
 var _missing := {}
 var _playing_id := ""
 var _closed := false
@@ -36,19 +39,47 @@ func offer_events(events: Array, score: Array) -> void:
 		director.offer_events(events, score)
 
 
+static func user_audio_path(path: String) -> String:
+	var prefix := CommentaryCatalog.ROOT + "/"
+	if not path.begins_with(prefix) or ".." in path or not path.ends_with(".ogg"):
+		return ""
+	return "user://commentary/pt_br/" + path.trim_prefix(prefix)
+
+
+func _remember(path: String, audio: AudioStream) -> void:
+	_recent.erase(path)
+	_recent.append(path)
+	_cache[path] = audio
+	while _recent.size() > MAX_CACHED_CLIPS:
+		_cache.erase(_recent.pop_front())
+
+
 func _stream(path: String) -> AudioStream:
 	if _cache.has(path):
-		return _cache[path] as AudioStream
+		var cached := _cache[path] as AudioStream
+		_remember(path, cached)
+		return cached
 	if _missing.has(path):
 		return null
-	if not ResourceLoader.exists(path):
-		_missing[path] = true
-		return null
-	var audio := load(path) as AudioStream
+	# Deliberately installed local packs override bundled recordings. No
+	# network request, account, or credentials exist in the game runtime.
+	var external := user_audio_path(path)
+	var audio: AudioStream = null
+	if not external.is_empty() and FileAccess.file_exists(external):
+		var file := FileAccess.open(external, FileAccess.READ)
+		if file != null:
+			var size := file.get_length()
+			file.close()
+			if size > 0 and size <= MAX_EXTERNAL_BYTES:
+				audio = AudioStreamOggVorbis.load_from_file(external)
+				if audio != null and (audio.get_length() <= 0.0 or audio.get_length() > 30.0):
+					audio = null
+	if audio == null and ResourceLoader.exists(path):
+		audio = ResourceLoader.load(path, "AudioStream", ResourceLoader.CACHE_MODE_IGNORE) as AudioStream
 	if audio == null:
 		_missing[path] = true
 	else:
-		_cache[path] = audio
+		_remember(path, audio)
 	return audio
 
 
@@ -97,7 +128,7 @@ func begin_replay(automatic: bool) -> void:
 	# A goal call may finish naturally into the automatic replay. Never
 	# replay old events or play a queued description from the live timeline.
 	director.discard_pending()
-	if not automatic or director.active.get("category", "") not in ["goal", "equalizer", "own_goal"]:
+	if not automatic or director.active.get("category", "") not in ["goal", "equalizer", "own_goal", "late_lead", "golden_goal"]:
 		stop_lines()
 
 
@@ -105,4 +136,5 @@ func close() -> void:
 	stop_lines()
 	_closed = true
 	_cache.clear()
+	_recent.clear()
 	_missing.clear()

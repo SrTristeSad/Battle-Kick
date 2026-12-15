@@ -1537,9 +1537,13 @@ func _acquire() -> void:
 	if rel < limit:
 		var height := ball.pos.y
 		var side := p.facing.orthogonal().dot(bf - p.pos)
+		var completed_pass_team := -1
+		if pass_target == p.index and visual_pass_target == p.index and visual_pass_touch == touch_id and visual_pass_from >= 0 and visual_pass_from < players.size() and visual_pass_from != p.index and ball.last_touch == visual_pass_from:
+			if (players[visual_pass_from] as SimPlayer).team == p.team:
+				completed_pass_team = p.team
 		_gain(p)
 		# Presentation-only metadata; possession and physics are unchanged.
-		events.append({"type": "receive", "by": p.index, "height": height, "speed": rel, "side": side})
+		events.append({"type": "receive", "by": p.index, "height": height, "speed": rel, "side": side, "completed_pass_team": completed_pass_team})
 	else:
 		# too hot to trap: bounces off the player
 		var n := (bf - p.pos).normalized()
@@ -2379,7 +2383,8 @@ func _goal_scored(team: int) -> void:
 	phase = C.PH_GOAL
 	phase_t = C.GOAL_PAUSE
 	ended_after_goal = overtime or (length > 0.0 and clock <= 0.0)
-	events.append({"type": "goal", "team": team, "scorer": scorer, "own": own})
+	var late_lead := length > 0.0 and clock <= minf(30.0, length * 0.18) and score[team] == score[1 - team] + 1
+	events.append({"type": "goal", "team": team, "scorer": scorer, "own": own, "overtime": overtime, "late_lead": late_lead})
 	# celebration
 	for sp in players:
 		var p := sp as SimPlayer

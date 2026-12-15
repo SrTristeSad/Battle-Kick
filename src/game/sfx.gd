@@ -8,7 +8,11 @@ var crowd: AudioStreamPlayer
 var volume_db := 0.0
 var _crowd_volume_db := 0.0
 var _crowd_base_db := -12.0
-var _ducked := false
+var _duck_amount := 0.0
+const DUCK_ATTACK := 0.12
+const DUCK_RELEASE := 0.55
+const CROWD_DUCK_DB := 7.0
+const EFFECT_DUCK_DB := 2.5
 static var _shared_streams := {}
 static var _shared_crowd: AudioStreamWAV
 
@@ -79,13 +83,18 @@ func set_volume(linear: float, effects: float = 1.0, crowd_gain: float = 1.0) ->
 
 func _apply_crowd_volume() -> void:
 	if crowd:
-		crowd.volume_db = _crowd_base_db + _crowd_volume_db - (7.0 if _ducked else 0.0)
+		crowd.volume_db = _crowd_base_db + _crowd_volume_db - CROWD_DUCK_DB * _duck_amount
 
 
-func set_commentary_duck(active: bool) -> void:
-	if _ducked == active:
+static func duck_step(current: float, active: bool, dt: float) -> float:
+	return move_toward(clampf(current, 0.0, 1.0), 1.0 if active else 0.0, maxf(dt, 0.0) / (DUCK_ATTACK if active else DUCK_RELEASE))
+
+
+func set_commentary_duck(active: bool, dt: float = C.TICK) -> void:
+	var amount := duck_step(_duck_amount, active, dt)
+	if is_equal_approx(amount, _duck_amount):
 		return
-	_ducked = active
+	_duck_amount = amount
 	_apply_crowd_volume()
 
 
@@ -96,7 +105,8 @@ func play(name: String, gain_db: float = 0.0, pitch: float = 1.0) -> void:
 		var ap := p as AudioStreamPlayer
 		if not ap.playing:
 			ap.stream = _streams[name]
-			ap.volume_db = gain_db + volume_db
+			var important := name in ["whistle", "whistle_end", "car_horn", "goal_jingle"]
+			ap.volume_db = gain_db + volume_db - (0.0 if important else EFFECT_DUCK_DB * _duck_amount)
 			ap.pitch_scale = pitch
 			ap.play()
 			return

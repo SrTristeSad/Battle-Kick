@@ -1,0 +1,49 @@
+name: Commentary preview pack
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/commentary_pt_br.csv"
+      - "tools/prepare_commentary.py"
+      - ".github/workflows/commentary-preview.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install free local voice and audio converter
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng ffmpeg
+      - name: Generate provisional voice pack
+        run: |
+          set -euo pipefail
+          python tools/prepare_commentary.py --draft
+          python - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "tools")
+          from prepare_commentary import read_manifest, valid_ogg
+          root = Path("build/commentary-preview")
+          rows = read_manifest()
+          missing = [r["arquivo_ogg"] for r in rows if not valid_ogg(root / r["arquivo_ogg"])]
+          if missing:
+              raise SystemExit("Missing/invalid recordings: " + ", ".join(missing))
+          print(f"Validated {len(rows)} provisional Ogg Vorbis recordings")
+          PY
+      - name: Package local install
+        run: |
+          set -euo pipefail
+          mkdir -p build/voice-pack
+          cp -r build/commentary-preview/assets/commentary build/voice-pack/
+          printf '%s\n' 'PREVIA - vozes sinteticas eSpeak NG, nao definitivas.' 'Windows: copie commentary para %APPDATA%/Godot/app_userdata/Battle Kick/' 'Reinicie o jogo para carregar as vozes.' 'Remova a pasta commentary para desinstalar.' > build/voice-pack/LEIA-ME.txt
+          cp docs/commentary_pt_br.csv build/voice-pack/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BattleKick-Narracao-PREVIA-PTBR
+          path: build/voice-pack/
+          if-no-files-found: error

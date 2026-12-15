@@ -6,6 +6,7 @@ extends Control
 ## Multi-touch: every finger is tracked by its index.
 
 signal pause_pressed
+signal camera_drag(amount: float)
 
 const ACTIONS := MatchLayout.ACTIONS
 
@@ -26,6 +27,8 @@ var power_ready := false
 var radius := 62.0                 # action button radius (px, before scale)
 var stick_r := 90.0
 var stick_finger := -1
+var camera_look := false
+var look_finger := -1
 var stick_origin := Vector2.ZERO
 var stick_pos := Vector2.ZERO
 var fingers := {}                  # finger index -> action id
@@ -67,6 +70,7 @@ func _visibility_changed() -> void:
 func reset_input() -> void:
 	fingers.clear()
 	stick_finger = -1
+	look_finger = -1
 	stick_origin = Vector2.ZERO
 	stick_pos = Vector2.ZERO
 	charge_percent = -1
@@ -146,6 +150,17 @@ func stick_can_start(at: Vector2) -> bool:
 	return not fixed_stick or at.distance_to(_stick_home()) <= _stick_radius() * 1.4
 
 
+func set_camera_look(enabled: bool) -> void:
+	if camera_look != enabled:
+		look_finger = -1
+		camera_look = enabled
+
+
+static func look_region(area: Rect2, at: Vector2) -> bool:
+	# Blank upper-right area, separate from stick and reserved action hits.
+	return area.has_point(at) and at.x >= area.get_center().x and at.y < area.position.y + area.size.y * 0.58
+
+
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
@@ -172,12 +187,18 @@ func _input(event: InputEvent) -> void:
 				stick_pos = stick_origin + (t.position - stick_origin).limit_length(_stick_radius())
 				VirtualPads.set_move(device, InputRouter.controller_stick((stick_pos - stick_origin) / _stick_radius(), 0.12))
 				get_viewport().set_input_as_handled()
+			elif camera_look and look_finger < 0 and look_region(_safe_area(), t.position):
+				look_finger = t.index
+				get_viewport().set_input_as_handled()
 		else:
 			if fingers.has(t.index):
 				var a2: String = fingers[t.index]
 				fingers.erase(t.index)
 				if a2 != "pause" and not fingers.values().has(a2):
 					VirtualPads.set_button(device, a2, false)
+				get_viewport().set_input_as_handled()
+			if t.index == look_finger:
+				look_finger = -1
 				get_viewport().set_input_as_handled()
 			if t.index == stick_finger:
 				stick_finger = -1
@@ -186,7 +207,10 @@ func _input(event: InputEvent) -> void:
 		queue_redraw()
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
-		if d.index == stick_finger:
+		if camera_look and d.index == look_finger:
+			camera_drag.emit(d.relative.x / maxf(_safe_area().size.x, 1.0) * TAU * 1.5)
+			get_viewport().set_input_as_handled()
+		elif d.index == stick_finger:
 			stick_pos = d.position
 			var v := stick_pos - stick_origin
 			var sr := _stick_radius()

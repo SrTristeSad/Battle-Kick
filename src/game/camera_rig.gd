@@ -3,10 +3,13 @@ extends Camera3D
 ## Street-football sideline camera. Stable horizontal orientation, perspective
 ## depth and bounded tracking of the action. Full-field view remains optional.
 ## Mode indices are intentionally preserved for old settings and career saves.
-enum { CAM_BROADCAST, CAM_LOW, CAM_END, CAM_TOP, CAM_FIRST_PERSON, CAM_SECOND_PERSON, CAM_THIRD_PERSON }
+# IDs 0-6 are part of the saved settings format. Append, never reorder.
+enum { CAM_BROADCAST, CAM_LOW, CAM_END, CAM_TOP, CAM_FIRST_PERSON, CAM_SECOND_PERSON, CAM_THIRD_PERSON,
+	CAM_LONGITUDINAL, CAM_ORBIT, CAM_MOBILE, CAM_TACTICAL }
 const NAMES := ["Lateral", "Lateral próxima", "Diagonal", "Campo inteiro"]
-const STREET_NAMES := ["Lateral", "Lateral próxima", "Diagonal", "Campo inteiro", "1ª pessoa", "2ª pessoa · Frontal", "3ª pessoa · Atrás"]
-const STREET_DEFAULT := CAM_THIRD_PERSON
+const STREET_NAMES := ["Lateral", "Lateral próxima", "Diagonal", "Campo inteiro", "1ª pessoa", "2ª pessoa · Frontal", "3ª pessoa · Atrás",
+	"Longitudinal", "Orbital", "Individual próxima", "Tática elevada"]
+const STREET_DEFAULT := CAM_LONGITUDINAL
 const SAFE_WIDTH := 0.86
 const SAFE_HEIGHT := 0.76
 const LENS_FOV := 44.0
@@ -62,7 +65,7 @@ static func event_impulse(events: Array, sim: MatchSim) -> float:
 
 
 static func impact_offset(axes: Basis, time: float, intensity: float, scale_factor: float, which: int) -> Vector3:
-	if which == CAM_TOP:
+	if which in [CAM_TOP, CAM_TACTICAL]:
 		return Vector3.ZERO
 	var wave := Vector2(sin(time * 47.0), cos(time * 39.0)).limit_length(1.0)
 	return (axes.x * wave.x + axes.y * wave.y) * IMPACT_MAX_OFFSET * clampf(intensity, 0.0, 1.0) * clampf(scale_factor, 0.0, 1.0)
@@ -93,6 +96,8 @@ var _framed := false
 var _last_mode := -1
 var _last_keeper_view := false
 var player_subject := -1
+var orbit_yaw := 0.0
+var _personal_anchor := Vector3.ZERO
 var _distance := 14.0
 var _zoom_hold := 0.0
 var _shake_clock := 0.0
@@ -108,27 +113,68 @@ func _ready() -> void:
 	far = 300.0
 
 
+static func modes_for(field: int, human_count: int = -1) -> Array:
+	var modes := [CAM_BROADCAST, CAM_LOW, CAM_END, CAM_TOP]
+	if field == C.FIELD_STREET and human_count in [-1, 1]:
+		modes.append_array([CAM_FIRST_PERSON, CAM_SECOND_PERSON, CAM_THIRD_PERSON])
+	modes.append(CAM_LONGITUDINAL)
+	if human_count in [-1, 1]:
+		modes.append_array([CAM_ORBIT, CAM_MOBILE])
+	modes.append(CAM_TACTICAL)
+	return modes
+
+
+static func name_for(which: int) -> String:
+	return str(STREET_NAMES[clampi(which, 0, STREET_NAMES.size() - 1)])
+
+
 static func names_for(field: int) -> Array:
-	return STREET_NAMES if field == C.FIELD_STREET else NAMES
+	var names := []
+	for which in modes_for(field):
+		names.append(name_for(int(which)))
+	return names
 
 
 static func personal_mode(which: int) -> bool:
-	return which in [CAM_FIRST_PERSON, CAM_SECOND_PERSON, CAM_THIRD_PERSON]
+	return which in [CAM_FIRST_PERSON, CAM_SECOND_PERSON, CAM_THIRD_PERSON, CAM_ORBIT, CAM_MOBILE]
+
+
+static func saved_mode(field: int, which: int) -> int:
+	var choice := clampi(which, CAM_BROADCAST, CAM_TACTICAL)
+	if field != C.FIELD_STREET and choice in [CAM_FIRST_PERSON, CAM_SECOND_PERSON, CAM_THIRD_PERSON]:
+		return CAM_TOP
+	return choice
+
+
+static func mode_index(field: int, which: int) -> int:
+	return maxi(0, modes_for(field).find(saved_mode(field, which)))
+
+
+static func mode_at(field: int, index: int) -> int:
+	var modes := modes_for(field)
+	return int(modes[clampi(index, 0, modes.size() - 1)])
 
 
 static func available_mode(field: int, which: int, human_count: int) -> int:
-	var choice := clampi(which, 0, names_for(field).size() - 1)
+	var choice := saved_mode(field, which)
 	if personal_mode(choice) and human_count != 1:
-		return CAM_BROADCAST
+		return CAM_LONGITUDINAL if choice in [CAM_ORBIT, CAM_MOBILE] else CAM_BROADCAST
 	return choice
 
 
 static func next_mode(field: int, which: int, human_count: int) -> int:
-	var count := NAMES.size() if human_count != 1 else names_for(field).size()
-	return (clampi(which, 0, count - 1) + 1) % count
+	var modes := modes_for(field, human_count)
+	var index := modes.find(which)
+	return int(modes[(index + 1) % modes.size()])
 
 
-static func personal_layout(which: int, athlete: Vector3, attack: float) -> Dictionary:
+func turn_orbit(amount: float) -> void:
+	if is_finite(amount):
+		# Positive input means turn the view toward screen-right.
+		orbit_yaw = wrapf(orbit_yaw - clampf(amount, -PI, PI), -PI, PI)
+
+
+static func personal_layout(which: int, athlete: Vector3, attack: float, field: int = C.FIELD_STREET, yaw: float = 0.0) -> Dictionary:
 	# Stable team-relative heading prevents camera-relative steering from
 	# rotating its own reference frame. The frontal view looks backward.
 	var forward := Vector3.RIGHT * (-1.0 if attack < 0.0 else 1.0)
@@ -144,6 +190,18 @@ static func personal_layout(which: int, athlete: Vector3, attack: float) -> Dict
 			eye = athlete + forward * 4.6 + Vector3.UP * 2.65
 			target = athlete + Vector3.UP * 0.83
 			lens = 68.0
+		CAM_ORBIT:
+			# Low, independently rotatable chase view; wider spacing on court.
+			forward = forward.rotated(Vector3.UP, yaw)
+			var distance := 5.2 if field == C.FIELD_STREET else 6.5
+			eye = athlete - forward * distance + Vector3.UP * (3.1 if field == C.FIELD_STREET else 3.8)
+			target = athlete + forward * 1.6 + Vector3.UP * 0.8
+			lens = 72.0
+		CAM_MOBILE:
+			# Compact, elevated view: fixed axes and more ground near the feet.
+			eye = athlete - forward * (3.4 if field == C.FIELD_STREET else 4.5) + Vector3.UP * (4.8 if field == C.FIELD_STREET else 5.8)
+			target = athlete + forward * 1.15 + Vector3.UP * 0.45
+			lens = 76.0
 		_:
 			eye = athlete - forward * 4.7 + Vector3.UP * 3.35
 			target = athlete + forward * 1.4 + Vector3.UP * 0.65
@@ -152,11 +210,13 @@ static func personal_layout(which: int, athlete: Vector3, attack: float) -> Dict
 
 
 func frame_personal(which: int, athlete: Vector3, attack: float, subject: int, dt: float, immediate: bool = false) -> void:
-	var layout := personal_layout(which, athlete, attack)
-	var axes: Basis = layout["basis"]
-	var desired: Vector3 = layout["position"]
 	var reset := immediate or not _framed or _last_mode != which or player_subject != subject
-	var position_now := desired if reset or which == CAM_FIRST_PERSON else global_position.lerp(desired, 1.0 - exp(-maxf(dt, 0.0) * 14.0))
+	# Smooth only translation. Rotating around a fixed anchor does not
+	# interpolate through the athlete or rotate movement without look input.
+	_personal_anchor = athlete if reset or which == CAM_FIRST_PERSON else _personal_anchor.lerp(athlete, 1.0 - exp(-maxf(dt, 0.0) * 14.0))
+	var layout := personal_layout(which, _personal_anchor, attack, field_type, orbit_yaw)
+	var axes: Basis = layout["basis"]
+	var position_now: Vector3 = layout["position"]
 	projection = Camera3D.PROJECTION_PERSPECTIVE
 	fov = float(layout["fov"])
 	near = 0.045 if which == CAM_FIRST_PERSON else 0.10
@@ -196,15 +256,27 @@ static func camera_basis(which: int, direction: float = 1.0) -> Basis:
 			yaw = deg_to_rad(-direction * 16.0)
 		CAM_TOP:
 			pitch = deg_to_rad(80.0)
+		CAM_LONGITUDINAL:
+			pitch = deg_to_rad(48.0)
+			yaw = deg_to_rad(-direction * 90.0)
+		CAM_TACTICAL:
+			pitch = deg_to_rad(65.0)
+			yaw = deg_to_rad(-direction * 48.0)
 	var back := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
 	return Basis.looking_at(-back, Vector3.UP)
 
 
 static func lens_fov(which: int) -> float:
+	if which in [CAM_LONGITUDINAL, CAM_TACTICAL]:
+		return 56.0
 	return CLOSE_FOV if which == CAM_LOW else LENS_FOV
 
 
 static func min_distance(field: int, which: int) -> float:
+	if which == CAM_LONGITUDINAL:
+		return 10.5 if field == C.FIELD_STREET else 14.0
+	if which == CAM_TACTICAL:
+		return 12.0 if field == C.FIELD_STREET else 17.0
 	if field == C.FIELD_STREET:
 		return 9.5 if which == CAM_LOW else 12.0
 	return 11.5 if which == CAM_LOW else 15.0

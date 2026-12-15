@@ -25,10 +25,11 @@ func _ready() -> void:
 	var frequency := frequencies.find(str(st.get("commentary_density", "normal")))
 	content.add_child(Screen.cycler("Frequência das falas", ["Discreta", "Normal", "Intensa"], 1 if frequency < 0 else frequency, func(i): _setv("commentary_density", frequencies[i])))
 	content.add_child(Screen.section("Partida e vídeo"))
-	content.add_child(Screen.cycler("Câmera — Fut Fight", CameraRig.NAMES, int(st.get("camera_court", 0)), func(i):
-		_setv("camera_court", i)
-		_setv("camera", i)))
-	content.add_child(Screen.cycler("Câmera — Gozinho", CameraRig.STREET_NAMES, int(st.get("camera_street", CameraRig.STREET_DEFAULT)), func(i): _setv("camera_street", i)))
+	content.add_child(Screen.cycler("Câmera — Fut Fight", CameraRig.names_for(C.FIELD_COURT), CameraRig.mode_index(C.FIELD_COURT, int(st.get("camera_court", 0))), func(i):
+		var mode := CameraRig.mode_at(C.FIELD_COURT, i)
+		_setv("camera_court", mode)
+		_setv("camera", mode)))
+	content.add_child(Screen.cycler("Câmera — Gozinho", CameraRig.names_for(C.FIELD_STREET), CameraRig.mode_index(C.FIELD_STREET, int(st.get("camera_street", CameraRig.STREET_DEFAULT))), func(i): _setv("camera_street", CameraRig.mode_at(C.FIELD_STREET, i))))
 	content.add_child(Screen.cycler("Apresentação das equipes", ["Ativada", "Desativada"], 0 if st.get("match_intro", true) else 1, func(i): _setv("match_intro", i == 0)))
 	content.add_child(Screen.cycler("Comemoração de fim de jogo", ["Ativada", "Desativada"], 0 if st.get("match_finale", true) else 1, func(i): _setv("match_finale", i == 0)))
 	content.add_child(Screen.cycler("Reprises de gols", ["Ativado", "Desativado"], 0 if st.get("replays", true) else 1, func(i): _setv("replays", i == 0)))

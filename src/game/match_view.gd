@@ -217,7 +217,7 @@ func _ready() -> void:
 	cam.impact_scale = CameraRig.impact_profile(fx_quality, bool(Game.settings.get("camera_impacts", true)))
 	cam.field_type = sim.field_type
 	add_child(cam)
-	cam.mode = CameraRig.available_mode(sim.field_type, int(cfg.get("camera", CameraRig.STREET_DEFAULT if sim.field_type == C.FIELD_STREET else 0)), sim.humans.size())
+	cam.mode = CameraRig.available_mode(sim.field_type, int(cfg.get("camera", CameraRig.STREET_DEFAULT if sim.field_type == C.FIELD_STREET else 0)), _camera_human_count())
 	cam.end_dir = -1.0 if (humans.size() > 0 and humans[0]["team"] == 1) else 1.0
 	cam.current = true
 	cam.keeper_view = career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing)
@@ -256,6 +256,7 @@ func _ready() -> void:
 		touch = TouchControls.new()
 		touch.device = "touch"
 		touch.street_combat = sim.street_combat
+		touch.camera_drag.connect(_orbit_drag)
 		layer.add_child(touch)
 		touch.pause_pressed.connect(func():
 			if in_replay:
@@ -955,6 +956,7 @@ func _process_body(dt: float) -> void:
 	var traffic_now := sim.phase == C.PH_TRAFFIC and not in_replay
 	if touch:
 		touch.visible = human_device.values().has("touch") and not paused and not done and not in_replay and not traffic_now
+		touch.set_camera_look(_orbit_active())
 	hud.set_touch_controls_active(touch != null and touch.visible)
 	if touch != null and touch.visible:
 		_update_touch_feedback()
@@ -967,6 +969,7 @@ func _process_body(dt: float) -> void:
 		second_traffic_car.present(traffic_now and sim.traffic_count == 2, sim.traffic_car_x(1), sim.traffic_vehicle_direction(1), sim.traffic_car_z(1))
 	if arena.neighborhood_near != null:
 		arena.neighborhood_near.hide()
+	_update_orbit_look(dt)
 	_frame_live_camera(bp, traffic_now, dt if in_replay or (not paused and not done) else 0.0)
 	_update_mouse_anchor()
 	var cp := OS.get_environment("OP_CAMPOS")
@@ -1268,8 +1271,38 @@ func _update_agility_course() -> void:
 			material.albedo_color = color
 
 
+func _camera_human_count() -> int:
+	# Specialist career drills retain their dedicated framing.
+	return 0 if career_drill != null else sim.humans.size()
+
+
+func _orbit_active() -> bool:
+	return cam != null and cam.mode == CameraRig.CAM_ORBIT and _camera_human_count() == 1 and sim.phase != C.PH_TRAFFIC and not paused and not done and not in_replay and match_intro == null and match_finale == null
+
+
+func _orbit_drag(amount: float) -> void:
+	if _orbit_active():
+		cam.turn_orbit(amount)
+
+
+func _update_orbit_look(dt: float) -> void:
+	if not _orbit_active():
+		return
+	var device := str(human_device.get(sim.humans[0]["id"], ""))
+	var amount := 0.0
+	if device.begins_with("joy"):
+		var id := int(device.substr(3))
+		if Input.get_connected_joypads().has(id):
+			var raw := Vector2(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X), 0.0)
+			amount = InputRouter.controller_stick(raw, float(Game.settings.get("pad_deadzone", 0.2))).x
+	elif device in ["kb1", "kb2", "mouse"]:
+		amount = float(Input.is_physical_key_pressed(KEY_M)) - float(Input.is_physical_key_pressed(KEY_N))
+	if amount != 0.0:
+		cam.turn_orbit(amount * 2.6 * clampf(dt, 0.0, 0.1))
+
+
 func _personal_subject() -> int:
-	if sim.field_type != C.FIELD_STREET or sim.humans.size() != 1:
+	if _camera_human_count() != 1:
 		return -1
 	var index := int(sim.humans[0]["player"])
 	if index < 0 or index >= sim.players.size():
@@ -1280,7 +1313,7 @@ func _personal_subject() -> int:
 
 func _frame_live_camera(bp: Vector3, traffic_now: bool, dt: float, immediate: bool = false) -> void:
 	var subject := -1
-	if CameraRig.personal_mode(cam.mode) and not in_replay and not done and not traffic_now and match_intro == null and match_finale == null:
+	if CameraRig.personal_mode(cam.mode) and not cam.keeper_view and not in_replay and not done and not traffic_now and match_intro == null and match_finale == null:
 		subject = _personal_subject()
 	if subject >= 0:
 		var athlete := sim.players[subject] as SimPlayer
@@ -1334,7 +1367,7 @@ func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
 		return PackedVector3Array([bp, bp + Vector3(10.0, 2.2, 5.0), bp + Vector3(10.0, 0.0, -5.0)])
 	if cam.keeper_view:
 		return CameraRig.keeper_points(sim.own_goal(0), sim.keeper(0).pos, bp)
-	if traffic_now or cam.mode == CameraRig.CAM_TOP:
+	if traffic_now or cam.mode in [CameraRig.CAM_TOP, CameraRig.CAM_TACTICAL]:
 		var full := CameraRig.field_points(sim.field_type, traffic_now)
 		full.append(bp)
 		return full
@@ -1348,6 +1381,9 @@ func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
 	var close := cam.mode == CameraRig.CAM_LOW
 	var x_radius := 4.0 if close else (4.8 if street else 6.0)
 	var z_radius := 2.2 if street else (2.7 if close else 3.4)
+	if cam.mode == CameraRig.CAM_LONGITUDINAL:
+		x_radius = 6.5 if street else 8.5
+		z_radius = 3.8 if street else 6.0
 	# Frame the local play rather than a large fixed block of the field.
 	# Lead the rolling ball slightly, keeping the actual ball in frame.
 	var lead := Vector2.ZERO
@@ -1378,6 +1414,8 @@ func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
 	var local_count := 0
 	var included_teams := []
 	var limit := (6.0 if close else (7.5 if street else 9.0))
+	if cam.mode == CameraRig.CAM_LONGITUDINAL:
+		limit = 10.0 if street else 12.0
 	for item in nearby:
 		var dist: float = item[0]
 		if dist > limit * limit:
@@ -1610,7 +1648,7 @@ func _cycle_career_tactic() -> void:
 func _camera_name() -> String:
 	if cam.keeper_view and career_drill != null and career_drill.passing:
 		return "Atrás do passador"
-	return ("Atrás do cobrador" if career_drill != null and career_drill.precision else "Atrás do goleiro") if cam.keeper_view else str(CameraRig.names_for(sim.field_type)[cam.mode])
+	return ("Atrás do cobrador" if career_drill != null and career_drill.precision else "Atrás do goleiro") if cam.keeper_view else CameraRig.name_for(cam.mode)
 
 
 func _cycle_camera() -> void:
@@ -1625,15 +1663,18 @@ func _cycle_camera() -> void:
 		if paused:
 			hud.show_pause(true, _camera_name())
 		return
-	cam.mode = CameraRig.next_mode(sim.field_type, cam.mode, sim.humans.size())
+	cam.mode = CameraRig.next_mode(sim.field_type, cam.mode, _camera_human_count())
 	_pose_from_sim(1.0, 0.0)
 	_frame_live_camera(ball_view.mesh.position, sim.phase == C.PH_TRAFFIC, 0.0, true)
 	_update_mouse_anchor()
 	_clear_gameplay_inputs()
-	hud.flash("", "Câmera: " + _camera_name(), 1.0)
+	var notice := "Câmera: " + _camera_name()
+	if cam.mode == CameraRig.CAM_ORBIT:
+		notice += " · N/M, analógico direito ou arrastar"
+	hud.flash("", notice, 2.5 if cam.mode == CameraRig.CAM_ORBIT else 1.0)
 	if paused:
 		hud.show_pause(true, _camera_name())
-	if Game and not in_replay:
+	if Game and not in_replay and career_drill == null:
 		Game.settings["camera_street" if sim.field_type == C.FIELD_STREET else "camera_court"] = cam.mode
 		if sim.field_type == C.FIELD_COURT:
 			Game.settings["camera"] = cam.mode

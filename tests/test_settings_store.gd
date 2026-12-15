@@ -26,7 +26,7 @@ func test_settings_load_legacy_and_validate_known_values() -> void:
 		"match_setup_profiles": {"court": {"home": {"id": [], "name": "Club"}, "difficulty": {}, "roleplay": true}, "street": "invalid"}}
 	var result := SettingsStore.sanitize(saved, defaults)
 	runner.check(result["graphics"] == "auto" and result["volume"] == 1.0 and result["difficulty"] == 0 and not result["fullscreen"], "known invalid values safely repaired")
-	runner.check(result["camera_street"] == CameraRig.CAM_THIRD_PERSON and result["pad_buttons"] == {}, "camera and mapping types validated")
+	runner.check(result["camera_street"] == CameraRig.CAM_TACTICAL and result["pad_buttons"] == {}, "camera and mapping types validated")
 	runner.check(result["new_option"] == saved["new_option"], "unknown future options kept")
 	runner.check(result["match_setup_profiles"] == {"court": {"roleplay": true}}, "malformed nested profiles removed")
 	runner.check(saved["volume"] == 9.0 and saved["match_setup_profiles"].has("street"), "input remains unchanged")
@@ -64,10 +64,10 @@ func test_settings_interrupted_rotation_keeps_only_pending_generation() -> void:
 
 
 func test_personal_camera_settings_preserve_legacy_ids_and_field_limits() -> void:
-	for i in 7:
+	for i in 11:
 		var clean := SettingsStore.sanitize({"camera_street": float(i), "camera_court": float(i)}, {})
 		runner.check(clean["camera_street"] == i and clean["camera_street"] is int, "street camera id persists")
-		runner.check(clean["camera_court"] == mini(i, 3), "court keeps four original options")
+		runner.check(clean["camera_court"] == (3 if i in [4, 5, 6] else i), "court retains original IDs and new presets")
 	var legacy := SettingsStore.sanitize({"camera_street": 0}, Game.DEFAULT_SETTINGS)
 	runner.check(legacy["camera_street"] == 0, "old explicit sideline preference preserved")
-	runner.check(SettingsStore.sanitize({}, Game.DEFAULT_SETTINGS)["camera_street"] == CameraRig.CAM_THIRD_PERSON, "new profile starts behind athlete")
+	runner.check(SettingsStore.sanitize({}, Game.DEFAULT_SETTINGS)["camera_street"] == CameraRig.CAM_LONGITUDINAL, "new profile starts longitudinal")

@@ -18,7 +18,7 @@ const RANGES := {
 	"commentary_volume": Vector2(0, 1), "pad_vibration": Vector2(0, 1),
 	"touch_opacity": Vector2(0.3, 0.85), "touch_size": Vector2(0.8, 1.4),
 	"pad_deadzone": Vector2(0.10, 0.35),
-	"camera": Vector2(0, 3), "difficulty": Vector2(0, 3),
+	"camera": Vector2(0, CameraRig.CAM_TACTICAL), "difficulty": Vector2(0, 3),
 	"length": Vector2(120, 600),
 }
 
@@ -70,12 +70,12 @@ static func sanitize(saved: Dictionary, defaults: Dictionary) -> Dictionary:
 			clean[key] = int(amount) if fallback is int else amount
 		elif typeof(value) != typeof(fallback):
 			clean[key] = fallback
-	for key in ["camera_court", "camera_street"]:
+	for key in ["camera", "camera_court", "camera_street"]:
 		if clean.has(key):
 			var value: Variant = clean[key]
 			if _number(value):
-				var maximum := CameraRig.STREET_NAMES.size() - 1 if key == "camera_street" else CameraRig.NAMES.size() - 1
-				clean[key] = int(clampf(float(value), 0.0, float(maximum)))
+				var field := C.FIELD_STREET if key == "camera_street" else C.FIELD_COURT
+				clean[key] = CameraRig.saved_mode(field, int(clampf(float(value), 0.0, float(CameraRig.CAM_TACTICAL))))
 			else:
 				clean.erase(key)
 	if clean.has("match_setup_profiles") and clean["match_setup_profiles"] is Dictionary:

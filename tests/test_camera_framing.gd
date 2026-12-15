@@ -183,13 +183,13 @@ func test_personal_camera_external_modes_frame_actor_and_near_ball() -> void:
 
 
 func test_personal_camera_available_only_for_single_street_controller() -> void:
-	runner.check(CameraRig.names_for(C.FIELD_STREET).size() == 7 and CameraRig.names_for(C.FIELD_COURT).size() == 4, "separate lists")
+	runner.check(CameraRig.names_for(C.FIELD_STREET).size() == 11 and CameraRig.names_for(C.FIELD_COURT).size() == 8, "separate lists and four new references")
 	for mode: int in [4, 5, 6]:
 		runner.check(CameraRig.available_mode(C.FIELD_STREET, mode, 1) == mode, "single player can choose each personal view")
 		runner.check(CameraRig.available_mode(C.FIELD_STREET, mode, 2) == 0 and CameraRig.available_mode(C.FIELD_STREET, mode, 0) == 0, "shared play and CPU use wide camera")
 		runner.check(CameraRig.available_mode(C.FIELD_COURT, mode, 1) == 3, "court retains old camera range")
-	runner.check(CameraRig.next_mode(C.FIELD_STREET, 3, 1) == 4 and CameraRig.next_mode(C.FIELD_STREET, 6, 1) == 0, "street cycle includes all seven")
-	runner.check(CameraRig.next_mode(C.FIELD_STREET, 3, 2) == 0 and CameraRig.next_mode(C.FIELD_COURT, 3, 1) == 0, "shared and court cycle excludes personal views")
+	runner.check(CameraRig.next_mode(C.FIELD_STREET, 3, 1) == 4 and CameraRig.next_mode(C.FIELD_STREET, 6, 1) == 7, "street cycle preserves original seven and adds references")
+	runner.check(CameraRig.next_mode(C.FIELD_STREET, 3, 2) == 7 and CameraRig.next_mode(C.FIELD_COURT, 3, 1) == 7, "shared and court skip old street-only views")
 
 
 func test_personal_camera_ball_behind_uses_correct_edge_direction() -> void:
@@ -198,3 +198,79 @@ func test_personal_camera_ball_behind_uses_correct_edge_direction() -> void:
 	var right := PlayGuide.behind_indicator(area, Vector3(3, -1, 5))
 	var back := PlayGuide.behind_indicator(area, Vector3(0, 0, 5))
 	runner.check(left["dir"].x < 0.0 and right["dir"].x > 0.0 and back["dir"].y > 0.99, "no mirrored arrow for behind-camera ball")
+
+
+func test_reference_camera_catalog_in_both_fields() -> void:
+	for field: int in [C.FIELD_STREET, C.FIELD_COURT]:
+		var modes := CameraRig.modes_for(field)
+		for i in modes.size():
+			var mode := CameraRig.mode_at(field, i)
+			runner.check(CameraRig.mode_index(field, mode) == i and CameraRig.names_for(field)[i] == CameraRig.name_for(mode), "menu uses persistent ID rather than sparse index")
+		for mode: int in [CameraRig.CAM_LONGITUDINAL, CameraRig.CAM_ORBIT, CameraRig.CAM_MOBILE, CameraRig.CAM_TACTICAL]:
+			runner.check(modes.has(mode) and CameraRig.available_mode(field, mode, 1) == mode, "reference available in both fields")
+		for count: int in [0, 2, 4]:
+			runner.check(CameraRig.available_mode(field, CameraRig.CAM_ORBIT, count) == CameraRig.CAM_LONGITUDINAL and CameraRig.available_mode(field, CameraRig.CAM_MOBILE, count) == CameraRig.CAM_LONGITUDINAL, "shared fallback follows action")
+			var shared := CameraRig.modes_for(field, count)
+			runner.check(shared.size() == 6 and not shared.has(CameraRig.CAM_ORBIT) and not shared.has(CameraRig.CAM_MOBILE), "no personal view in shared camera cycle")
+		var current := 0
+		var seen := {}
+		for i in modes.size():
+			seen[current] = true
+			current = CameraRig.next_mode(field, current, 1)
+		runner.check(current == 0 and seen.size() == modes.size(), "complete camera cycle")
+
+
+func test_reference_shared_camera_framing_and_orientation() -> void:
+	for field: int in [C.FIELD_STREET, C.FIELD_COURT]:
+		for aspect: float in [4.0 / 3.0, 16.0 / 9.0, 20.0 / 9.0]:
+			_check_fit(CameraRig.field_points(field), aspect, field, CameraRig.CAM_LONGITUDINAL)
+			_check_fit(CameraRig.field_points(field), aspect, field, CameraRig.CAM_TACTICAL)
+	for side: float in [-1.0, 1.0]:
+		var longitudinal := CameraRig.camera_basis(CameraRig.CAM_LONGITUDINAL, side)
+		var tactical := CameraRig.camera_basis(CameraRig.CAM_TACTICAL, side)
+		runner.check(longitudinal.z.x * side < -0.6 and absf(longitudinal.z.z) < 0.001, "longitudinal follows attack axis")
+		runner.check(tactical.z.y > longitudinal.z.y and absf(tactical.z.z) > 0.2, "distinct high angled tactical frame")
+		runner.check(CameraRig.world_stick(longitudinal, Vector2.UP).x * side > 0.99, "longitudinal forward matches visible attacking side")
+
+
+func test_reference_orbit_and_mobile_poses_and_controls() -> void:
+	for field: int in [C.FIELD_STREET, C.FIELD_COURT]:
+		for side: float in [-1.0, 1.0]:
+			var actor := Vector3(1, 0, 2)
+			var orbit := CameraRig.personal_layout(CameraRig.CAM_ORBIT, actor, side, field)
+			var mobile := CameraRig.personal_layout(CameraRig.CAM_MOBILE, actor, side, field)
+			var eye_orbit: Vector3 = orbit["position"]
+			var eye_mobile: Vector3 = mobile["position"]
+			runner.check(eye_mobile.y > eye_orbit.y and absf(eye_mobile.x - actor.x) < absf(eye_orbit.x - actor.x), "mobile closer and steeper")
+			var initial_axes: Basis = orbit["basis"]
+			for yaw: float in [0.0, PI / 2.0, PI, -PI / 2.0]:
+				var layout := CameraRig.personal_layout(CameraRig.CAM_ORBIT, actor, side, field, yaw)
+				var axes: Basis = layout["basis"]
+				var eye: Vector3 = layout["position"]
+				runner.check(is_equal_approx(eye.distance_to(actor), eye_orbit.distance_to(actor)) and axes.is_finite(), "orbit radius fixed without teleporting actor")
+				var up := CameraRig.world_stick(axes, Vector2.UP)
+				var right := CameraRig.world_stick(axes, Vector2.RIGHT)
+				runner.check(absf(up.dot(right)) < 0.001 and is_equal_approx(up.length(), 1.0), "rotated view defines screen direction")
+				var delta := axes.transposed() * (actor - eye)
+				runner.check(delta.z < 0.0 and absf(delta.y) < -delta.z * tan(deg_to_rad(float(layout["fov"])) * 0.5), "orbit always frames athlete")
+			var half := CameraRig.personal_layout(CameraRig.CAM_ORBIT, actor, side, field, PI)
+			var half_axes: Basis = half["basis"]
+			runner.check(CameraRig.world_stick(half_axes, Vector2.UP).dot(CameraRig.world_stick(initial_axes, Vector2.UP)) < -0.99, "half turn changes view and controls")
+			var mobile_turned := CameraRig.personal_layout(CameraRig.CAM_MOBILE, actor, side, field, PI)
+			var mobile_axes: Basis = mobile["basis"]
+			var turned_axes: Basis = mobile_turned["basis"]
+			runner.check(mobile_axes.is_equal_approx(turned_axes), "mobile orientation remains fixed")
+	var camera := CameraRig.new()
+	camera.turn_orbit(PI * 0.5)
+	runner.check(is_equal_approx(camera.orbit_yaw, -PI * 0.5), "look right input turns right")
+	camera.turn_orbit(INF)
+	runner.check(is_equal_approx(camera.orbit_yaw, -PI * 0.5), "invalid look input ignored")
+	camera.free()
+
+
+func test_reference_touch_look_region_does_not_take_left_stick() -> void:
+	var area := Rect2(20, 20, 1240, 680)
+	runner.check(TouchControls.look_region(area, Vector2(1000, 190)), "blank upper right can look")
+	runner.check(not TouchControls.look_region(area, Vector2(300, 190)), "left side reserved for movement")
+	runner.check(not TouchControls.look_region(area, Vector2(1000, 600)), "lower action area not used for look")
+	runner.check(not TouchControls.look_region(area, Vector2(1270, 200)), "safe area respected")

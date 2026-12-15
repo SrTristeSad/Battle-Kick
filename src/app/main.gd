@@ -206,7 +206,7 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 			if view.model == null or view.skel == null or view.anim == null:
 				_smoke_fail("active player model or animation missing")
 				return
-	if mv.hud.radar == null or mv.hud.play_guide == null or mv.hud.ability_card == null or mv.hud.resistance_bar == null or mv.ball_view.locator == null or mv.cam.projection != Camera3D.PROJECTION_ORTHOGONAL:
+	if mv.hud.radar == null or mv.hud.play_guide == null or mv.hud.ability_card == null or mv.hud.resistance_bar == null or mv.ball_view.locator == null or mv.cam.projection != Camera3D.PROJECTION_PERSPECTIVE:
 		_smoke_fail("new match presentation incomplete")
 		return
 	if field == C.FIELD_COURT and (mv.arena.court_trim == null or mv.arena.front_wall_sections.is_empty()):
@@ -215,6 +215,10 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 	if field == C.FIELD_STREET and (mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null or mv.arena.surface_detail == null):
 		_smoke_fail("street presentation incomplete")
 		return
+	if not _verify_arcade_camera(mv):
+		_smoke_fail("arcade camera did not frame the play")
+		return
+	print("BK_SMOKE_ARCADE_CAMERA_OK")
 	if use_touch:
 		if mv.touch == null or not mv.touch.visible or not mv.devices.has("touch"):
 			_smoke_fail("touch controls missing")
@@ -395,3 +399,30 @@ func _verify_match_lifecycle(mv: MatchView) -> bool:
 	mv.sim.goals_log = prior_goals
 	mv.handle_back_request()
 	return not mv.paused and not mv.in_replay
+
+
+func _verify_arcade_camera(mv: MatchView) -> bool:
+	var camera := mv.cam
+	var original := camera.mode
+	var rect := get_viewport().get_visible_rect()
+	var bp := mv.ball_view.mesh.position
+	for which in CameraRig.NAMES.size():
+		camera.mode = which
+		var points := mv._camera_points(bp, false)
+		camera.frame_action(points, 0.0, true)
+		var expected := Camera3D.PROJECTION_ORTHOGONAL if which == CameraRig.CAM_TOP else Camera3D.PROJECTION_PERSPECTIVE
+		if camera.projection != expected:
+			return false
+		for point in points:
+			if camera.is_position_behind(point) or not rect.grow(1.0).has_point(camera.unproject_position(point)):
+				return false
+		if which == CameraRig.CAM_BROADCAST:
+			var angle := rad_to_deg(asin(camera.global_basis.z.y))
+			if angle < 33.0 or angle > 37.0:
+				return false
+			# A sideline camera must preserve left-to-right ground movement.
+			if camera.screen_to_world(Vector2.RIGHT).dot(Vector2.RIGHT) < 0.99:
+				return false
+	camera.mode = original
+	camera.frame_action(mv._camera_points(bp, false), 0.0, true)
+	return true

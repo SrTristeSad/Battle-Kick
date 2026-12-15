@@ -578,17 +578,27 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 
 
 func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
-	if traffic_now or cam.mode == CameraRig.CAM_TOP or (sim.field_type == C.FIELD_STREET and cam.mode == CameraRig.CAM_BROADCAST):
+	if traffic_now or cam.mode == CameraRig.CAM_TOP:
 		var full := CameraRig.field_points(sim.field_type, traffic_now)
 		full.append(bp)
 		return full
 	var points := PackedVector3Array([bp, Vector3(bp.x, 0, bp.z)])
 	var street := sim.field_type == C.FIELD_STREET
-	var x_radius := 5.0 if cam.mode == CameraRig.CAM_LOW else (7.0 if street else 10.0)
-	var z_radius := 3.0 if street else (5.0 if cam.mode == CameraRig.CAM_LOW else 6.0)
+	var close := cam.mode == CameraRig.CAM_LOW
+	var x_radius := 4.0 if close else (4.8 if street else 6.0)
+	var z_radius := 2.2 if street else (2.7 if close else 3.4)
+	# Frame the local play rather than a large fixed block of the field.
+	# Lead the rolling ball slightly, keeping the actual ball in frame.
+	var lead := Vector2.ZERO
+	if not in_replay and sim.phase == C.PH_PLAY:
+		lead = Vector2(sim.ball.vel.x, sim.ball.vel.z) * 0.13
+		lead.x = clampf(lead.x, -2.0, 2.0)
+		lead.y = clampf(lead.y, -0.85, 0.85)
+		if sim.ball.owner >= 0:
+			lead *= 0.6
 	for dx: float in [-x_radius, x_radius]:
 		for dz: float in [-z_radius, z_radius]:
-			points.append(Vector3(clampf(bp.x + dx, -sim.half_length(), sim.half_length()), 0.0, clampf(bp.z + dz, -sim.half_width(), sim.half_width())))
+			points.append(Vector3(clampf(bp.x + lead.x + dx, -sim.half_length(), sim.half_length()), 0.0, clampf(bp.z + lead.y + dz, -sim.half_width(), sim.half_width())))
 	var nearby: Array = []
 	for i in views.size():
 		var v := views[i] as PlayerView
@@ -596,20 +606,47 @@ func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
 			continue
 		var pos := v.position
 		var p := sim.players[i] as SimPlayer
+		# Never lose the controlled player or the ball, including in individual
+		# play. An unusually distant controlled player may require a wider shot.
 		if not in_replay and p.human >= 0:
 			points.append(pos)
-			points.append(pos + Vector3.UP * 2.2)
-		nearby.append([Vector2(pos.x - bp.x, pos.z - bp.z).length_squared(), pos])
+			points.append(pos + Vector3.UP * CameraRig.PLAYER_HEIGHT)
+		var distance := Vector2(pos.x - bp.x, pos.z - bp.z).length_squared()
+		nearby.append([distance, pos, p.team])
 	nearby.sort_custom(func(a, b): return a[0] < b[0])
-	for i in mini(nearby.size(), 4 if cam.mode == CameraRig.CAM_LOW else 6):
-		var pos: Vector3 = nearby[i][1]
+	var local_count := 0
+	var included_teams := []
+	var limit := (6.0 if close else (7.5 if street else 9.0))
+	for item in nearby:
+		var dist: float = item[0]
+		if dist > limit * limit:
+			break
+		var team: int = item[2]
+		if local_count >= (3 if close else 4) and included_teams.has(team):
+			continue
+		var pos: Vector3 = item[1]
 		points.append(pos)
-		points.append(pos + Vector3.UP * 2.15)
+		points.append(pos + Vector3.UP * CameraRig.PLAYER_HEIGHT)
+		local_count += 1
+		if not included_teams.has(team):
+			included_teams.append(team)
+		if local_count >= 5:
+			break
+	# A real pass receiver near the play should be visible before the handoff.
+	if not in_replay:
+		var receiver := sim.visible_pass_receiver()
+		if receiver >= 0 and receiver < views.size():
+			var v := views[receiver] as PlayerView
+			if v.visible and Vector2(v.position.x - bp.x, v.position.z - bp.z).length() <= limit + 2.0:
+				points.append(v.position)
+				points.append(v.position + Vector3.UP * CameraRig.PLAYER_HEIGHT)
 	for side: float in [-1.0, 1.0]:
 		if absf(bp.x - side * sim.half_length()) < x_radius + 1.0:
 			var depth := 0.0 if street else C.GOAL_DEPTH
 			var width := C.goal_half_width(sim.field_type)
 			for z: float in [-width, width]:
+				points.append(Vector3(side * sim.half_length(), 0.0, z))
+				points.append(Vector3(side * sim.half_length(), C.goal_height(sim.field_type), z))
 				points.append(Vector3(side * (sim.half_length() + depth), C.goal_height(sim.field_type), z))
 	return points
 

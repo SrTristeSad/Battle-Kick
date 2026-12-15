@@ -67,6 +67,9 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 		if sim.field_type == C.FIELD_STREET:
 			target = street_cover_spot(sim, p)
 			spread = false
+		elif opp_has and not sim.humans.is_empty() and not sim.practice:
+			target = defensive_cover_spot(sim, p)
+			spread = false
 	else:
 		target = defend_spot(sim, p)
 		if sim.field_type == C.FIELD_STREET:
@@ -343,6 +346,8 @@ static func street_support_plan(sim: MatchSim, anchor: SimPlayer) -> Dictionary:
 
 
 static func street_cover_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
+	if sim.ball.owner >= 0 and (sim.players[sim.ball.owner] as SimPlayer).team != p.team and not sim.humans.is_empty() and not sim.practice:
+		return defensive_cover_spot(sim, p)
 	var ball := sim.ball_flat()
 	var goal := sim.own_goal(p.team)
 	var to_goal := goal - ball
@@ -801,3 +806,27 @@ static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Di
 	# or keep moving; only clear a dangerous ball deep in the defending half.
 	if p.pos.x * direction < -sim.half_length() * 0.60 and pressure < 1.4 and not safe_pass:
 		sim.lob_to(p, p.pos + Vector2(direction * (10.0 if street else 18.0), 0), -1)
+
+
+static func defensive_cover_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
+	# Stay on the inside lane of the carrier's projected run, between the
+	# danger and our goal. The presser remains responsible for the ball.
+	var origin := sim.ball_flat()
+	var predicted := origin
+	if sim.ball.owner >= 0:
+		var carrier := sim.players[sim.ball.owner] as SimPlayer
+		predicted += (carrier.vel * 0.26).limit_length(1.5)
+	var goal := sim.own_goal(p.team)
+	var street := sim.field_type == C.FIELD_STREET
+	var toward := goal - predicted
+	var distance := minf(3.1 if street else 5.0, toward.length() * 0.52)
+	var target := predicted + toward.normalized() * distance
+	target.y = lerpf(target.y, 0.0, 0.30)
+	# Do not run in front of the actual carrier when he changes direction.
+	var direction := sim.attack_dir(p.team)
+	if (target.x - origin.x) * direction > 0.0:
+		target.x = origin.x
+	if street:
+		target.x = clampf(target.x, -sim.half_length() + 1.5, sim.half_length() - 1.5)
+		return _street_position(sim, target)
+	return court_position(sim, target)

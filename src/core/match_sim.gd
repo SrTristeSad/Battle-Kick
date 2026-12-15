@@ -252,6 +252,9 @@ func start_kickoff(team: int) -> void:
 		sp.buf_action = C.ACT_NONE
 		sp.charge_t = -1.0
 		sp.ai_run_dir = Vector2.ZERO
+		sp.gk_read_touch = -1
+		sp.gk_read_tick = -1
+		sp.gk_dive_touch = -1
 		sp.touch_cd = 0.0
 		sp.blocking = false
 		sp.skill_t = 0.0
@@ -716,6 +719,26 @@ func chase_rank(p: SimPlayer) -> int:
 	return chase_order[p.team].find(p.index)
 
 
+static func interception_reach(p: SimPlayer, target: Vector2, seconds: float, speed: float) -> float:
+	# Estimate achievable displacement along the path, starting with the
+	# athlete's actual velocity. A player facing the wrong way must brake
+	# before accelerating; a moving player can reach a pass sooner.
+	var t := maxf(seconds, 0.0)
+	var direction := (target - p.pos).normalized()
+	var initial := clampf(p.vel.dot(direction), -speed, speed)
+	var accel := maxf(p.accel(), 0.01)
+	var accelerate_for := minf(t, (speed - initial) / accel)
+	var travel := initial * accelerate_for + 0.5 * accel * accelerate_for * accelerate_for
+	travel += speed * (t - accelerate_for)
+	return maxf(0.0, travel) + C.CONTROL_DIST
+
+
+func _can_reach_sample(p: SimPlayer, target: Vector2, t: float, speed: float) -> bool:
+	if not humans.is_empty() and not practice:
+		return p.pos.distance_to(target) <= interception_reach(p, target, t, speed)
+	return p.pos.distance_to(target) <= speed * t + C.CONTROL_DIST
+
+
 func intercept_time(p: SimPlayer) -> float:
 	if ball.owner >= 0:
 		return p.pos.distance_to(ball_flat()) / p.max_speed()
@@ -726,7 +749,7 @@ func intercept_time(p: SimPlayer) -> float:
 		var bp := ball_path[k]
 		if bp.y > top:
 			continue
-		if Vector2(bp.x, bp.z).distance_to(p.pos) <= sp * t + C.CONTROL_DIST:
+		if _can_reach_sample(p, Vector2(bp.x, bp.z), t, sp):
 			return t
 	return PATH_N * PATH_DT + p.pos.distance_to(ball_flat()) / sp
 
@@ -750,7 +773,7 @@ func intercept_point(p: SimPlayer) -> Vector2:
 		if bp.y > top:
 			continue
 		var f := Vector2(bp.x, bp.z)
-		if f.distance_to(p.pos) <= sp * t + C.CONTROL_DIST:
+		if _can_reach_sample(p, f, t, sp):
 			return f
 	if ball_path.size() > 0:
 		var last := ball_path[ball_path.size() - 1]
@@ -2074,6 +2097,85 @@ func _shot_threat(gk: SimPlayer) -> Dictionary:
 	return {"t": t, "z": z, "y": maxf(y, 0.0)}
 
 
+func keeper_goal_threat(gk: SimPlayer) -> Dictionary:
+	# Project a potential shot to the keeper's line and then to the mouth.
+	# Use drag, gravity, floor bounce and rolling friction. Do not simulate
+	# side-board rebounds or invent a goal from a ball that stops short.
+	if field_type != C.FIELD_COURT or ball.owner >= 0:
+		return {}
+	var g := own_goal(gk.team)
+	var dirx := attack_dir(gk.team)
+	var v := ball.vel
+	var at := ball.pos
+	if v.x * dirx >= -2.0:
+		return {}
+	var line := g.x + dirx * C.GK_LINE_OFFSET
+	var reach := {}
+	var step := 1.0 / 30.0
+	var drag := 1.0 - C.BALL_AIR_DRAG * step
+	for i in 48:
+		var before := at
+		v.y -= C.GRAVITY * step
+		v *= drag
+		at += v * step
+		if at.y < C.BALL_R:
+			at.y = C.BALL_R
+			if v.y < -1.5:
+				v.y = -v.y * ball.floor_restitution()
+				v.x *= 0.92
+				v.z *= 0.92
+			else:
+				v.y = 0.0
+		if at.y <= C.BALL_R + 0.001 and v.y == 0.0:
+			var flat := Vector2(v.x, v.z)
+			var speed := flat.length()
+			if speed > 0.0:
+				flat *= maxf(0.0, speed - ball.roll_decel() * step) / speed
+				v.x = flat.x
+				v.z = flat.y
+		if absf(at.z) > half_width() - C.BALL_R:
+			return {}
+		if reach.is_empty() and (at.x - line) * dirx <= 0.0:
+			var fraction := clampf((line - before.x) / (at.x - before.x), 0.0, 1.0) if absf(at.x - before.x) > 0.0001 else 0.0
+			var point := before.lerp(at, fraction)
+			reach = {"t": (float(i) + fraction) * step, "z": point.z, "y": point.y}
+		if (at.x - g.x) * dirx <= 0.0:
+			var fraction := clampf((g.x - before.x) / (at.x - before.x), 0.0, 1.0) if absf(at.x - before.x) > 0.0001 else 0.0
+			var point := before.lerp(at, fraction)
+			if absf(point.z) > C.GOAL_HW + 0.20 or point.y > C.GOAL_H + 0.20:
+				return {}
+			return reach
+		if v.x * dirx >= -0.05:
+			break
+	return {}
+
+
+static func keeper_reaction_ticks(lvl: Dictionary) -> int:
+	return ceili(clampf(float(lvl["react"]) * 0.42, 0.055, 0.22) / C.TICK)
+
+
+func keeper_should_claim(p: SimPlayer) -> bool:
+	# A keeper may collect a loose ball in the box, but not abandon the goal
+	# when an opponent can reach it first or a teammate is receiving safely.
+	if ball.owner >= 0 or ball.pos.y >= 2.2 or ball.ground_speed() >= 10.0:
+		return false
+	if pass_target >= 0 and pass_target < players.size():
+		var receiver := players[pass_target] as SimPlayer
+		if receiver.team == p.team and receiver.can_act() and not receiver.is_gk():
+			return false
+	var target := intercept_point(p)
+	var g := own_goal(p.team)
+	var depth := (target.x - g.x) * attack_dir(p.team)
+	if depth < C.PLAYER_R or depth > C.BOX_DEPTH - 0.5 or absf(target.y) > C.BOX_HW - 0.5:
+		return false
+	var arrival := intercept_time(p)
+	for obj in team_players(1 - p.team, true):
+		var rival := obj as SimPlayer
+		if rival.can_act() and intercept_time(rival) + 0.12 < arrival:
+			return false
+	return true
+
+
 func _keeper_ai(p: SimPlayer, dt: float) -> void:
 	var dirx := attack_dir(p.team)
 	var g := own_goal(p.team)
@@ -2083,9 +2185,15 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 		p.facing = Vector2(dirx, 0)
 		if p.gk_hold_t <= 0.0:
 			p.set_state(C.ST_RUN, 0.0)
-			var t := choose_pass_target(p, Vector2(dirx, 0))
-			if t < 0:
-				t = choose_pass_target(p, Vector2.ZERO)
+			var t := -1
+			if not humans.is_empty() and not practice:
+				var option := TeamAI.individual_pass_option(self, p, 1.8)
+				if not option.is_empty() and float(option["lane"]) >= 1.1 and float(option["space"]) >= 1.0:
+					t = int(option["index"])
+			else:
+				t = choose_pass_target(p, Vector2(dirx, 0))
+				if t < 0:
+					t = choose_pass_target(p, Vector2.ZERO)
 			if t >= 0:
 				var q := players[t] as SimPlayer
 				if q.pos.distance_to(p.pos) > 16.0:
@@ -2102,21 +2210,32 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 	var home := g + Vector2(dirx * C.GK_LINE_OFFSET, 0)
 	var target := home
 	var mul := 1.0
-	var threat := _shot_threat(p)
+	var interactive := not humans.is_empty() and not practice
+	var threat := keeper_goal_threat(p) if interactive else _shot_threat(p)
 	if not threat.is_empty():
 		# the keeper reads the shot with an error: more for hard shots and weaker keepers
 		if p.gk_read_touch != touch_id:
 			p.gk_read_touch = touch_id
+			p.gk_read_tick = tick_n
 			var k01 := C.stat01(p.data.stat("kep"))
 			var sp := ball.vel.length()
 			var lvl_gk: float = float(lvl.get("gk", 0.0)) if p.human < 0 else 0.0
 			var on_body := absf(threat["z"] - p.pos.y) < 0.45
 			p.gk_read_err = (0.25 if on_body else 1.0) * rng.randfn(0.0, lerpf(1.6, 0.55, k01) * clampf(sp / 22.0, 0.5, 1.4) * (1.0 - lvl_gk))
+		if interactive and tick_n - p.gk_read_tick < keeper_reaction_ticks(lvl):
+			# Body saves still work during the reaction delay; only deliberate
+			# lateral movement and diving wait for the shot to be read.
+			p.steer(Vector2.ZERO, dt)
+			return
 		target = Vector2(home.x, clampf(threat["z"] + p.gk_read_err, -C.goal_half_width(field_type) + 0.25, C.goal_half_width(field_type) - 0.25))
 		mul = 1.35
 		var gap := target.distance_to(p.pos)
-		if gap > 0.5 and threat["t"] < 0.55 and p.gk_tried_shot != touch_id:
+		var lateral_gap := absf(target.y - p.pos.y)
+		var dive_gap := lateral_gap if interactive else gap
+		var fresh_dive := not interactive or p.gk_dive_touch != touch_id
+		if dive_gap > 0.5 and threat["t"] < 0.55 and p.gk_tried_shot != touch_id and fresh_dive:
 			var side := 1 if (target - p.pos).y > 0 else -1
+			p.gk_dive_touch = touch_id
 			p.set_state(C.ST_DIVE, C.GK_DIVE_TIME, side)
 			p.vel = (target - p.pos).normalized() * minf(gap / maxf(threat["t"], 0.15), 9.0)
 			p.facing = Vector2(dirx, 0)
@@ -2124,7 +2243,7 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 	else:
 		var in_box := absf(bf.x - g.x) < C.BOX_DEPTH and absf(bf.y) < C.BOX_HW
 		var owner_opp := ball.owner >= 0 and (players[ball.owner] as SimPlayer).team != p.team
-		if ball.owner < 0 and in_box and ball.ground_speed() < 10.0 and ball.pos.y < 2.2:
+		if ball.owner < 0 and in_box and ball.ground_speed() < 10.0 and ball.pos.y < 2.2 and (not interactive or keeper_should_claim(p)):
 			target = intercept_point(p)
 			mul = 1.2
 		elif owner_opp and in_box and bf.distance_to(g) < 7.0:

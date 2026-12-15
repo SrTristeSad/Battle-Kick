@@ -7,3 +7,7 @@ Os cinco modelos de casas importados continuam sendo usados com suas licenças o
 Duas arquibancadas pequenas, três níveis de assentos, faixas das equipes, corrimãos e moldura arquitetônica junto ao mural existente. A torcida usa o sistema MultiMesh anterior e reage à partida. Não há novos holofotes nem arquitetura elevada no lado da câmera. A quadra mantém as dimensões, paleta, limites físicos, muros frontais baixos e redes originais.
 
 As peças repetidas são agrupadas em MultiMesh com cores por instância. A configuração gráfica baixa reduz a vegetação e os espectadores. Nenhuma nova peça decorativa recebe colisão ou altera a simulação. A reformulação é procedural sobre os recursos existentes, não uma nova biblioteca de modelos. A inspeção visual em PC e Android continua necessária.
+
+## Agrupamento de decoração estática
+
+A quadra agrupa 34 peças de telhados, bancos, suportes e luminárias em cinco MultiMeshes, preservando os materiais originais, inclusive a emissão. A rua de asfalto mantém oito tampas de drenagem em dois grupos independentes, um por calçada. Na rua de terra, 44 peças de árvores e cerca distante são agrupadas em três MultiMeshes. Nenhum objeto foi removido desses conjuntos. Os limites de visibilidade são calculados a partir das transformações reais, e as sombras originais são mantidas no perfil completo. Os modelos importados, redes, placas, muros frontais e a visibilidade independente das construções próximas permanecem separados. Os números descrevem grupos de instâncias, não medições de FPS nem chamadas de GPU observadas.

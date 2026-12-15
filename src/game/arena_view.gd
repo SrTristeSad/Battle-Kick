@@ -570,6 +570,11 @@ func _street_surroundings() -> void:
 	var steel := Looks.mat(Color("3b484f"), 0.6)
 	var seat := Looks.mat(Color("975d3c"), 0.92)
 	var city := _city_facade()
+	var roofs := SceneryBatch.new()
+	var benches := SceneryBatch.new()
+	var supports := SceneryBatch.new()
+	var housings := SceneryBatch.new()
+	var lamps := SceneryBatch.new()
 	var random := RandomNumberGenerator.new()
 	random.seed = 812
 	# Keep the background on the far side, clear of all four playable cameras.
@@ -580,16 +585,18 @@ func _street_surroundings() -> void:
 		var width := random.randf_range(8.0, 11.5)
 		var building := _box_at(Vector3(width, height, depth), Vector3(x, height * 0.5, -35.0 - random.randf_range(0.0, 4.0)), 0.0, city)
 		building.name = "CityBlock"
-		_box_at(Vector3(width + 0.4, 0.3, depth + 0.4), building.position + Vector3.UP * (height * 0.5 + 0.12), 0.0, dark)
+		roofs.add_piece(building.position + Vector3.UP * (height * 0.5 + 0.12), Vector3(width + 0.4, 0.3, depth + 0.4), Color.WHITE)
+	roofs.attach(self, "CityRoofCaps", null, dark, not _low)
 	_box_at(Vector3(71.0, 0.08, 5.5), Vector3(0, 0.02, -hz - 5.2), 0.0, pavement)
 	_box_at(Vector3(71.0, 0.25, 0.23), Vector3(0, 0.1, -hz - 2.7), 0.0, dark)
 	# Original geometry, no downloaded art: benches, mural wall and floodlights.
 	for x: float in [-17.0, -6.0, 6.0, 17.0]:
 		var z := -hz - 3.6
-		_box_at(Vector3(2.8, 0.12, 0.55), Vector3(x, 0.55, z), 0.0, seat)
-		_box_at(Vector3(2.8, 0.45, 0.12), Vector3(x, 0.92, z - 0.23), 0.0, seat)
+		benches.add_piece(Vector3(x, 0.55, z), Vector3(2.8, 0.12, 0.55), Color.WHITE)
+		benches.add_piece(Vector3(x, 0.92, z - 0.23), Vector3(2.8, 0.45, 0.12), Color.WHITE)
 		for dx: float in [-1.0, 1.0]:
-			_box_at(Vector3(0.14, 0.55, 0.45), Vector3(x + dx, 0.28, z), 0.0, steel)
+			supports.add_piece(Vector3(x + dx, 0.28, z), Vector3(0.14, 0.55, 0.45), Color.WHITE)
+	benches.attach(self, "CourtBenchSeats", null, seat, not _low)
 	var lamp_mat := StandardMaterial3D.new()
 	lamp_mat.albedo_color = Color("fff2c4")
 	lamp_mat.emission_enabled = true
@@ -597,9 +604,9 @@ func _street_surroundings() -> void:
 	lamp_mat.emission_energy_multiplier = 2.5
 	for x: float in [-19.0, 0.0, 19.0]:
 		var z := -hz - 2.0
-		_box_at(Vector3(0.24, 8.0, 0.24), Vector3(x, 4.0, z), 0.0, steel)
-		_box_at(Vector3(2.0, 0.45, 0.65), Vector3(x, 7.9, z + 0.4), 0.0, dark)
-		_box_at(Vector3(1.8, 0.30, 0.06), Vector3(x, 7.9, z + 0.75), 0.0, lamp_mat)
+		supports.add_piece(Vector3(x, 4.0, z), Vector3(0.24, 8.0, 0.24), Color.WHITE)
+		housings.add_piece(Vector3(x, 7.9, z + 0.4), Vector3(2.0, 0.45, 0.65), Color.WHITE)
+		lamps.add_piece(Vector3(x, 7.9, z + 0.75), Vector3(1.8, 0.30, 0.06), Color.WHITE)
 		if not _low:
 			var light := SpotLight3D.new()
 			light.position = Vector3(x, 7.6, z + 0.85)
@@ -610,6 +617,9 @@ func _street_surroundings() -> void:
 			light.spot_range = 24.0
 			light.spot_angle = 58.0
 			light.shadow_enabled = false
+	supports.attach(self, "CourtSteelSupports", null, steel, not _low)
+	housings.attach(self, "CourtLampHousings", null, dark, not _low)
+	lamps.attach(self, "CourtLampPanels", null, lamp_mat, not _low)
 	# Large lettering on the far retaining wall rather than licensed street art.
 	var mural := _box_at(Vector3(15.0, 3.5, 0.4), Vector3(0, 1.75, -hz - 9.2), 0.0, Looks.mat(Color("28454b"), 0.95))
 	mural.name = "MuralWall"
@@ -757,11 +767,10 @@ func _build_street_detail() -> void:
 	# No shoulder strip: only small drainage covers embedded in the sidewalk.
 	if surface_type == C.SURFACE_ASPHALT:
 		for side: float in [-1.0, 1.0]:
+			var drains := SceneryBatch.new()
 			for x: float in [-11.0, -3.5, 4.0, 11.0]:
-				var grate := _box_at(Vector3(0.70, 0.012, 0.26), Vector3(x, 0.084, side * (hz + 0.65)), 0.0, Looks.mat(Color("42494a"), 0.85))
-				grate.name = "DrainCover"
-				grate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				grate.reparent(surface_detail, false)
+				drains.add_piece(Vector3(x, 0.084, side * (hz + 0.65)), Vector3(0.70, 0.012, 0.26), Color.WHITE)
+			drains.attach(surface_detail, "DrainCoversFar" if side < 0.0 else "DrainCoversNear", null, Looks.mat(Color("42494a"), 0.85))
 	# Small, flat painted road warnings beyond the goals. No nets, goal posts
 	# or decorative objects are introduced into the improvised playing area.
 	if surface_type == C.SURFACE_ASPHALT:
@@ -830,6 +839,9 @@ func _dirt_surroundings() -> void:
 	var grass := Looks.mat(Color("637748"), 0.97)
 	var wood := Looks.mat(Color("675342"), 0.95)
 	var leaf := Looks.mat(Color("526b39"), 0.98)
+	var trunks := SceneryBatch.new()
+	var crowns := SceneryBatch.new()
+	var fence := SceneryBatch.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 194
 	for side: float in [-1.0, 1.0]:
@@ -839,19 +851,16 @@ func _dirt_surroundings() -> void:
 		var x := -42.0 + i * 7.6
 		var z := -hz - rng.randf_range(16.0, 20.0)
 		var h := rng.randf_range(2.2, 3.6)
-		_box_at(Vector3(0.26, h, 0.26), Vector3(x, h * 0.5, z), 0, wood)
-		var crown := SphereMesh.new()
-		crown.radius = 1.65
-		crown.height = 3.3
-		crown.radial_segments = 7
-		crown.rings = 4
-		var tree := _marker_mesh(self, crown, Vector3(x, h + 0.9, z), leaf)
-		tree.scale = Vector3(1.0, 0.85, 1.0)
+		trunks.add_piece(Vector3(x, h * 0.5, z), Vector3(0.26, h, 0.26), Color.WHITE)
+		crowns.add_piece(Vector3(x, h + 0.9, z), Vector3(1.0, 0.85, 1.0), Color.WHITE)
+	trunks.attach(self, "DirtTreeTrunks", null, wood, not _low)
+	crowns.attach(self, "DirtTreeCrowns", Looks.sphere(1.65, 3.3, 7, 4), leaf, not _low)
 	# Low fence in the distance, outside the playable boundary.
 	for i in 19:
 		var x := -36.0 + i * 4.0
-		_box_at(Vector3(0.14, 1.0, 0.14), Vector3(x, 0.5, -hz - 15.5), 0, wood)
-	_box_at(Vector3(72.0, 0.10, 0.10), Vector3(0, 0.85, -hz - 15.5), 0, wood)
+		fence.add_piece(Vector3(x, 0.5, -hz - 15.5), Vector3(0.14, 1.0, 0.14), Color.WHITE)
+	fence.add_piece(Vector3(0, 0.85, -hz - 15.5), Vector3(72.0, 0.10, 0.10), Color.WHITE)
+	fence.attach(self, "DirtFence", null, wood, not _low)
 
 
 # ------------------------------------------------------------------ goals

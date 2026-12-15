@@ -92,3 +92,56 @@ func test_fut_fight_identity_preserves_board_and_crowd_budget() -> void:
 	arena._process(0.1)
 	runner.check(arena.crowd_mat != null and float(arena.crowd_mat.get_shader_parameter("excite")) > 0.0, "spectators react to match")
 	arena.free()
+
+
+func test_material_batch_preserves_local_scale_and_original_material() -> void:
+	var parent := Node3D.new()
+	var batch := SceneryBatch.new()
+	var material := Looks.mat(Color.RED, 0.6)
+	batch.add_piece(Vector3(2, 1, -10), Vector3(4, 2, 1), Color.WHITE, PI * 0.5)
+	var view := batch.attach(parent, "Rotated", null, material, true)
+	var expected := Vector3(1, 2, 4)
+	var bounds: AABB = view.get_meta("scenery_bounds")
+	runner.check(bounds.size.is_equal_approx(expected), "rotate local dimensions before world transform")
+	runner.check(view.material_override == material and not view.multimesh.use_colors, "original material not replaced by vertex paint")
+	runner.check(view.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "full-profile shadows preserved")
+	parent.free()
+
+
+func test_court_background_batches_preserve_all_pieces() -> void:
+	var arena := ArenaView.new()
+	arena._street_surroundings()
+	var expected := {"CityRoofCaps": 9, "CourtBenchSeats": 8, "CourtSteelSupports": 11, "CourtLampHousings": 3, "CourtLampPanels": 3}
+	var total := 0
+	for id in expected:
+		var view := arena.get_node_or_null(NodePath(id)) as MultiMeshInstance3D
+		runner.check(view != null, "static court batch exists: " + id)
+		if view != null:
+			total += view.multimesh.instance_count
+			runner.check(view.multimesh.instance_count == expected[id], "all original pieces retained: " + id)
+			runner.check(_bounds_outside_field(view, C.HZ), "background remains outside court")
+	var lamps := arena.get_node("CourtLampPanels") as MultiMeshInstance3D
+	runner.check((lamps.material_override as StandardMaterial3D).emission_enabled, "original emissive lamps")
+	runner.check(total == 34 and arena.get_node_or_null("MuralWall") != null, "34 pieces in five groups, mural retained")
+	arena.free()
+
+
+func test_street_ground_batches_preserve_clear_road() -> void:
+	var arena := ArenaView.new()
+	arena.field_type = C.FIELD_STREET
+	arena.hz = C.STREET_HZ
+	arena.hx = C.STREET_HX
+	arena._low = true
+	arena.surface_type = C.SURFACE_ASPHALT
+	arena._build_street_detail()
+	for id in ["DrainCoversFar", "DrainCoversNear"]:
+		var view := arena.surface_detail.get_node_or_null(NodePath(id)) as MultiMeshInstance3D
+		runner.check(view != null and view.multimesh.instance_count == 4, "four covers per sidewalk")
+		runner.check(_bounds_outside_field(view, C.STREET_HZ), "separate sidewalk bounds")
+	arena._dirt_surroundings()
+	for id in ["DirtTreeTrunks", "DirtTreeCrowns", "DirtFence"]:
+		var view := arena.get_node_or_null(NodePath(id)) as MultiMeshInstance3D
+		runner.check(view != null and view.multimesh.instance_count == (20 if id == "DirtFence" else 12), "all dirt scenery retained")
+		runner.check(_bounds_outside_field(view, C.STREET_HZ), "distant scenery remains off road")
+		runner.check(view.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "compact scenery skips shadows")
+	arena.free()

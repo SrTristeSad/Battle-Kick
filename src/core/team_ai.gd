@@ -614,6 +614,17 @@ static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPla
 	var result := {}
 	var rivals := sim.team_players(1 - carrier.team)
 	for p in mates:
+		var order := sim.individual_order(p)
+		# Reserve the last holding outfielder for rest defence when there
+		# are other support candidates. The rear outlet remains available.
+		if ahead and order == IndividualTactics.HOLD and mates.size() > 1 and not OffensiveCombination.rear_cover_available(sim, p, carrier):
+			var alternative := false
+			for mate in mates:
+				if mate.index != p.index and sim.individual_order(mate) != IndividualTactics.HOLD:
+					alternative = true
+					break
+			if alternative:
+				continue
 		for dx: float in depths:
 			for lane: float in OffensiveCombination.support_lanes(sim, carrier, origin, ahead):
 				var spot := court_position(sim, origin + Vector2(direction * dx, lane))
@@ -628,7 +639,7 @@ static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPla
 						clearance = minf(clearance, rival.pos.distance_to(spot))
 				var lane_clear := sim.lane_open(carrier.pos, spot, carrier.team)
 				var score := lane_clear * 1.4 + clearance * 0.8
-				score += IndividualTactics.outlet_bias(sim.individual_order(p), ahead, spot.y - carrier.pos.y, lane_clear, clearance)
+				score += IndividualTactics.outlet_bias(order, ahead, spot.y - carrier.pos.y, lane_clear, clearance)
 				score += OffensiveCombination.support_adjustment(sim, p, carrier, spot, lane_clear)
 				score += OffensiveCombination.movement_bonus(sim, p, carrier, spot, ahead)
 				score += OffensiveCombination.cross_support_bonus(sim, p, carrier, spot, ahead)

@@ -245,3 +245,100 @@ func test_wide_support_offers_central_far_side_and_preserves_back_outlet() -> vo
 		runner.check(OffensiveCombination.cross_support_bonus(sim, p, c, target, false) == 0.0, "backwards outlet unchanged")
 		sim.practice = true
 		runner.check(OffensiveCombination.support_lanes(sim, c, c.pos, true).size() == 3, "practice keeps original lanes")
+
+
+# An isolated career scene with symmetrical physical geometry. Keep the
+# actual planner, pass-release checks and controller ownership intact.
+func _career_run_sim(side: int, order: int, rear: bool) -> MatchSim:
+	var pair := TeamFactory.quick_pair(593)
+	(pair[side] as TeamData).formation = "2-2-1"
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"field_type": C.FIELD_COURT, "traffic": false,
+		"humans": [{"id": 0, "team": side}], "career_opponent": 1 - side,
+		"career_user_orders": [order, 0, 0, 0, 0]})
+	sim.phase = C.PH_PLAY
+	var direction := sim.attack_dir(side)
+	for obj in sim.players:
+		var p := obj as SimPlayer
+		p.human = -1
+		p.vel = Vector2.ZERO
+		p.set_state(C.ST_RUN, 0.0)
+		p.facing = Vector2(sim.attack_dir(p.team), 0)
+		p.pos = Vector2(direction * 18.0, 12.0) if p.team == side else Vector2(direction * 22.0, -12.0)
+	sim.humans[0]["player"] = -1
+	var passer := sim.players[side * 6 + 1] as SimPlayer
+	var receiver := sim.players[side * 6 + 2] as SimPlayer
+	var cover := sim.players[side * 6 + 3] as SimPlayer
+	passer.pos = Vector2(-2.0 * direction, 0.0)
+	receiver.pos = Vector2.ZERO
+	cover.pos = Vector2(-4.0 * direction, 4.0) if rear else Vector2(18.0 * direction, 12.0)
+	sim.ball.owner = passer.index
+	sim.ball.pos = C.v3(passer.pos, C.BALL_R)
+	sim.events.clear()
+	return sim
+
+
+func test_holding_runner_requires_rear_cover_after_verified_pass() -> void:
+	for side in 2:
+		var sim := _career_run_sim(side, IndividualTactics.HOLD, false)
+		var passer := sim.players[side * 6 + 1] as SimPlayer
+		var receiver := sim.players[side * 6 + 2] as SimPlayer
+		runner.check(not OffensiveCombination.rear_cover_available(sim, passer, receiver), "no remaining outfield cover")
+		runner.check(OffensiveCombination.choose_run(sim, passer, receiver).is_empty(), "holding player cannot abandon last cover")
+		_release(sim, passer, receiver)
+		_receive(sim, receiver)
+		runner.check(sim.ball.owner == receiver.index and int(sim.stats[side]["completed_passes"]) == 1 and sim.combination_runner == -1, "ordinary pass completes without forced run")
+		sim = _career_run_sim(side, IndividualTactics.HOLD, true)
+		passer = sim.players[side * 6 + 1] as SimPlayer
+		receiver = sim.players[side * 6 + 2] as SimPlayer
+		runner.check(OffensiveCombination.rear_cover_available(sim, passer, receiver), "teammate provides cover")
+		runner.check(not OffensiveCombination.choose_run(sim, passer, receiver).is_empty(), "holding instruction remains a preference with cover")
+		_release(sim, passer, receiver)
+		_receive(sim, receiver)
+		passer.set_state(C.ST_RUN, 0.0)
+		runner.check(sim.attack_run_active(passer.index), "verified pass starts covered run")
+		var cover := sim.players[side * 6 + 3] as SimPlayer
+		cover.pos = Vector2(18.0 * sim.attack_dir(side), 12.0)
+		sim._update_attack_combination(C.TICK)
+		runner.check(sim.combination_runner == -1 and sim.ball.owner == receiver.index, "lost cover ends optional run without changing possession")
+
+
+func test_individual_run_bias_respects_depth_wing_and_existing_safety() -> void:
+	runner.check(IndividualTactics.combination_bias(IndividualTactics.ADVANCE, 4.8, 0.0, 0.0) > IndividualTactics.combination_bias(IndividualTactics.ADVANCE, 3.0, 0.0, 0.0), "advance prefers deeper safe target")
+	runner.check(IndividualTactics.combination_bias(IndividualTactics.HOLD, 3.0, 0.0, 0.0) > IndividualTactics.combination_bias(IndividualTactics.HOLD, 4.8, 0.0, 0.0), "holding prefers shorter safe target")
+	runner.check(IndividualTactics.combination_bias(IndividualTactics.WIDE, 3.0, -3.5, -1.0) > IndividualTactics.combination_bias(IndividualTactics.WIDE, 3.0, 3.5, -1.0), "wing preference follows formation lane")
+	for side in 2:
+		for order in [IndividualTactics.NORMAL, IndividualTactics.ADVANCE, IndividualTactics.WIDE]:
+			var sim := _career_run_sim(side, order, false)
+			var passer := sim.players[side * 6 + 1] as SimPlayer
+			var receiver := sim.players[side * 6 + 2] as SimPlayer
+			var plan := OffensiveCombination.choose_run(sim, passer, receiver)
+			runner.check(not plan.is_empty(), "available safe run for non-holding profile")
+			if not plan.is_empty():
+				var spot: Vector2 = plan["spot"]
+				runner.check((spot.x - receiver.pos.x) * sim.attack_dir(side) >= OffensiveCombination.MIN_RUN and absf(spot.y) < sim.half_width(), "physical destination valid")
+				if order == IndividualTactics.WIDE:
+					runner.check(spot.y < 0.0, "wide runner uses its assigned left lane")
+			var rival := sim.players[(1 - side) * 6 + 1] as SimPlayer
+			rival.pos = receiver.pos
+			runner.check(OffensiveCombination.choose_run(sim, passer, receiver).is_empty(), "preference never bypasses closed-lane guard")
+			rival.pos = Vector2(22.0 * sim.attack_dir(side), -12.0)
+			passer.human = 0
+			runner.check(OffensiveCombination.choose_run(sim, passer, receiver).is_empty(), "human player never receives automatic combination movement")
+
+
+func test_court_outlet_preserves_last_holding_player_when_alternative_exists() -> void:
+	for side in 2:
+		var sim := _career_run_sim(side, IndividualTactics.HOLD, false)
+		var holder := sim.players[side * 6 + 1] as SimPlayer
+		var carrier := sim.players[side * 6 + 2] as SimPlayer
+		var advanced := sim.players[side * 6 + 3] as SimPlayer
+		advanced.pos = Vector2(4.0 * sim.attack_dir(side), 2.0)
+		sim.ball.owner = carrier.index
+		sim.ball.pos = C.v3(carrier.pos, C.BALL_R)
+		var mates: Array[SimPlayer] = [holder, advanced]
+		var forward := TeamAI._court_outlet(sim, carrier, mates, true, Vector2.ZERO, false)
+		runner.check(not forward.is_empty() and int(forward["index"]) == advanced.index, "another player takes forward outlet")
+		var lone: Array[SimPlayer] = [holder]
+		var rear := TeamAI._court_outlet(sim, carrier, lone, false, Vector2.ZERO, false)
+		runner.check(not rear.is_empty() and int(rear["index"]) == holder.index, "holding player remains available as rear outlet")

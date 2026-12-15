@@ -19,11 +19,31 @@ static func eligible_runner(p: SimPlayer) -> bool:
 	return p.active and p.human < 0 and not p.is_gk() and (p.state == C.ST_RUN or (p.state == C.ST_KICK and p.kick_t <= 0.0))
 
 
+static func rear_cover_available(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer) -> bool:
+	# A holding player should not voluntarily leave the last outfield
+	# cover. A keeper is not a substitute for that cover. The receiver
+	# has the ball and the runner is about to move, so exclude both.
+	var direction := sim.attack_dir(runner.team)
+	for obj in sim.team_players(runner.team, true):
+		var mate := obj as SimPlayer
+		if mate.index == runner.index or mate.index == receiver.index or not mate.can_act():
+			continue
+		if (receiver.pos.x - mate.pos.x) * direction >= 1.5 and absf(mate.pos.y) <= sim.half_width() * 0.85:
+			return true
+	return false
+
+
 static func choose_run(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer, remaining: float = WINDOW) -> Dictionary:
 	if not enabled(sim) or not eligible_runner(runner) or runner.team != receiver.team or runner.index == receiver.index or not receiver.can_act() or receiver.is_gk():
 		return {}
 	var street := sim.field_type == C.FIELD_STREET
 	var direction := sim.attack_dir(receiver.team)
+	var order := sim.individual_order(runner)
+	if order == IndividualTactics.HOLD and not rear_cover_available(sim, runner, receiver):
+		return {}
+	var wing := 0.0
+	if order == IndividualTactics.WIDE:
+		wing = IndividualTactics.wing_direction(float(sim.formation_slot(runner)[2]), runner.slot)
 	var depths := [2.0, 3.4] if street else [3.0, 4.8]
 	var widths := [-2.1, 0.0, 2.1] if street else [-3.5, 0.0, 3.5]
 	var max_travel := runner.max_speed() * maxf(0.0, minf(remaining, WINDOW) - (C.KICK_RECOVERY_TIME if runner.state == C.ST_KICK else 0.0)) * 0.88
@@ -49,6 +69,7 @@ static func choose_run(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer, re
 			if crowd > 1.1:
 				continue
 			var score := lane * 1.5 + space * 0.8 + gain * 0.32 - travel * 0.36 - crowd
+			score += IndividualTactics.combination_bias(order, gain, spot.y - receiver.pos.y, wing)
 			if score > best:
 				best = score
 				result = {"spot": spot, "score": score}
@@ -58,6 +79,8 @@ static func choose_run(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer, re
 # Reconsider a lane when it actually closes, not on every small movement.
 # The caller has a fixed time budget and a single permitted redirection.
 static func run_obstructed(sim: MatchSim, runner: SimPlayer, receiver: SimPlayer, spot: Vector2) -> bool:
+	if sim.individual_order(runner) == IndividualTactics.HOLD and not rear_cover_available(sim, runner, receiver):
+		return true
 	return (spot.x - receiver.pos.x) * sim.attack_dir(runner.team) < 0.5 or minf(TeamAI.receiving_space(sim, spot, runner.team), future_space(sim, runner, spot)) < 0.9 or TeamAI.live_lane(sim, receiver.pos, spot, runner.team) < 0.9
 
 

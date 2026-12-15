@@ -45,8 +45,11 @@ static func attacking_width(order: int, width: float, slot: int) -> float:
 	if order != WIDE:
 		return 0.0
 	# Central slots choose a stable side; avoid oscillating between wings.
-	var direction := signf(width) if absf(width) > 0.01 else (-1.0 if slot % 2 == 1 else 1.0)
-	return direction * 2.1
+	return wing_direction(width, slot) * 2.1
+
+
+static func wing_direction(width: float, slot: int) -> float:
+	return signf(width) if absf(width) > 0.01 else (-1.0 if slot % 2 == 1 else 1.0)
 
 
 static func outlet_bias(order: int, ahead: bool, lateral: float, lane: float, clearance: float) -> float:
@@ -60,4 +63,14 @@ static func outlet_bias(order: int, ahead: bool, lateral: float, lane: float, cl
 		HOLD: return 0.65
 		ADVANCE: return 1.1 if ahead else -0.55
 		WIDE: return minf(absf(lateral), 8.0) * 0.16
+		_: return 0.0
+
+
+# Applied only after the existing run planner validates reachability,
+# space, a live passing lane and teammate separation.
+static func combination_bias(order: int, gain: float, lateral: float, wing: float) -> float:
+	match order:
+		HOLD: return -clampf(gain, 0.0, 6.0) * 0.35
+		ADVANCE: return clampf(gain, 0.0, 6.0) * 0.40
+		WIDE: return clampf(lateral * wing, -6.0, 6.0) * 0.35
 		_: return 0.0

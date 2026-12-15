@@ -393,9 +393,16 @@ func _run_menu_smoke() -> void:
 	menu._open_practice()
 	for i in 8:
 		await get_tree().process_frame
+	var training_menu := Game._current as TrainingMenu
+	if training_menu == null:
+		_smoke_fail("training menu missing")
+		return
+	training_menu._open(C.FIELD_COURT, true)
+	for i in 8:
+		await get_tree().process_frame
 	var training := Game._current as MatchSetup
-	if training == null or not training.practice or training.roleplay_row == null:
-		_smoke_fail("practice setup missing")
+	if training == null or not training.practice or not training.guided_practice or training.field_i != C.FIELD_COURT or training.roleplay_row == null:
+		_smoke_fail("guided court practice setup missing")
 		return
 	training.guided_practice = true
 	training.assign = {}
@@ -414,6 +421,22 @@ func _run_menu_smoke() -> void:
 	if training.play_button.disabled or not training.roleplay_row.visible:
 		_smoke_fail("free practice no longer supports CPU-only")
 		return
+	# Exercise both new entry routes rather than merely setting the flag.
+	for field: int in [C.FIELD_STREET, -1]:
+		Game.show_menu(TrainingMenu.new())
+		for i in 8:
+			await get_tree().process_frame
+		training_menu = Game._current as TrainingMenu
+		if training_menu == null:
+			_smoke_fail("training menu navigation failed")
+			return
+		training_menu._open(field, field >= 0)
+		for i in 8:
+			await get_tree().process_frame
+		training = Game._current as MatchSetup
+		if training == null or not training.practice or training.guided_practice != (field >= 0) or (field >= 0 and training.field_i != field):
+			_smoke_fail("training entry route incorrect")
+			return
 	print("BK_SMOKE_COMPACT_MENU_OK")
 	get_tree().quit(0)
 

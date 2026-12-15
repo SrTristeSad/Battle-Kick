@@ -52,12 +52,12 @@ func test_clean_slide_releases_ball_without_remote_knockdown() -> void:
 		sim.pass_target = carrier.index
 		sim.visual_pass_touch = sim.touch_id
 		var touch := sim.touch_id
-		var power := tackler.power
+		var power := tackler.power_energy
 		sim.start_slide(tackler, Vector2.RIGHT)
 		sim._slides()
 		runner.check(sim.ball.owner == -1 and sim.ball.last_touch == tackler.index and carrier.state == C.ST_RUN, "ball-only contact does not knock down distant carrier")
 		runner.check(int(sim.stats[0]["tackles"]) == 1 and int(sim.pstats[tackler.index]["tackles"]) == 1, "exactly one tackle credited")
-		runner.check(tackler.power >= power and sim.touch_id == touch + 1 and sim.pass_target == -1 and sim.visual_pass_touch == -1, "reward and trajectory updated")
+		runner.check(tackler.power_energy >= power and sim.touch_id == touch + 1 and sim.pass_target == -1 and sim.visual_pass_touch == -1, "reward and trajectory updated")
 		var event := _event(sim, "tackle")
 		runner.check(bool(event.get("won_ball", false)) and event.get("position") == Vector3(1.0, C.BALL_R, 0), "actual contact metadata")
 		sim._slides()
@@ -75,11 +75,11 @@ func test_body_first_is_not_a_clean_tackle() -> void:
 		sim.ball.owner = carrier.index
 		sim.ball.last_touch = carrier.index
 		sim.ball.pos = Vector3(1.5, C.BALL_R, 0)
-		var power := tackler.power
+		var power := tackler.power_energy
 		sim.start_slide(tackler, Vector2.RIGHT)
 		sim._slides()
 		runner.check(not _event(sim, "trip").is_empty() and _event(sim, "tackle").is_empty(), "body hit is not tackle")
-		runner.check(int(sim.stats[0]["tackles"]) == 0 and tackler.power == power, "no false statistic or power")
+		runner.check(int(sim.stats[0]["tackles"]) == 0 and tackler.power_energy == power, "no false statistic or power")
 		if field == C.FIELD_COURT:
 			runner.check(sim.phase == C.PH_SETPIECE and not _event(sim, "foul").is_empty(), "court whistle")
 		else:

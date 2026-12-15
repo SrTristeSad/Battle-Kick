@@ -25,8 +25,12 @@ jobs:
           unzip -q "$file" -d "$RUNNER_TEMP/godot"
           mv "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
           echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
-      - name: Import resources
-        run: godot --headless --import
+      - name: Import resources and fail on script errors
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --import 2>&1 | tee import.log
+          if grep -E 'SCRIPT ERROR|Parse Error' import.log; then exit 1; fi
       - name: Run original regression suite
         shell: bash
         run: |

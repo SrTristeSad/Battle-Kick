@@ -2383,7 +2383,7 @@ func _goal_scored(team: int) -> void:
 	phase = C.PH_GOAL
 	phase_t = C.GOAL_PAUSE
 	ended_after_goal = overtime or (length > 0.0 and clock <= 0.0)
-	var late_lead := length > 0.0 and clock <= minf(30.0, length * 0.18) and score[team] == score[1 - team] + 1
+	var late_lead: bool = length > 0.0 and clock <= minf(30.0, length * 0.18) and int(score[team]) == int(score[1 - team]) + 1
 	events.append({"type": "goal", "team": team, "scorer": scorer, "own": own, "overtime": overtime, "late_lead": late_lead})
 	# celebration
 	for sp in players:

@@ -7,6 +7,7 @@ var settings := {
 	"volume": 0.8,
 	"effects_volume": 1.0,
 	"crowd_volume": 1.0,
+	"ambience_volume": 0.8,
 	"commentary_enabled": true,
 	"commentator_enabled": true,
 	"commentary_volume": 0.8,

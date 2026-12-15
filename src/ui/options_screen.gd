@@ -10,6 +10,7 @@ func _ready() -> void:
 	content.add_child(Screen.cycler("Volume geral", vols, clampi(roundi(float(st.get("volume", 0.8)) * 5.0), 0, 5), func(i): _setv("volume", i / 5.0)))
 	content.add_child(Screen.cycler("Efeitos sonoros", vols, clampi(roundi(float(st.get("effects_volume", 1.0)) * 5.0), 0, 5), func(i): _setv("effects_volume", i / 5.0)))
 	content.add_child(Screen.cycler("Torcida", vols, clampi(roundi(float(st.get("crowd_volume", 1.0)) * 5.0), 0, 5), func(i): _setv("crowd_volume", i / 5.0)))
+	content.add_child(Screen.cycler("Ambiente e trânsito", vols, clampi(roundi(float(st.get("ambience_volume", 0.8)) * 5.0), 0, 5), func(i): _setv("ambience_volume", i / 5.0)))
 	content.add_child(Screen.section("Narração"))
 	content.add_child(Screen.cycler("Narração", ["Ativada", "Desativada"], 0 if st.get("commentary_enabled", true) else 1, func(i): _setv("commentary_enabled", i == 0)))
 	content.add_child(Screen.cycler("Comentarista", ["Ativado", "Desativado"], 0 if st.get("commentator_enabled", true) else 1, func(i): _setv("commentator_enabled", i == 0)))

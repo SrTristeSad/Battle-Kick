@@ -198,9 +198,10 @@ func _ready() -> void:
 	_available_devices = InputRouter.connected_devices()
 	_update_device_button()
 	sfx = Sfx.new()
+	sfx.configure(sim.field_type, sim.surface_type)
 	add_child(sfx)
 	var audio_settings: Dictionary = Game.settings if Game else {}
-	sfx.set_volume(float(audio_settings.get("volume", 0.8)), float(audio_settings.get("effects_volume", 1.0)), float(audio_settings.get("crowd_volume", 1.0)))
+	sfx.set_volume(float(audio_settings.get("volume", 0.8)), float(audio_settings.get("effects_volume", 1.0)), float(audio_settings.get("crowd_volume", 1.0)), float(audio_settings.get("ambience_volume", 0.8)))
 	commentary = MatchCommentary.new()
 	commentary.configure(sim.field_type, int(cfg.get("seed", 12345)), audio_settings)
 	add_child(commentary)
@@ -321,12 +322,14 @@ func _physics_body() -> void:
 	if before_phase == C.PH_TRAFFIC and sim.phase != C.PH_TRAFFIC:
 		_clear_gameplay_inputs()
 	_handle_events()
+	sfx.update_footsteps(sim, C.TICK)
 	if replay_pending and sim.phase == C.PH_GOAL and sim.phase_t <= C.GOAL_PAUSE - 1.3:
 		replay_pending = false
 		_start_replay(sim.replay_frames(4.6))
 
 
 func _handle_events() -> void:
+	sfx.present_events(sim.events)
 	if Game.dbg("log_events"):
 		for e in sim.events:
 			if e.has("by") and (sim.players[e["by"]] as SimPlayer).human >= 0:
@@ -337,17 +340,7 @@ func _handle_events() -> void:
 				print("OPBX human pos %.1f %.1f vel %.1f" % [hp.pos.x, hp.pos.y, hp.vel.length()])
 	for e in sim.events:
 		match e["type"]:
-			"kick":
-				var pw: float = e["power"]
-				sfx.play("kick_hard" if pw > 20.0 else "kick", -4.0 + clampf(pw / 30.0, 0.0, 1.0) * 6.0, randf_range(0.92, 1.08))
-			"bounce":
-				if e["speed"] > 3.0:
-					sfx.play("bounce", -14.0 + clampf(e["speed"] / 20.0, 0.0, 1.0) * 8.0)
-			"wall":
-				if e["speed"] > 4.0:
-					sfx.play("wall", -10.0 + clampf(e["speed"] / 25.0, 0.0, 1.0) * 8.0, randf_range(0.9, 1.1))
 			"post":
-				sfx.play("post", 0.0)
 				arena.cheer(0.5)
 			"netsfx":
 				pass
@@ -360,14 +353,11 @@ func _handle_events() -> void:
 						restart_name = "ESCANTEIO"
 				var team_name: String = (sim.teams[int(e["team"])] as TeamData).name
 				hud.flash(restart_name, team_name, 1.6)
-				sfx.play("whistle", -8.0)
 			"traffic_begin":
 				_clear_gameplay_inputs()
 				hud.flash("", "", 0.0)
-				sfx.play("car_horn", -12.0)
 			"traffic_end":
 				hud.flash("JOGO!", "", 1.0)
-				sfx.play("whistle", -6.0)
 			"power_activate":
 				var p := sim.players[e["by"]] as SimPlayer
 				_combat_popup(p.pos, C.POWER_NAMES[p.power_kind], Looks.power_color(p.power_kind))
@@ -389,7 +379,6 @@ func _handle_events() -> void:
 				if blocked:
 					(views[victim.index] as PlayerView).begin_guard_recoil()
 				_combat_popup(victim.pos, "DEFESA" if blocked else "-%d" % roundi(e["damage"]), Color("67e8f9") if blocked else Color("fbbf24"))
-				sfx.play("tackle", -8.0 if blocked else -3.0, randf_range(0.92, 1.12))
 			"combat_stagger":
 				var victim := sim.players[e["victim"]] as SimPlayer
 				if bool(e["interrupted"]):
@@ -401,18 +390,11 @@ func _handle_events() -> void:
 				_combat_popup(victim.pos + Vector2(0, 0.45), "DERRUBADO", Color("fb7185"))
 				if victim.human >= 0:
 					cam.shake = maxf(cam.shake, 0.25)
-			"tackle", "trip":
-				sfx.play("tackle", -3.0, randf_range(0.9, 1.1))
 			"save":
-				sfx.play("catch" if e["catch"] else "groan", -2.0)
 				arena.cheer(0.4)
 			"catch":
-				sfx.play("catch", -6.0)
 				(views[e["by"]] as PlayerView).catch_low = sim.ball.pos.y < 0.8 or prev_ball.y < 0.6
-			"whistle":
-				sfx.play("whistle", -4.0)
 			"foul":
-				sfx.play("whistle", -2.0)
 				var off := sim.players[e["by"]] as SimPlayer
 				var sub := ""
 				match e["card"]:
@@ -427,11 +409,8 @@ func _handle_events() -> void:
 					arena.cheer(0.6)
 			"overtime":
 				hud.flash("GOL DE OURO", "", 2.5)
-				sfx.play("whistle", -2.0)
 			"net":
 				arena.net_hit(sim.ball.pos, clampf(e["speed"] / 20.0, 0.2, 1.0))
-				if e["speed"] > 2.0:
-					sfx.play("net", -6.0)
 			"goal":
 				arena.net_hit(sim.ball.pos, 1.0)
 				var team: int = e["team"]
@@ -442,14 +421,11 @@ func _handle_events() -> void:
 					if e["own"]:
 						who += " (gol contra)"
 				hud.flash("GOL!", "%s — %s" % [who, (sim.teams[team] as TeamData).name], 2.6)
-				sfx.play("cheer", 0.0)
-				sfx.play("goal_jingle", -3.0)
 				arena.cheer(1.0)
 				cam.shake = 1.0
 				replay_pending = bool(cfg.get("replays", true))
 			"fulltime":
 				rumble.stop_all()
-				sfx.play("whistle_end", -2.0)
 				hud.flash("FIM DE JOGO", "", 1.5)
 				_show_fulltime()
 
@@ -665,6 +641,7 @@ func _process_body(dt: float) -> void:
 			commentary.update(dt)
 		hud.show_commentary(commentary.caption() if not paused or in_replay else "")
 		sfx.set_commentary_duck(commentary.speaking(), dt)
+	sfx.update_environment(sim, dt, paused, in_replay, done)
 	hud.update_hud(sim, dt)
 	hud.update_traffic(sim, not paused and not done and not in_replay)
 	_update_power()
@@ -953,6 +930,8 @@ func _toggle_pause() -> void:
 		hud.flash("", "Conecte um controle para continuar.", 2.0)
 		return
 	paused = not paused
+	if sfx != null:
+		sfx.pause_audio(paused)
 	if paused and commentary != null:
 		commentary.stop_lines()
 	_clear_gameplay_inputs()
@@ -1027,6 +1006,8 @@ func pause_from_app() -> void:
 		_end_replay()
 	_clear_gameplay_inputs()
 	paused = true
+	if sfx != null:
+		sfx.pause_audio(true)
 	if commentary != null:
 		commentary.stop_lines()
 	if touch != null:

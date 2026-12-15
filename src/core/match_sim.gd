@@ -1563,7 +1563,8 @@ func _update_state(p: SimPlayer, dt: float) -> void:
 			p.state_t -= dt
 			p.vel *= 0.93
 			if p.state_t <= 0.0:
-				p.set_state(C.ST_DOWN, 0.4)
+				p.set_state(C.ST_RECOVER, C.GK_RECOVER_TIME, p.anim)
+				p.vel = Vector2.ZERO
 		C.ST_KICK:
 			p.state_t -= dt
 			p.vel *= 0.92
@@ -2684,7 +2685,7 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 			target = intercept_point(p)
 			mul = 1.2
 		elif owner_opp and in_box and bf.distance_to(g) < 7.0:
-			target = home.lerp(bf, 0.55)
+			target = keeper_guard_spot(g, bf, dirx, C.goal_half_width(field_type))
 		else:
 			var to := bf - g
 			var off := clampf(to.length() * 0.1, C.GK_LINE_OFFSET, 2.3)
@@ -2699,6 +2700,13 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 	var look := bf - p.pos
 	if look.length() > 0.1 and p.vel.length() < 1.5:
 		p.facing = p.facing.lerp(look.normalized(), 0.2).normalized()
+
+
+static func keeper_guard_spot(goal: Vector2, threat: Vector2, direction: float, half_goal: float) -> Vector2:
+	# Close the shooting angle without giving up the goal to a square pass.
+	var depth := clampf((threat.x - goal.x) * direction * 0.45, C.GK_LINE_OFFSET, 2.6)
+	var lateral := clampf((threat.y - goal.y) * 0.40, -half_goal + 0.25, half_goal - 0.25)
+	return goal + Vector2(direction * depth, lateral)
 
 
 func _keeper_saves() -> void:

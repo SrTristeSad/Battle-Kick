@@ -223,6 +223,7 @@ const GK_REACH := 0.85
 const GK_DIVE_REACH := 1.9
 const GK_HOLD_TIME := 0.9
 const GK_DIVE_TIME := 0.8
+const GK_RECOVER_TIME := 0.40
 
 # Match flow
 const KICKOFF_DELAY := 1.2

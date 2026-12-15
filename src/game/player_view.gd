@@ -356,7 +356,7 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	var want_w := 0.0
 	var y_off := 0.0
 	if state != last_state or anim_id != last_anim:
-		if state == C.ST_RUN and last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN, C.ST_STAGGER, C.ST_KICK]:
+		if state == C.ST_RUN and (last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN, C.ST_STAGGER, C.ST_KICK] or (last_state == C.ST_RECOVER and last_anim != 0)):
 			# leaving a held pose: never stay frozen on it (e.g. a keeper mid-dive when a goal goes in)
 			oneshot = ""
 			cur = ""
@@ -376,7 +376,7 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				_play("Idle", 0.08)
 			anim.speed_scale = 0.0
 			var land := smoothstep(0.62, 0.95, p3)
-			tilt = -side * _dive_sign() * lay * lerpf(1.35, 1.5, land)
+			tilt = keeper_dive_roll(side, facing_angle) * lay * lerpf(1.35, 1.5, land)
 			y_off = sin(minf(p3 * 1.3, 1.0) * PI) * 0.45 + lay * lerpf(0.35, 0.14, land)
 			var reach := smoothstep(0.0, 0.25, p3)
 			rots = [[b["upperarm_l"], Vector3.BACK, -2.6 * reach], [b["upperarm_r"], Vector3.BACK, 2.6 * reach],
@@ -416,7 +416,23 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			# while paused or outrun slow-motion playback.
 			if oneshot == "Hit_Knockback" and oneshot_t >= 0.45:
 				_shot("GetUp", 0.25, 99.0, 2.4)
-		C.ST_RUN, C.ST_HOLD, C.ST_RECOVER:
+		C.ST_RECOVER:
+			if anim_id != 0:
+				# Deterministic rise from the landing pose, including replays.
+				if cur != "Idle":
+					_play("Idle", 0.0)
+				anim.speed_scale = 0.0
+				var grounded := keeper_recovery_weight(state_t)
+				tilt = keeper_dive_roll(float(anim_id), facing_angle) * 1.5 * grounded
+				y_off = 0.14 * grounded
+				rots = [[b["upperarm_l"], Vector3.BACK, -2.6 * grounded], [b["upperarm_r"], Vector3.BACK, 2.6 * grounded],
+					[b["lowerarm_l"], Vector3.BACK, -0.2 * grounded], [b["lowerarm_r"], Vector3.BACK, 0.2 * grounded],
+					[b["thigh_l"], Vector3.BACK, 0.12 * grounded], [b["thigh_r"], Vector3.BACK, -0.12 * grounded]]
+				want_w = 1.0
+			elif oneshot == "" or (oneshot_t > oneshot_min and speed > 2.5) or not anim.is_playing():
+				oneshot = ""
+				_locomotion(speed)
+		C.ST_RUN, C.ST_HOLD:
 			if oneshot == "" or (oneshot_t > oneshot_min and speed > 2.5) or not anim.is_playing():
 				oneshot = ""
 				if state != C.ST_HOLD:
@@ -637,7 +653,12 @@ func _enter(state: int, anim_id: int, prev: int) -> void:
 		C.ST_SLIDE:
 			_shot("Slide", 0.08, 0.4, 1.3)
 		C.ST_RECOVER:
-			_shot("Slide_Exit", 0.1, 0.2, 1.2)
+			if anim_id == 0:
+				_shot("Slide_Exit", 0.1, 0.2, 1.2)
+			else:
+				oneshot = "GK_Recover"
+				oneshot_t = 0.0
+				oneshot_min = 99.0
 		C.ST_STAGGER:
 			_shot("Stumble", 0.06, 0.2, 2.4)
 		C.ST_DOWN:
@@ -665,9 +686,14 @@ func _enter(state: int, anim_id: int, prev: int) -> void:
 				anim.speed_scale = 1.0
 
 
-func _dive_sign() -> float:
-	# converts a world-z dive side into the model's roll direction for the current facing
-	return signf(cos(rotation.y)) if absf(cos(rotation.y)) > 0.1 else 1.0
+static func keeper_dive_roll(side: float, facing_angle: float) -> float:
+	# Model positive Z roll tips toward local -X; its world Z component
+	# changes sign with the attacking direction. Use the current snapshot.
+	return signf(side) * (1.0 if cos(facing_angle) >= 0.0 else -1.0)
+
+
+static func keeper_recovery_weight(remaining: float) -> float:
+	return smoothstep(0.0, 1.0, clampf(remaining / C.GK_RECOVER_TIME, 0.0, 1.0))
 
 
 func _place_number() -> void:

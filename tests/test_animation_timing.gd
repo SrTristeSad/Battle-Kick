@@ -45,3 +45,11 @@ func test_player_uses_manual_presentation_clock() -> void:
 	second.build(Color.RED, Color.WHITE, data)
 	runner.check(second.shot_clip == "Kick_Shot2", "alternate kick is reproducible")
 	second.free()
+
+
+func test_keeper_recovery_pose_is_bounded_and_mirrored() -> void:
+	runner.check(is_equal_approx(PlayerView.keeper_recovery_weight(C.GK_RECOVER_TIME), 1.0), "landing starts fully tilted")
+	runner.check(is_zero_approx(PlayerView.keeper_recovery_weight(0.0)), "recovery finishes upright")
+	runner.check(is_equal_approx(PlayerView.keeper_recovery_weight(C.GK_RECOVER_TIME * 0.5), 0.5), "continuous recovery")
+	runner.check(PlayerView.keeper_dive_roll(1.0, 0.0) == -PlayerView.keeper_dive_roll(1.0, PI), "opposite goals mirror the roll")
+	runner.check(PlayerView.keeper_dive_roll(-1.0, 0.0) == -PlayerView.keeper_dive_roll(1.0, 0.0), "both sides mirror correctly")

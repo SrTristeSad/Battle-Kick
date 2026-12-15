@@ -124,3 +124,27 @@ func test_keeper_handling_depends_on_speed_height_and_dive() -> void:
 	runner.check(not MatchSim.keeper_can_hold(12.0, 0.5, 0.95, 1.0, true), "extended dive cannot hold")
 	runner.check(not MatchSim.keeper_can_hold(12.0, 0.5, 0.2, 2.3, false), "high contact must be parried")
 	runner.check(MatchSim.keeper_can_hold(17.0, 1.0, 0.2, 1.0, false) and not MatchSim.keeper_can_hold(17.0, 0.0, 0.2, 1.0, false), "handling skill matters")
+
+
+func test_keeper_dive_recovers_without_combat_knockdown() -> void:
+	var sim := _sim()
+	for team in 2:
+		var p := sim.keeper(team)
+		var side := 1 if team == 0 else -1
+		p.set_state(C.ST_DIVE, C.TICK * 0.5, side)
+		p.vel = Vector2(0, float(side) * 3.0)
+		sim._update_state(p, C.TICK)
+		runner.check(p.state == C.ST_RECOVER and p.anim == side, "keeper uses directional recovery")
+		runner.check(not p.can_act() and not p.can_touch() and p.vel == Vector2.ZERO, "cannot save again while grounded")
+		sim._update_state(p, C.GK_RECOVER_TIME + C.TICK)
+		runner.check(p.state == C.ST_RUN and p.can_act(), "keeper returns to play")
+
+
+func test_keeper_guards_shooting_angle_without_leaving_goal() -> void:
+	for team in 2:
+		var sim := _sim()
+		var goal := sim.own_goal(team)
+		var direction := sim.attack_dir(team)
+		var spot := MatchSim.keeper_guard_spot(goal, goal + Vector2(direction * 6.0, 7.0), direction, C.GOAL_HW)
+		runner.check((spot.x - goal.x) * direction <= 2.61 and (spot.x - goal.x) * direction >= C.GK_LINE_OFFSET, "keeper stays near line")
+		runner.check(spot.y > 0.0 and spot.y <= C.GOAL_HW - 0.24, "covers near post without leaving mouth")

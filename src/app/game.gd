@@ -202,7 +202,7 @@ func play_match(cfg: Dictionary, on_done: Callable) -> void:
 	if caller and is_instance_valid(caller) and caller.is_inside_tree():
 		caller.get_parent().remove_child(caller)
 	_current = null
-	var card := _loading_card()
+	var card := _loading_card(cfg)
 	get_tree().root.add_child.call_deferred(card)
 	if DisplayServer.get_name() == "headless":
 		await get_tree().process_frame
@@ -241,7 +241,7 @@ func play_match(cfg: Dictionary, on_done: Callable) -> void:
 	switch_to(mv)
 
 
-func _loading_card() -> CanvasLayer:
+func _loading_card(cfg: Dictionary = {}) -> CanvasLayer:
 	# A dedicated upper canvas covers the world and the match HUD until the
 	# first complete frames, including on portrait phones.
 	var layer := CanvasLayer.new()
@@ -251,6 +251,28 @@ func _loading_card() -> CanvasLayer:
 	c.color = UiTheme.BG
 	layer.add_child(c)
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var header := UiTheme.label(MatchIntroPlan.loading_title(cfg), 20, UiTheme.ACCENT2)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	c.add_child(header)
+	header.set_anchor(SIDE_LEFT, 0.08)
+	header.set_anchor(SIDE_RIGHT, 0.92)
+	header.set_anchor(SIDE_TOP, 0.32)
+	header.set_anchor(SIDE_BOTTOM, 0.32)
+	header.offset_top = -48.0
+	header.offset_bottom = -20.0
+	var matchup := UiTheme.label(MatchIntroPlan.loading_matchup(cfg), 26, UiTheme.TEXT)
+	matchup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	matchup.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	matchup.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	c.add_child(matchup)
+	matchup.set_anchor(SIDE_LEFT, 0.08)
+	matchup.set_anchor(SIDE_RIGHT, 0.92)
+	matchup.set_anchor(SIDE_TOP, 0.32)
+	matchup.set_anchor(SIDE_BOTTOM, 0.32)
+	matchup.offset_top = -18.0
+	matchup.offset_bottom = 22.0
 	var l := UiTheme.label("Preparando a partida…", 26, UiTheme.TEXT)
 	l.name = "Status"
 	c.add_child(l)

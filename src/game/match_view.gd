@@ -21,6 +21,7 @@ var sfx: Sfx
 var commentary: MatchCommentary
 var practice_coach: PracticeCoach
 var match_intro: MatchIntro
+var _intro_offsets := {}
 var match_finale: MatchFinale
 var _commentary_started := false
 var router := InputRouter.new()
@@ -259,6 +260,7 @@ func _begin_match_intro() -> void:
 	match_intro.saved_camera = cam.mode
 	add_child(match_intro)
 	match_intro.build(sim, cfg, [kits[0][0], kits[1][0]])
+	_intro_offsets = MatchIntroPlan.entry_offsets(sim)
 	match_intro.skip_requested.connect(_finish_match_intro)
 	cam.mode = CameraRig.CAM_BROADCAST
 	hud.root.hide()
@@ -286,13 +288,13 @@ func _present_match_intro(dt: float) -> void:
 		var view := views[p.index] as PlayerView
 		if not p.active or view.model == null:
 			continue
-		var offset := MatchIntroPlan.entry_offset(p.pos, sim.attack_dir(p.team), sim.half_length())
+		var offset: Vector2 = _intro_offsets.get(p.index, Vector2.ZERO)
 		var sample := MatchIntroPlan.entry_sample(p.pos, offset, match_intro.elapsed, match_intro.duration)
 		var angle := Vector2(sim.attack_dir(p.team), 0.0).angle() if sample.z > 0.1 else p.facing.angle()
 		view.pose(Vector2(sample.x, sample.y), angle, C.ST_RUN, 0, sample.z, 0.0, clampf(dt, 0.0, 0.1))
 		view.team_marker = false
 		view.set_controller(-1)
-		if shot == p.team and not p.is_gk() and p.pos.x * sim.attack_dir(p.team) >= -sim.half_length() * 0.48:
+		if shot == p.team and not p.is_gk():
 			points.append(view.position)
 			points.append(view.position + Vector3.UP * CameraRig.PLAYER_HEIGHT)
 	if shot < 0 or points.is_empty():
@@ -317,9 +319,11 @@ func _finish_match_intro() -> void:
 	match_intro.hide()
 	match_intro.queue_free()
 	match_intro = null
+	_intro_offsets.clear()
 	cam.mode = previous_camera
 	_clear_gameplay_inputs()
 	# Restore the real kickoff exactly. No intro position entered MatchSim.
+	sfx.reset_footsteps()
 	for obj in views:
 		var view := obj as PlayerView
 		if view.model != null:
@@ -381,7 +385,7 @@ func _hint_text(dev: String) -> String:
 
 
 func _physics_process(_delta: float) -> void:
-	if not loading_complete or paused or in_replay or done or match_intro != null:
+	if not loading_complete or paused or in_replay or done or match_intro != null or MatchIntroPlan.covered(bool(cfg.get("staged_loading", false)), _frame_no):
 		return
 	var pt0 := Time.get_ticks_usec() if _profiling else 0
 	_physics_body()
@@ -835,6 +839,15 @@ func _process_body(dt: float) -> void:
 		if not done:
 			_refresh_devices()
 	router.poll(devices)
+	# The first two staged frames warm the real scene under the loading
+	# cover. Neither the introduction nor the match clock may advance.
+	if MatchIntroPlan.covered(bool(cfg.get("staged_loading", false)), _frame_no):
+		if match_intro != null:
+			_present_match_intro(0.0)
+		else:
+			_pose_from_sim(1.0, 0.0)
+		router.discard_actions(devices)
+		return
 	var pause_edge := false
 	for dev in devices:
 		if router.pause_pressed(dev):

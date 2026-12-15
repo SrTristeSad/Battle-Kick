@@ -88,14 +88,22 @@ static func invariant_error(sim: MatchSim) -> String:
 			return "invalid resource for athlete %d" % p.index
 		if sim.field_type == C.FIELD_STREET and p.is_gk():
 			return "active street goalkeeper"
+	var assigned := {}
 	for h in sim.humans:
 		var idx := int(h["player"])
 		if idx < -1 or idx >= sim.players.size():
 			return "invalid controller assignment"
 		if idx >= 0:
+			if assigned.has(idx):
+				return "duplicate controller assignment"
+			assigned[idx] = int(h["id"])
 			var p := sim.players[idx] as SimPlayer
 			if not p.active or p.team != int(h["team"]) or p.human != int(h["id"]):
 				return "inconsistent controller assignment"
+	for obj in sim.players:
+		var p := obj as SimPlayer
+		if p.human >= 0 and int(assigned.get(p.index, -1)) != p.human:
+			return "orphaned athlete controller"
 	if sim.score[0] < 0 or sim.score[1] < 0 or sim.score[0] + sim.score[1] != sim.goals_log.size():
 		return "score differs from goal log"
 	if sim.replay_buf.size() > MatchSim.REPLAY_TICKS or sim.replay_head < 0 or sim.replay_head >= MatchSim.REPLAY_TICKS:

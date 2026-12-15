@@ -138,3 +138,29 @@ func test_ball_exit_metadata_first_boundary_and_reset() -> void:
 		if b.out_of_play:
 			break
 	runner.check(b.exit_axis == C.EXIT_SIDE and b.out_of_play, "negative sideline recorded")
+
+
+func test_player_separation_cannot_push_through_field_boundary() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var pair := TeamFactory.quick_pair(415)
+		var sim := MatchSim.new()
+		sim.setup(pair[0], pair[1], {"field_type": field})
+		var a := sim.players[1] as SimPlayer
+		var b := sim.players[7] as SimPlayer
+		for obj in sim.players:
+			var p := obj as SimPlayer
+			p.active = p == a or p == b
+			p.vel = Vector2.ZERO
+		a.pos = Vector2(0, sim.half_width() - C.PLAYER_R)
+		b.pos = a.pos - Vector2(0, 0.15)
+		sim._integrate_players(C.TICK)
+		runner.check(a.pos.y <= sim.half_width() - C.PLAYER_R + 0.0001 and b.pos.y <= sim.half_width() - C.PLAYER_R + 0.0001, "separation remains inside sideline")
+		runner.check(a.pos.distance_to(b.pos) > 0.15, "separation still moves colliding athletes apart")
+		if field == C.FIELD_COURT:
+			var center := Vector2(sim.half_length() - C.CORNER_R, sim.half_width() - C.CORNER_R)
+			var normal := Vector2(1, 1).normalized()
+			var radius := C.CORNER_R - C.PLAYER_R
+			a.pos = center + normal * radius
+			b.pos = center + normal * (radius - 0.15)
+			sim._integrate_players(C.TICK)
+			runner.check(a.pos.distance_to(center) <= radius + 0.0001 and b.pos.distance_to(center) <= radius + 0.0001, "rounded corner cannot be crossed by separation")

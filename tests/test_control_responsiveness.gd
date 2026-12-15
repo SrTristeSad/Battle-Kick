@@ -122,3 +122,36 @@ func test_pause_discards_commands_and_requires_release() -> void:
 	p.blocking = true
 	sim.clear_human_commands()
 	runner.check(p.charge_t < 0.0 and p.buf_action == C.ACT_NONE and not p.blocking, "old athlete commands cleared")
+
+
+func test_restart_preserves_two_same_team_controllers() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field, false, true)
+		var h0: Dictionary = sim.humans[0]
+		var h1: Dictionary = sim.humans[1]
+		var p := sim.players[1] as SimPlayer
+		var q := sim.players[2] as SimPlayer
+		var free := sim.players[3] as SimPlayer
+		sim._give_control(h1, q)
+		p.pos = Vector2(-4, 0)
+		q.pos = Vector2(2, 0)
+		free.pos = Vector2(-2, 2)
+		if field == C.FIELD_COURT:
+			sim.start_setpiece(0, q.pos, false)
+		else:
+			sim._start_street_setpiece(0, q.pos, Vector2.RIGHT, C.RESTART_SIDE, q.pos)
+		runner.check(sim.sp_taker == q.index and sim.ball.owner == q.index, "nearest teammate takes restart")
+		runner.check(h0["player"] == p.index and p.human == 0 and h1["player"] == q.index and q.human == 1, "restart cannot steal second controller")
+		sim._give_control(h0, q)
+		runner.check(h0["player"] == p.index and q.human == 1, "direct occupied assignment rejected")
+		sim._assign_restart_controller(free)
+		runner.check(h0["player"] == free.index and free.human == 0 and p.human == -1 and q.human == 1, "uncontrolled taker assigned without disrupting teammate")
+
+
+func test_restart_does_not_switch_from_already_controlled_first_taker() -> void:
+	var sim := _sim(C.FIELD_STREET, false, true)
+	var p := sim.players[1] as SimPlayer
+	var q := sim.players[2] as SimPlayer
+	sim._give_control(sim.humans[1], q)
+	sim._assign_restart_controller(p)
+	runner.check(sim.humans[0]["player"] == p.index and sim.humans[1]["player"] == q.index and p.human == 0, "first taker keeps controller")

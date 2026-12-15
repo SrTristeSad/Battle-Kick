@@ -26,3 +26,7 @@ O fluxo de validação executa seis partidas de 120 segundos de jogo ativo: Fut 
 Para executar localmente: `godot --headless --script res://tools/run_match_soak.gd -- user://battle_kick_soak.json 120`. No GitHub, o artefato match-stability-report contém JSON e log, inclusive em caso de falha, quando produzidos.
 
 Falhas rígidas incluem valores não finitos, proprietário inválido da bola, saída grosseira do campo, recursos de combate inválidos, atribuição de controle inconsistente, placar divergente, relógio invertido, trânsito que modifica a simulação congelada e partida que não termina. Ausência de chutes/trânsito, amostras de borda, bola parada e IA com velocidade mas pouco deslocamento são alertas investigativos, não prova automática de bug. O relatório contém semente, configuração, tick, contadores e até 16 eventos recentes. Teste headless não comprova desempenho gráfico ou estabilidade de um dispositivo físico.
+
+## Correções preventivas de estabilidade
+
+A separação física volta a limitar os atletas após o contato também na quadra, incluindo os cantos arredondados. Nas reposições, o cobrador já controlado mantém seu dono; um atleta sem controle pode ser atribuído a um controle da equipe sem duplicação. O verificador de simulação também detecta vínculos duplicados e órfãos entre controles e atletas. Essas correções foram identificadas na revisão do código, com casos de regressão específicos; não são resultados atribuídos ao relatório prolongado ainda não concluído.

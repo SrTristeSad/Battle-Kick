@@ -349,6 +349,10 @@ func _nearest_free_outfield(team: int, at: Vector2) -> SimPlayer:
 
 
 func _give_control(h: Dictionary, p: SimPlayer) -> void:
+	# Never let two controllers drive the same athlete, even when a
+	# compulsory restart bypasses the ordinary switch-candidate filter.
+	if not p.active or p.is_gk() or p.team != int(h["team"]) or (p.human >= 0 and p.human != int(h["id"])):
+		return
 	var cur: int = h["player"]
 	if cur == p.index:
 		return
@@ -1102,6 +1106,8 @@ func _switch_candidate(p: SimPlayer, h: Dictionary) -> bool:
 func _assign_switch(h: Dictionary, target: SimPlayer, reason: String, cooldown: float) -> void:
 	var previous: int = h["player"]
 	_give_control(h, target)
+	if h["player"] != target.index or previous == target.index:
+		return
 	h["switch_cd"] = cooldown
 	events.append({"type": "switch", "human": h["id"], "from": previous, "to": target.index, "reason": reason})
 
@@ -1648,11 +1654,12 @@ func _integrate_players(dt: float) -> void:
 				var push := d / l * (mind - l) * 0.5
 				a.pos -= push
 				b.pos += push
-	if field_type == C.FIELD_STREET:
-		for obj in players:
-			var p := obj as SimPlayer
-			if p.active:
-				_clamp_player(p)
+	# Separation happens after the first clamp. It must not push an
+	# athlete through a court board or a rounded corner.
+	for obj in players:
+		var p := obj as SimPlayer
+		if p.active:
+			_clamp_player(p)
 
 
 func _clamp_player(p: SimPlayer) -> void:
@@ -2446,10 +2453,7 @@ func _start_street_setpiece(team: int, spot: Vector2, facing: Vector2, kind: int
 	if taker != null:
 		ball.owner = taker.index
 		ball.last_touch = taker.index
-		for h in humans:
-			if h["team"] == team and h["player"] != taker.index:
-				_give_control(h, taker)
-				break
+		_assign_restart_controller(taker)
 	events.append({"type": "street_restart", "team": team, "kind": kind, "spot": spot, "crossing": crossing})
 
 
@@ -2526,11 +2530,18 @@ func start_setpiece(team: int, spot: Vector2, penalty: bool) -> void:
 	if taker:
 		ball.owner = taker.index
 		ball.last_touch = taker.index
-		for h in humans:
-			if h["team"] == team and h["player"] != taker.index:
-				_give_control(h, taker)
-				break
+		_assign_restart_controller(taker)
 	events.append({"type": "setpiece", "team": team, "penalty": penalty})
+
+
+func _assign_restart_controller(taker: SimPlayer) -> void:
+	# A teammate already controlling the taker keeps that assignment.
+	if taker.human >= 0:
+		return
+	for h in humans:
+		if int(h["team"]) == taker.team:
+			_give_control(h, taker)
+			return
 
 
 func _nearest_free_outfield_any(team: int, at: Vector2) -> SimPlayer:

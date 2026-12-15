@@ -16,27 +16,15 @@ var fire_last := Vector3.ZERO
 var fire_enabled := false
 
 
-func build() -> void:
+func build(field: int = C.FIELD_COURT) -> void:
 	mesh = MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = C.BALL_R
-	sm.height = C.BALL_R * 2.0
-	sm.radial_segments = 20
-	sm.rings = 10
-	mesh.mesh = sm
+	mesh.mesh = FootballArt.mesh_for(field)
 	# Visual size only; simulation retains C.BALL_R.
 	mesh.scale = Vector3.ONE * 1.18
-	var img := Image.create(64, 32, false, Image.FORMAT_RGBA8)
-	img.fill(Color("f8fafc"))
-	var spots := [Vector2(8, 8), Vector2(24, 16), Vector2(40, 8), Vector2(56, 16), Vector2(16, 26), Vector2(48, 26), Vector2(32, 4)]
-	for s in spots:
-		for y in range(-4, 5):
-			for x in range(-4, 5):
-				if x * x + y * y <= 14:
-					img.set_pixel(clampi(int(s.x) + x, 0, 63), clampi(int(s.y) + y, 0, 31), Color("111827"))
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = ImageTexture.create_from_image(img)
-	m.roughness = 0.4
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.62
+	m.metallic_specular = 0.36
 	mesh.material_override = m
 	ball_material = m
 	ball_material.emission = Color("ff650a")

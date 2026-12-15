@@ -89,7 +89,7 @@ func _ready() -> void:
 	t0 = _mark("load_arena", t0)
 	ball_view = BallView.new()
 	add_child(ball_view)
-	ball_view.build()
+	ball_view.build(sim.field_type)
 	_pick_kits()
 	for sp in sim.players:
 		var p := sp as SimPlayer

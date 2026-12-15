@@ -209,11 +209,14 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 	if mv.hud.radar == null or mv.hud.play_guide == null or mv.hud.ability_card == null or mv.hud.resistance_bar == null or mv.ball_view.locator == null or mv.cam.projection != Camera3D.PROJECTION_PERSPECTIVE:
 		_smoke_fail("new match presentation incomplete")
 		return
-	if field == C.FIELD_COURT and (mv.arena.court_trim == null or mv.arena.front_wall_sections.is_empty()):
+	if field == C.FIELD_COURT and (mv.arena.court_trim == null or mv.arena.front_wall_sections.is_empty() or mv.arena.get_node_or_null("FutFightMuralArt") == null):
 		_smoke_fail("court redesign missing")
 		return
 	if field == C.FIELD_STREET and (mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null or mv.second_traffic_car == null or mv.arena.surface_detail == null):
 		_smoke_fail("street presentation incomplete")
+		return
+	if not (mv.ball_view.mesh.mesh is ArrayMesh) or not mv.ball_view.ball_material.vertex_color_use_as_albedo:
+		_smoke_fail("original football mesh missing")
 		return
 	if not _verify_arcade_camera(mv):
 		_smoke_fail("arcade camera did not frame the play")

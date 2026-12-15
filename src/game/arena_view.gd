@@ -29,9 +29,10 @@ var city_mat: ShaderMaterial
 var surface_detail: Node3D
 var court_trim: Node3D
 var front_wall_sections: Array[MeshInstance3D] = []
-const COURT_BLUE := Color("347a9b")
-const COURT_ZONE := Color("24536b")
-const COURT_EDGE := Color("d99b48")
+const COURT_BLUE := Color("368998")
+const COURT_ZONE := Color("285c76")
+const COURT_EDGE := Color("e2ad58")
+const MURAL_PATH := "res://assets/art/fut_fight_mural.svg"
 const FRONT_WALL_H := 0.20
 const STREET_FENCE_HEIGHT := 2.6
 
@@ -188,7 +189,8 @@ void fragment() {
 		float zone = smoothstep(-0.07, 0.07, abs(w.x) - (size.x * 0.5 - box_depth)) *
 			(1.0 - smoothstep(-0.07, 0.07, abs(w.y) - box_half_width));
 		g = mix(court_main, court_zone, zone);
-		g *= 0.96 + n * 0.10;
+		float wear_tone = smoothstep(0.12, 0.9, vnoise(w * 0.18));
+		g *= 0.96 + n * 0.065 + wear_tone * 0.065;
 		float edge = smoothstep(-0.32, -0.18, signed_dist) * (1.0 - smoothstep(0.16, 0.30, signed_dist));
 		g = mix(g, court_edge, edge);
 		g = mix(g, vec3(0.13, 0.17, 0.20), smoothstep(0.25, 0.48, signed_dist));
@@ -196,10 +198,10 @@ void fragment() {
 	}
 
 	if (field_type == 1) {
-		g = vec3(0.255, 0.275, 0.29) + (vnoise(w * 0.5) - 0.5) * 0.06;
-		g += (hash(floor(w * 55.0)) - 0.5) * 0.08;
+		g = vec3(0.277, 0.283, 0.285) + (vnoise(w * 0.45) - 0.5) * 0.055;
+		g += (hash(floor(w * 42.0)) - 0.5) * 0.042;
 		float crack = abs(vnoise(w * 0.23 + vec2(vnoise(w * 2.0), 0.0)) - 0.5);
-		g *= mix(0.82, 1.0, smoothstep(0.003, 0.012, crack));
+		g *= mix(0.89, 1.0, smoothstep(0.003, 0.012, crack));
 	} else if (field_type == 2) {
 		float soil = vnoise(w * 0.32) * 0.65 + vnoise(w * 2.0) * 0.35;
 		g = mix(vec3(0.37, 0.22, 0.12), vec3(0.64, 0.43, 0.24), soil);
@@ -460,8 +462,9 @@ func _city_facade() -> ShaderMaterial:
 shader_type spatial;
 varying vec3 lp;
 varying vec3 ln;
+varying vec2 building_key;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
-void vertex() { lp = VERTEX; ln = NORMAL; }
+void vertex() { lp = VERTEX; ln = NORMAL; building_key = MODEL_MATRIX[3].xz; }
 void fragment() {
 	float side = step(abs(ln.x), abs(ln.z));
 	vec2 wall = vec2(mix(lp.z, lp.x, side), lp.y);
@@ -470,10 +473,17 @@ void fragment() {
 	float window = step(0.21, f.x) * step(f.x, 0.77) * step(0.22, f.y) * step(f.y, 0.76);
 	window *= 1.0 - step(0.7, abs(ln.y));
 	float rnd = hash(floor(grid));
-	vec3 facade = vec3(0.115, 0.15, 0.19) + hash(floor(wall * 0.3)) * 0.035;
-	vec3 pane = mix(vec3(0.035, 0.075, 0.10), vec3(0.62, 0.39, 0.17), step(0.78, rnd));
-	ALBEDO = mix(facade, pane, window);
-	EMISSION = pane * window * step(0.78, rnd) * 0.38;
+	float variety = hash(floor(building_key * 0.37));
+	vec3 facade = mix(vec3(0.25, 0.32, 0.36), vec3(0.53, 0.43, 0.33), variety);
+	facade += (hash(floor(wall * 0.32)) - 0.5) * 0.035;
+	float sill = step(0.16, f.x) * step(f.x, 0.82) * step(0.16, f.y) * step(f.y, 0.80);
+	sill *= 1.0 - step(0.7, abs(ln.y));
+	float frame = max(1.0 - smoothstep(0.018, 0.034, abs(f.x - 0.49)), 1.0 - smoothstep(0.018, 0.03, abs(f.y - 0.49)));
+	vec3 pane = mix(vec3(0.12, 0.23, 0.30), vec3(0.78, 0.60, 0.34), step(0.84, rnd));
+	pane = mix(pane, pane * 0.42, frame);
+	vec3 trim = facade * 0.65;
+	ALBEDO = mix(mix(facade, trim, sill), pane, window);
+	EMISSION = pane * window * step(0.84, rnd) * 0.16;
 	ROUGHNESS = 0.9;
 }
 """
@@ -531,12 +541,27 @@ func _street_surroundings() -> void:
 	# Large lettering on the far retaining wall rather than licensed street art.
 	var mural := _box_at(Vector3(15.0, 3.5, 0.4), Vector3(0, 1.75, -hz - 9.2), 0.0, Looks.mat(Color("28454b"), 0.95))
 	mural.name = "MuralWall"
+	# A single original vector mural gives the arena a readable identity
+	# without a real sponsor, copyrighted artwork or extra light sources.
+	var painting := MeshInstance3D.new()
+	painting.name = "FutFightMuralArt"
+	var panel := QuadMesh.new()
+	panel.size = Vector2(14.8, 3.30)
+	painting.mesh = panel
+	var paint := StandardMaterial3D.new()
+	paint.albedo_texture = load(MURAL_PATH)
+	paint.roughness = 0.94
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	painting.material_override = paint
+	painting.position = Vector3(0, 1.75, -hz - 8.985)
+	painting.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(painting)
 	var title := Label3D.new()
-	title.text = "BATTLE KICK"
-	title.font_size = 180
+	title.text = "FUT FIGHT"
+	title.font_size = 160
 	title.pixel_size = 0.012
-	title.position = Vector3(0, 2.1, -hz - 8.95)
-	title.modulate = Color("f9b34e")
+	title.position = Vector3(0, 1.8, -hz - 8.94)
+	title.modulate = Color("fff2d6")
 	title.outline_size = 12
 	title.outline_modulate = Color("17232b")
 	add_child(title)
@@ -1115,7 +1140,18 @@ func _lights() -> void:
 	add_child(fill)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("263b52") if street else Color("07090c")
+	env.background_color = Color("7297b0") if street else Color("07090c")
+	if street:
+		var sky_mat := ProceduralSkyMaterial.new()
+		sky_mat.sky_top_color = Color("578db9")
+		sky_mat.sky_horizon_color = Color("c5d2d7")
+		sky_mat.ground_horizon_color = Color("b1b8b7")
+		sky_mat.ground_bottom_color = Color("6b7379")
+		sky_mat.sun_angle_max = 8.0
+		var sky := Sky.new()
+		sky.sky_material = sky_mat
+		env.sky = sky
+		env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("aab4c0")
 	env.ambient_light_energy = 0.63 if street else 0.40
@@ -1136,7 +1172,7 @@ func _lights() -> void:
 		key.shadow_enabled = false
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.02
-	env.adjustment_saturation = 1.0
+	env.adjustment_saturation = 1.04 if street else 1.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)

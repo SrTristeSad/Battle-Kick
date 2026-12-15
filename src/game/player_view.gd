@@ -63,7 +63,7 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 		if c is MeshInstance3D:
 			var mi := c as MeshInstance3D
 			if mi.name.begins_with("SuperHero"):
-				mi.mesh = CharacterLib.body_mesh(mi.mesh)
+				mi.mesh = CharacterLib.body_mesh(mi.mesh, street_style, is_gk)
 				var kit := CharacterLib.body_material(shirt, shorts, socks, skin, is_gk, street_style, Looks.power_color(street_style), low_detail)
 				mi.material_override = kit
 				kit_materials.append(kit)
@@ -91,9 +91,9 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 	number_label.text = str(pd.number)
 	number_label.font_size = 64
 	number_label.pixel_size = 0.0028
-	number_label.modulate = shorts if not is_gk else Color.WHITE
-	number_label.outline_size = 6
-	number_label.outline_modulate = shirt.darkened(0.6)
+	number_label.modulate = Color("f4f3e9") if shirt.get_luminance() < 0.50 else Color("172633")
+	number_label.outline_size = 3
+	number_label.outline_modulate = shirt.darkened(0.55) if shirt.get_luminance() < 0.50 else shirt.lightened(0.28)
 	add_child(number_label)
 	if low_detail:
 		add_child(_blob_shadow())
@@ -148,7 +148,8 @@ func _tint(mi: MeshInstance3D, c: Color) -> void:
 		var m := mi.get_active_material(s)
 		if m is BaseMaterial3D:
 			var d := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
-			d.albedo_color = Color(c.r * 2.2, c.g * 2.2, c.b * 2.2)
+			d.albedo_color = c.lerp(c.lightened(0.22), 0.45)
+			d.roughness = 0.76
 			mi.set_surface_override_material(s, d)
 
 

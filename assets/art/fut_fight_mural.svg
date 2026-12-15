@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="256" viewBox="0 0 1024 256">
+<rect width="1024" height="256" fill="#193947"/>
+<path d="M0 0H380L220 256H0Z" fill="#326f7a"/>
+<path d="M1024 0H660L810 256H1024Z" fill="#28586b"/>
+<path d="M0 213L236 0H280L48 256H0Z" fill="#de9b4b"/>
+<path d="M1024 48L820 256H780L1010 0H1024Z" fill="#de9b4b"/>
+<path d="M0 238L261 0H270L23 256H0Z" fill="#eac58a" opacity=".8"/>
+<path d="M1024 68L838 256H826L1024 49Z" fill="#f3cd84" opacity=".8"/>
+<path d="M257 0H323L170 256H108Z" fill="#76a5a2" opacity=".22"/>
+<path d="M735 0H779L943 256H881Z" fill="#79a8b7" opacity=".2"/>
+<path d="M285 70L739 70L778 128L739 186L285 186L246 128Z" fill="#142e3c"/>
+<path d="M285 70H739M285 186H739" stroke="#dba652" stroke-width="5"/>
+<path d="M291 82H733M291 174H733" stroke="#87b9be" opacity=".65" stroke-width="2"/>
+<g transform="translate(132 128) rotate(-17)">
+<circle r="75" fill="#142d39" opacity=".62" transform="translate(5 6)"/>
+<circle r="70" fill="#f1e6cb" stroke="#122b39" stroke-width="5"/>
+<path d="M0 -27L26 -9L16 23L-16 23L-26 -9Z" fill="#285d78" stroke="#1a394b" stroke-width="2"/>
+<path d="M0 -27V-70M26 -9L67 -22M16 23L42 57M-16 23L-42 57M-26 -9L-67 -22" stroke="#244351" stroke-width="4" fill="none"/>
+<path d="M-16 -67L0 -50L16 -67A70 70 0 0 0 -16 -67ZM65 -24L47 -11L69 4A70 70 0 0 0 65 -24ZM45 54L29 42L17 68A70 70 0 0 0 45 54ZM-45 54L-29 42L-17 68A70 70 0 0 1 -45 54ZM-65 -24L-47 -11L-69 4A70 70 0 0 1 -65 -24Z" fill="#285d78"/>
+<circle r="63" fill="none" stroke="#fff5db" stroke-width="2" opacity=".75"/>
+</g>
+<g transform="translate(899 128)">
+<path d="M-89 6L-18 -59L5 -35L73 -71L44 -13L86 -8L-8 68L-28 37L-78 51L-39 11Z" fill="#de9b4b" stroke="#153341" stroke-width="5"/>
+<path d="M-56 11L-16 -30L1 -14L40 -33L17 8L42 10L-4 42L-19 19Z" fill="#f7e1ad"/>
+<path d="M-75 -61L-57 -43M61 53L80 67M-82 72L-61 55M75 -54L88 -68" stroke="#d7e3de" stroke-width="4"/>
+</g>
+<g fill="#91b3b4" opacity=".27"><path d="M18 26H72L61 37H8Z"/><path d="M952 218H1009L998 229H941Z"/><path d="M358 22H412L401 31H347Z"/><path d="M643 225H697L686 234H632Z"/></g>
+</svg>

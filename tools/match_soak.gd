@@ -27,7 +27,7 @@ static func scenarios(duration: float = 120.0) -> Array[Dictionary]:
 		var field := C.FIELD_COURT if surface_case == 0 else C.FIELD_STREET
 		var surface := C.SURFACE_DIRT if surface_case == 2 else C.SURFACE_ASPHALT
 		for mode in ["coop", "versus"]:
-			var versus := mode == "versus"
+			var versus: bool = mode == "versus"
 			cases.append({"seed": 801 + surface_case * 17 + int(versus),
 				"length": duration, "field_type": field, "surface_type": surface,
 				"street_combat": not versus, "traffic": true, "fouls": true,

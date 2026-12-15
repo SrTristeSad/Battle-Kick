@@ -26,6 +26,20 @@ static func for_club(id: int) -> int:
 	return posmod(id, NAMES.size())
 
 
+static func adaptive_style(base_style: int, margin: int, remaining: float, duration: float, overtime: bool = false) -> int:
+	# Keep the club identity until there is a meaningful score/time reason
+	# to react. No random rolls or artificial attribute adjustments.
+	var base_id := normalized_style(base_style)
+	if overtime or not is_finite(duration) or not is_finite(remaining) or duration <= 0.0 or margin == 0:
+		return base_id
+	var fraction := clampf(remaining / duration, 0.0, 1.0)
+	if margin < 0 and (fraction <= 1.0 / 3.0 or (margin <= -2 and fraction <= 0.5)):
+		return HIGH_PRESS
+	if margin > 0 and fraction <= 0.25:
+		return COUNTER
+	return base_id
+
+
 static func title(style: int) -> String:
 	return NAMES[clampi(style, 0, NAMES.size() - 1)]
 

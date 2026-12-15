@@ -25,6 +25,8 @@ var difficulty := [1, 1]       # 0 easy .. 3 pro, per team
 var career_opponent := -1 # only official human career matches
 var career_user_style: int = ClubTactics.BALANCED
 var career_tactic_changes := 0
+var career_opponent_style: int = ClubTactics.BALANCED
+var career_opponent_changes := 0
 # Shared pacing for AI teammates in competitive human matches. Human
 # commands still use only the original athlete-specific resource limits.
 var ai_next_attack_tick := [0, 0]
@@ -208,12 +210,15 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	career_opponent = -1
 	career_user_style = ClubTactics.BALANCED
 	career_tactic_changes = 0
+	career_opponent_style = ClubTactics.BALANCED
+	career_opponent_changes = 0
 	humans.clear()
 	for h in opts.get("humans", []):
 		humans.append({"id": int(h["id"]), "team": int(h["team"]), "player": -1, "input": InputFrame.new(), "switch_cd": 0.0})
 	var opponent_side := int(opts.get("career_opponent", -1))
 	if opponent_side in [0, 1] and field_type == C.FIELD_COURT and not practice and drill_slot < 0 and not team_has_human(opponent_side) and team_has_human(1 - opponent_side):
 		career_opponent = opponent_side
+		career_opponent_style = ClubTactics.for_club((teams[opponent_side] as TeamData).id)
 		career_user_style = ClubTactics.normalized_style(opts.get("career_user_style", ClubTactics.BALANCED))
 	replay_buf.clear()
 	replay_head = 0
@@ -260,8 +265,34 @@ func club_style(team: int) -> int:
 	if career_opponent < 0 or team not in [0, 1]:
 		return ClubTactics.BALANCED
 	if team == career_opponent:
-		return ClubTactics.for_club((teams[team] as TeamData).id)
+		return career_opponent_style
 	return career_user_style
+
+
+func update_opponent_tactic() -> bool:
+	if not can_change_career_tactic() or phase != C.PH_PLAY or penalty_lock:
+		return false
+	var base_id := ClubTactics.for_club((teams[career_opponent] as TeamData).id)
+	var margin := int(score[career_opponent]) - int(score[1 - career_opponent])
+	var desired := ClubTactics.adaptive_style(base_id, margin, clock, length, overtime)
+	if desired == career_opponent_style:
+		return false
+	career_opponent_style = desired
+	career_opponent_changes += 1
+	# Both sides share the court planning cache. Rebuild the assignments
+	# in normal order this tick, without disrupting ball or player state.
+	_clear_court_tactics()
+	_defense_roles_dirty = true
+	return true
+
+
+func career_tactics_summary() -> String:
+	if career_opponent not in [0, 1]:
+		return ""
+	var base_id := ClubTactics.for_club((teams[career_opponent] as TeamData).id)
+	return "Táticas · Sua equipe: %s (%d mudanças)\nAdversário: %s → %s (%d mudanças)" % [
+		ClubTactics.title(career_user_style), career_tactic_changes,
+		ClubTactics.title(base_id), ClubTactics.title(career_opponent_style), career_opponent_changes]
 
 
 func can_change_career_tactic() -> bool:
@@ -644,6 +675,7 @@ func traffic_car_z(index: int = 0) -> float:
 
 
 func _play_tick(dt: float) -> void:
+	update_opponent_tactic()
 	_update_rebound(dt)
 	for p in players:
 		var sp := p as SimPlayer

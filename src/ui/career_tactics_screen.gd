@@ -36,7 +36,7 @@ func _ready() -> void:
 		var style := ClubTactics.for_club(opponent.id)
 		content.add_child(Screen.section("Próximo adversário"))
 		content.add_child(UiTheme.label("%s · %s · %s" % [opponent.name, opponent.formation, ClubTactics.title(style)], 21, UiTheme.TEXT))
-		content.add_child(UiTheme.label(ClubTactics.description(style), 17, UiTheme.MUTED))
+		content.add_child(UiTheme.label(ClubTactics.description(style) + "\nO adversário pode ajustar sua estratégia nos minutos finais conforme o placar.", 17, UiTheme.MUTED))
 	content.add_child(UiTheme.label("A estratégia salva inicia cada partida. Durante o jogo, alterne a tática no menu de pausa sem mudar a preferência salva. Não custa sessões de treino.", 17, UiTheme.MUTED))
 	footer.add_child(UiTheme.button("Voltar", back, 180))
 	footer.add_child(UiTheme.primary(UiTheme.button("Salvar estratégia", _apply, 240)))

@@ -483,6 +483,7 @@ func _physics_body() -> void:
 		practice_coach.before_tick(sim, inputs)
 	if career_drill != null:
 		career_drill.before_tick(sim)
+	var opponent_changes_before := sim.career_opponent_changes
 	sim.tick(inputs)
 	if career_drill != null:
 		career_drill.after_tick(sim)
@@ -506,6 +507,8 @@ func _physics_body() -> void:
 	if before_phase == C.PH_TRAFFIC and sim.phase != C.PH_TRAFFIC:
 		_clear_gameplay_inputs()
 	_handle_events()
+	if not done and sim.career_opponent_changes != opponent_changes_before and hud.banner_t <= 0.0:
+		hud.flash("", "Adversário: " + ClubTactics.title(sim.career_opponent_style), 1.8)
 	sfx.update_footsteps(sim, C.TICK)
 	if replay_pending and sim.phase == C.PH_GOAL and sim.phase_t <= C.GOAL_PAUSE - 1.3:
 		replay_pending = false
@@ -724,6 +727,9 @@ func _finish_fulltime_presentation() -> void:
 	hud.banner.text = ""
 	hud.sub_banner.text = ""
 	var note := str(cfg.get("fulltime_note", ""))
+	var tactical_note := sim.career_tactics_summary()
+	if tactical_note != "":
+		note = note + ("\n" if note != "" else "") + tactical_note
 	if career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing or career_drill.defending or career_drill.agility):
 		note = career_drill.summary_text()
 	if MatchCelebration.champion(sim, cfg):

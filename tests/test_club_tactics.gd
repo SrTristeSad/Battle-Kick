@@ -204,3 +204,66 @@ func test_live_tactic_does_not_modify_saved_preference() -> void:
 	var pair := TeamFactory.quick_pair(444)
 	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "career_opponent": 1, "career_user_style": c.user_tactic()})
 	runner.check(sim.career_user_style == ClubTactics.POSSESSION and sim.career_tactic_changes == 0, "new fixture starts with saved preference and zero switches")
+
+
+func test_opponent_adaptive_tactics_thresholds_and_identity() -> void:
+	for base_id in 4:
+		runner.check(ClubTactics.adaptive_style(base_id, -2, 91.0, 180.0) == base_id, "large deficit before halftime preserves identity")
+		runner.check(ClubTactics.adaptive_style(base_id, -2, 90.0, 180.0) == ClubTactics.HIGH_PRESS, "two-goal deficit after halfway")
+		runner.check(ClubTactics.adaptive_style(base_id, -1, 61.0, 180.0) == base_id, "one-goal deficit before final third")
+		runner.check(ClubTactics.adaptive_style(base_id, -1, 60.0, 180.0) == ClubTactics.HIGH_PRESS, "one-goal deficit in final third")
+		runner.check(ClubTactics.adaptive_style(base_id, 1, 46.0, 180.0) == base_id, "lead before final quarter")
+		runner.check(ClubTactics.adaptive_style(base_id, 1, 45.0, 180.0) == ClubTactics.COUNTER, "late lead protected")
+		runner.check(ClubTactics.adaptive_style(base_id, 0, 1.0, 180.0) == base_id, "equalizer restores identity")
+		runner.check(ClubTactics.adaptive_style(base_id, 1, 0.0, 0.0) == base_id, "untimed match unchanged")
+		runner.check(ClubTactics.adaptive_style(base_id, -1, 0.0, 180.0, true) == base_id, "overtime retains identity")
+
+
+func test_opponent_adaptation_on_both_sides_preserves_physics() -> void:
+	for side in 2:
+		var sim := _sim(ClubTactics.POSSESSION, side, {"career_user_style": ClubTactics.BALANCED, "length": 180.0})
+		sim.clock = 30.0
+		sim.score[1 - side] = 1
+		var old_ball := sim.ball.pos
+		var old_owner := sim.ball.owner
+		var old_rng := sim.rng.state
+		var old_score := sim.score.duplicate()
+		var old_positions: Array[Vector2] = []
+		for obj in sim.players:
+			old_positions.append((obj as SimPlayer).pos)
+		sim.court_support_targets[side * 6 + 2] = Vector2.ZERO
+		runner.check(sim.update_opponent_tactic() and sim.club_style(side) == ClubTactics.HIGH_PRESS, "trailing opponent changes")
+		runner.check(sim.club_style(1 - side) == ClubTactics.BALANCED and sim.career_tactic_changes == 0, "player tactics independent")
+		runner.check(sim.court_support_targets.is_empty() and sim._defense_roles_dirty, "recompute coordinated plans")
+		runner.check(sim.ball.pos == old_ball and sim.ball.owner == old_owner and sim.clock == 30.0 and sim.score == old_score and sim.rng.state == old_rng, "adaptation has no physical or score effect")
+		for i in sim.players.size():
+			runner.check((sim.players[i] as SimPlayer).pos == old_positions[i], "no teleport")
+		runner.check(not sim.update_opponent_tactic() and sim.career_opponent_changes == 1, "unchanged decision not recounted")
+		sim.score[side] = 1
+		runner.check(sim.update_opponent_tactic() and sim.club_style(side) == ClubTactics.POSSESSION, "equalizer restores identity")
+		sim.score[side] = 2
+		sim.penalty_lock = true
+		runner.check(not sim.update_opponent_tactic(), "no tactical change during penalty lock")
+		sim.penalty_lock = false
+		sim.phase = C.PH_GOAL
+		runner.check(not sim.update_opponent_tactic(), "no tactical change during goal presentation")
+		sim.phase = C.PH_PLAY
+		sim.tick({0: InputFrame.new()})
+		runner.check(sim.club_style(side) == ClubTactics.COUNTER and sim.career_opponent_changes == 3, "live tick protects lead")
+		runner.check(sim.career_tactics_summary().contains("3 mudanças"), "report includes effective changes")
+
+
+func test_opponent_adaptation_does_not_leak_or_survive_new_fixture() -> void:
+	for options in [{"career_opponent": -1}, {"practice": true}, {"drill_slot": 1}, {"field_type": C.FIELD_STREET}, {"humans": []}, {"humans": [{"id": 0, "team": 0}, {"id": 1, "team": 1}]}]:
+		var ordinary := _sim(ClubTactics.POSSESSION, 1, options)
+		ordinary.clock = 1.0
+		ordinary.score[0] = 2
+		runner.check(not ordinary.update_opponent_tactic() and ordinary.career_opponent_changes == 0 and ordinary.career_tactics_summary() == "", "other modes unchanged")
+	var sim := _sim(ClubTactics.POSSESSION, 1)
+	sim.clock = 1.0
+	sim.score[0] = 2
+	sim.update_opponent_tactic()
+	var pair := TeamFactory.quick_pair(445)
+	(pair[1] as TeamData).id = 22
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "career_opponent": 1})
+	runner.check(sim.club_style(1) == ClubTactics.POSSESSION and sim.career_opponent_changes == 0, "fresh fixture starts with permanent profile")

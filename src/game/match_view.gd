@@ -200,7 +200,10 @@ func _ready() -> void:
 	cam.mode = clampi(int(cfg.get("camera", 0)), 0, CameraRig.NAMES.size() - 1)
 	cam.end_dir = -1.0 if (humans.size() > 0 and humans[0]["team"] == 1) else 1.0
 	cam.current = true
+	cam.keeper_view = career_drill != null and career_drill.sequence
 	cam.snap_to(sim.ball.pos)
+	if cam.keeper_view:
+		cam.frame_action(_camera_points(sim.ball.pos, false), 0.0, true)
 	hud = MatchHud.new()
 	add_child(hud)
 	hud.build(sim, cfg.get("title", "Partida"), [kits[0][0], kits[1][0]], VirtualPads.touch_available() or devices.has("touch"))
@@ -256,7 +259,7 @@ func _ready() -> void:
 		var bot := InputBot.new()
 		bot.view = self
 		add_child(bot)
-	if MatchIntroPlan.enabled(sim, Game.settings, cfg):
+	if not cam.keeper_view and MatchIntroPlan.enabled(sim, Game.settings, cfg):
 		_begin_match_intro()
 	else:
 		hud.flash("INÍCIO", "", 1.2)
@@ -614,7 +617,7 @@ func _show_fulltime() -> void:
 	_clear_gameplay_inputs()
 	if touch != null:
 		touch.hide()
-	if not MatchCelebration.finale_enabled(sim, Game.settings, cfg):
+	if (career_drill != null and career_drill.sequence) or not MatchCelebration.finale_enabled(sim, Game.settings, cfg):
 		_finish_fulltime_presentation()
 		return
 	match_finale = MatchFinale.new()
@@ -951,7 +954,7 @@ func _process_body(dt: float) -> void:
 		var show_lesson := not paused and not done and not in_replay and (not practice_coach.completed() or practice_coach.completion_time > 0.0)
 		hud.show_training(practice_coach.heading(), practice_coach.instruction(sim, dev, Game.settings), show_lesson, practice_coach.completed() or practice_coach.success_time > 0.0)
 	elif career_drill != null:
-		hud.show_training(career_drill.heading(), career_drill.instruction(), not paused and not done and not in_replay, career_drill.completed())
+		hud.show_training(career_drill.heading(), career_drill.instruction(sim), not paused and not done and not in_replay, career_drill.completed())
 	hud.update_traffic(sim, not paused and not done and not in_replay)
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
@@ -1101,6 +1104,8 @@ func _reset_replay_presentation() -> void:
 
 
 func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
+	if cam.keeper_view:
+		return CameraRig.keeper_points(sim.own_goal(0), sim.keeper(0).pos, bp)
 	if traffic_now or cam.mode == CameraRig.CAM_TOP:
 		var full := CameraRig.field_points(sim.field_type, traffic_now)
 		full.append(bp)
@@ -1294,7 +1299,7 @@ func _end_replay() -> void:
 		hud.show_commentary("")
 		arena.set_crowd_context(false, false)
 	elif paused:
-		hud.show_pause(true, CameraRig.NAMES[cam.mode])
+		hud.show_pause(true, _camera_name())
 
 
 func _manual_replay() -> void:
@@ -1356,14 +1361,27 @@ func _toggle_pause() -> void:
 	_clear_gameplay_inputs()
 	if touch != null:
 		touch.visible = human_device.values().has("touch") and not paused and sim.phase != C.PH_TRAFFIC
-	hud.show_pause(paused, CameraRig.NAMES[cam.mode])
+	hud.show_pause(paused, _camera_name())
+
+
+func _camera_name() -> String:
+	return "Atrás do goleiro" if cam.keeper_view else str(CameraRig.NAMES[cam.mode])
 
 
 func _cycle_camera() -> void:
+	if career_drill != null and career_drill.sequence:
+		cam.keeper_view = not cam.keeper_view
+		cam.shake = 0.0
+		cam.frame_action(_camera_points(sim.ball.pos, false), 0.0, true)
+		_clear_gameplay_inputs()
+		hud.flash("", "Câmera: " + _camera_name(), 1.0)
+		if paused:
+			hud.show_pause(true, _camera_name())
+		return
 	cam.mode = (cam.mode + 1) % CameraRig.NAMES.size()
-	hud.flash("", "Câmera: " + CameraRig.NAMES[cam.mode], 1.0)
+	hud.flash("", "Câmera: " + _camera_name(), 1.0)
 	if paused:
-		hud.show_pause(true, CameraRig.NAMES[cam.mode])
+		hud.show_pause(true, _camera_name())
 	if Game and not in_replay:
 		Game.settings["camera_street" if sim.field_type == C.FIELD_STREET else "camera_court"] = cam.mode
 		if sim.field_type == C.FIELD_COURT:
@@ -1458,7 +1476,7 @@ func pause_from_app() -> void:
 	if touch != null:
 		touch.hide()
 	hud.update_interruption(false, false)
-	hud.show_pause(true, CameraRig.NAMES[cam.mode])
+	hud.show_pause(true, _camera_name())
 
 
 func handle_back_request() -> void:

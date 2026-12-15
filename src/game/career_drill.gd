@@ -26,6 +26,8 @@ var difficulty := 1
 var outcomes: Array[String] = []
 var prepared := false
 var launched := false
+var released := false
+var launch_failed := false
 var ready_time := 0.0
 var shot_time := 0.0
 
@@ -39,6 +41,8 @@ func configure(sim: MatchSim, options: Dictionary) -> bool:
 	outcomes.clear()
 	prepared = false
 	launched = false
+	released = false
+	launch_failed = false
 	ready_time = 0.0
 	shot_time = 0.0
 	var valid: bool = slot >= 0 and slot < 6 and TARGETS.has(key) and (key != "kep" or slot == 0) and not sim.practice and sim.field_type == C.FIELD_COURT and sim.humans.size() == 1 and sim.fixed_drill_controller(sim.humans[0]) and sim.drill_slot == slot
@@ -77,6 +81,8 @@ func prepare_tick(sim: MatchSim) -> void:
 			return
 		prepared = true
 		launched = false
+		released = false
+		launch_failed = false
 		ready_time = SERIES_READY
 		shot_time = 0.0
 		return
@@ -85,8 +91,7 @@ func prepare_tick(sim: MatchSim) -> void:
 	ready_time = maxf(0.0, ready_time - C.TICK)
 	if ready_time <= 0.0:
 		launched = sim.launch_keeper_trial(float(profile["target_z"]), float(profile["height"]), float(profile["speed"]))
-		if not launched:
-			_resolve_trial(sim, "miss")
+		launch_failed = not launched
 
 
 func _resolve_trial(sim: MatchSim, outcome: String) -> void:
@@ -97,15 +102,30 @@ func _resolve_trial(sim: MatchSim, outcome: String) -> void:
 		progress += 1.0
 	prepared = false
 	launched = false
+	released = false
+	launch_failed = false
 	if outcomes.size() == SERIES_SIZE and sim.phase != C.PH_FULLTIME:
 		sim.clock = 0.0
 		sim._full_time()
 
 
 func _observe_trial(sim: MatchSim) -> void:
-	if not launched or outcomes.size() >= SERIES_SIZE:
+	if outcomes.size() >= SERIES_SIZE:
+		return
+	# Resolve after tick() so a final fulltime event cannot be cleared.
+	if launch_failed:
+		_resolve_trial(sim, "miss")
+		return
+	if not launched:
 		return
 	shot_time += C.TICK
+	for event in sim.events:
+		if event.get("type") == "kick" and event.get("kind") == "shot" and int(event.get("by", -1)) == 11:
+			released = true
+	if not released:
+		if shot_time >= SERIES_TIMEOUT:
+			_resolve_trial(sim, "miss")
+		return
 	for event in sim.events:
 		if event.get("type") == "save" and int(event.get("by", -1)) == 0 and int(event.get("attacking_team", -1)) == 1:
 			if bool(event.get("diving", false)):
@@ -172,11 +192,26 @@ func heading() -> String:
 	return "%s · %d/%d" % [str(TITLES.get(key, "")), mini(floori(progress), int(TARGETS.get(key, 0))), int(TARGETS.get(key, 0))]
 
 
-func instruction() -> String:
+func outcome_text() -> String:
+	var marks: Array[String] = []
+	for i in SERIES_SIZE:
+		if i >= outcomes.size():
+			marks.append("—")
+		else:
+			marks.append(str({"save": "D", "goal": "G", "miss": "F"}.get(outcomes[i], "?")))
+	return "Tentativas: " + " · ".join(marks) + "  (D defesa / G gol / F falha)"
+
+
+func instruction(sim: MatchSim = null) -> String:
 	if sequence:
-		if not launched:
-			return ("Defesa! " if not outcomes.is_empty() and outcomes.back() == "save" else ("Tentativa anterior sem defesa. " if not outcomes.is_empty() else "")) + "Prepare-se para o chute. Direção lateral + CHUTE: mergulho."
-		return "Defenda a finalização! Use o direcional e CHUTE para mergulhar."
+		var cue := "Prepare-se · %.1f s" % ready_time
+		if launched:
+			cue = "DEFENDA!" if released else "Preparando o chute…"
+		if sim != null and sim.keeper(0).state == C.ST_RECOVER:
+			cue += " · Recuperando"
+		elif sim != null and sim.keeper(0).state == C.ST_DIVE:
+			cue += " · Mergulho"
+		return cue + " | Direção lateral + CHUTE\n" + outcome_text()
 	if completed():
 		return "Objetivo atingido! Termine o desafio para receber a evolução."
 	if key == "kep":
@@ -189,7 +224,7 @@ func instruction() -> String:
 func summary_text() -> String:
 	if not sequence:
 		return ""
-	return "Treino de goleiro: %d/%d defesas · %d necessárias · %d mergulhos com defesa." % [int(progress), SERIES_SIZE, required_saves(difficulty), dive_saves]
+	return ("Treino de goleiro: %d/%d defesas · %d necessárias · %d mergulhos com defesa." % [int(progress), SERIES_SIZE, required_saves(difficulty), dive_saves]) + "\n" + outcome_text()
 
 
 func result() -> Dictionary:

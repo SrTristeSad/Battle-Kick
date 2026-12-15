@@ -3030,11 +3030,16 @@ func launch_keeper_trial(target_z: float, target_height: float, speed: float) ->
 	return true
 
 
+const MANUAL_DIVE_BUFFER := 0.14
+
+
 func _manual_keeper_control(p: SimPlayer, inp: InputFrame, dt: float) -> void:
 	var dir := attack_dir(p.team)
 	var move := inp.move.limit_length(1.0)
 	p.control_move = Vector2.ZERO
 	if p.state == C.ST_HOLD:
+		p.gk_manual_buffer = 0.0
+		p.gk_manual_side = 0
 		p.vel = Vector2.ZERO
 		p.facing = Vector2(dir, 0.0)
 		p.gk_hold_t -= dt
@@ -3052,13 +3057,22 @@ func _manual_keeper_control(p: SimPlayer, inp: InputFrame, dt: float) -> void:
 			else:
 				lob_to(p, p.pos + Vector2(dir * 12.0, 0.0), -1)
 		return
+	p.gk_manual_buffer = maxf(0.0, p.gk_manual_buffer - dt)
+	if p.gk_manual_buffer <= 0.0:
+		p.gk_manual_side = 0
+	var can_queue := p.state == C.ST_RUN or (p.state == C.ST_RECOVER and p.state_t <= MANUAL_DIVE_BUFFER)
+	if inp.shoot_pressed and can_queue and ball.owner != p.index:
+		p.gk_manual_buffer = MANUAL_DIVE_BUFFER
+		p.gk_manual_side = int(signf(move.y)) if absf(move.y) > 0.15 else 0
+	if p.gk_manual_buffer > 0.0 and absf(move.y) > 0.15 and p.gk_manual_side == 0:
+		p.gk_manual_side = int(signf(move.y))
 	if p.state != C.ST_RUN:
 		return
 	p.control_move = move
-	# The player chooses when to dive. Existing recovery and save physics
-	# determine contact; there is no guaranteed save or teleport.
-	if inp.shoot_pressed and ball.owner != p.index and absf(move.y) > 0.15:
-		var side := 1 if move.y > 0.0 else -1
+	if p.gk_manual_buffer > 0.0 and p.gk_manual_side != 0 and ball.owner != p.index:
+		var side := p.gk_manual_side
+		p.gk_manual_buffer = 0.0
+		p.gk_manual_side = 0
 		p.set_state(C.ST_DIVE, C.GK_DIVE_TIME, side)
 		p.vel = Vector2(0.0, float(side) * 9.0)
 		p.facing = Vector2(dir, 0.0)

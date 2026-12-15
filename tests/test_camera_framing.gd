@@ -107,3 +107,19 @@ func test_camera_anticipates_only_verified_short_goal_bound_shot() -> void:
 		sim.report_shot_touch = sim.touch_id
 		sim.ball.owner = p.index
 		runner.check(not CameraRig.shot_interest(sim).is_finite(), "carrier windup not treated as released shot")
+
+
+func test_keeper_camera_fits_goal_and_shooter_without_reversing_controls() -> void:
+	var goal := Vector2(-C.HX, 0.0)
+	var points := CameraRig.keeper_points(goal, goal + Vector2(0.7, 5.8), Vector3(goal.x + 12.0, 1.6, -2.7))
+	for aspect: float in [4.0 / 3.0, 16.0 / 9.0, 20.0 / 9.0]:
+		var layout := CameraRig.fit_layout(points, aspect, C.FIELD_COURT, CameraRig.CAM_TOP, 1.0, true)
+		var axes: Basis = layout["basis"]
+		var center: Vector3 = layout["center"]
+		var distance: float = layout["distance"]
+		var tangent := tan(deg_to_rad(float(layout["fov"])) * 0.5)
+		runner.check(not layout["orthographic"] and axes.z.x < -0.5 and axes.x.z > 0.99, "behind goal stable lateral direction")
+		for point in points:
+			var local := axes.transposed() * (point - center)
+			var depth := distance - local.z
+			runner.check(depth > 0.0 and absf(local.x) <= depth * tangent * aspect * CameraRig.SAFE_WIDTH + 0.001 and absf(local.y) <= depth * tangent * CameraRig.SAFE_HEIGHT + 0.001, "keeper frame contains every point")

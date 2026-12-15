@@ -11,6 +11,7 @@ const LENS_FOV := 44.0
 const CLOSE_FOV := 46.0
 const PLAYER_HEIGHT := 2.15
 var mode: int = CAM_BROADCAST
+var keeper_view := false # transient drill camera, never a saved mode index
 var field_type := C.FIELD_COURT
 var focus := Vector3.ZERO
 var shake := 0.0
@@ -88,6 +89,7 @@ static func shot_interest(sim: MatchSim) -> Vector3:
 var end_dir := 1.0
 var _framed := false
 var _last_mode := -1
+var _last_keeper_view := false
 var _distance := 14.0
 var _zoom_hold := 0.0
 var _shake_clock := 0.0
@@ -169,8 +171,27 @@ static func required_distance(points: PackedVector3Array, center: Vector3, axes:
 	return distance
 
 
-static func fit_layout(points: PackedVector3Array, aspect: float, field: int, which: int, direction: float = 1.0) -> Dictionary:
-	var axes := camera_basis(which, direction)
+static func keeper_basis() -> Basis:
+	var pitch := deg_to_rad(44.0)
+	var back := Vector3(-cos(pitch), sin(pitch), 0.0)
+	return Basis.looking_at(-back, Vector3.UP)
+
+
+static func keeper_points(goal: Vector2, keeper: Vector2, ball_position: Vector3) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for x: float in [goal.x - C.GOAL_DEPTH, goal.x + 13.0]:
+		for z: float in [-4.5, 4.5]:
+			points.append(Vector3(x, 0.0, z))
+			points.append(Vector3(x, PLAYER_HEIGHT, z))
+	points.append(C.v3(keeper, 0.0))
+	points.append(C.v3(keeper, PLAYER_HEIGHT))
+	if ball_position.is_finite() and absf(ball_position.x - goal.x) <= 15.0:
+		points.append(ball_position)
+	return points
+
+
+static func fit_layout(points: PackedVector3Array, aspect: float, field: int, which: int, direction: float = 1.0, keeper: bool = false) -> Dictionary:
+	var axes := keeper_basis() if keeper else camera_basis(which, direction)
 	var inverse := axes.transposed()
 	var lo := Vector3(INF, INF, INF)
 	var hi := Vector3(-INF, -INF, -INF)
@@ -180,11 +201,11 @@ static func fit_layout(points: PackedVector3Array, aspect: float, field: int, wh
 		hi = hi.max(local)
 	var mid := (lo + hi) * 0.5 if not points.is_empty() else Vector3.ZERO
 	var center := axes * mid
-	var vertical_fov := lens_fov(which)
-	var orthographic := which == CAM_TOP
+	var vertical_fov := 48.0 if keeper else lens_fov(which)
+	var orthographic := which == CAM_TOP and not keeper
 	var minimum := 9.0 if field == C.FIELD_STREET else 12.0
 	var height := required_size(points, center, axes, aspect, minimum)
-	var distance := required_distance(points, center, axes, aspect, vertical_fov, min_distance(field, which))
+	var distance := required_distance(points, center, axes, aspect, vertical_fov, 10.0 if keeper else min_distance(field, which))
 	return {"basis": axes, "center": center, "size": height, "distance": distance, "fov": vertical_fov, "orthographic": orthographic}
 
 
@@ -226,14 +247,14 @@ func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false
 		return
 	var vp := get_viewport().get_visible_rect().size
 	var aspect := vp.x / maxf(vp.y, 1.0)
-	var layout := fit_layout(points, aspect, field_type, mode, end_dir)
+	var layout := fit_layout(points, aspect, field_type, mode, end_dir, keeper_view)
 	var axes: Basis = layout["basis"]
 	var center: Vector3 = layout["center"]
 	var desired: float = layout["distance"]
 	var vertical_fov: float = layout["fov"]
 	var orthographic: bool = layout["orthographic"]
 	var desired_size: float = layout["size"]
-	var reset := immediate or not _framed or _last_mode != mode
+	var reset := immediate or not _framed or _last_mode != mode or _last_keeper_view != keeper_view
 	projection = Camera3D.PROJECTION_ORTHOGONAL if orthographic else Camera3D.PROJECTION_PERSPECTIVE
 	fov = vertical_fov
 	if reset:
@@ -255,9 +276,10 @@ func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false
 			_zoom_hold = zoom.y
 	_framed = true
 	_last_mode = mode
+	_last_keeper_view = keeper_view
 	shake = maxf(0.0, shake - maxf(dt, 0.0) * 2.5)
 	_shake_clock = fposmod(_shake_clock + maxf(dt, 0.0), TAU)
-	var offset := impact_offset(axes, _shake_clock, shake, impact_scale, mode)
+	var offset := Vector3.ZERO if keeper_view else impact_offset(axes, _shake_clock, shake, impact_scale, mode)
 	# Guarantee the same safe frustum after a lateral camera impulse.
 	# Do not store the temporary distance in the normal zoom state.
 	var framed_distance := _distance

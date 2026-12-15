@@ -103,6 +103,8 @@ var gk_hold_t: float = 0.0
 var gk_tried_shot: int = -1
 var gk_read_touch: int = -1      # touch the read error below belongs to
 var gk_read_tick: int = -1
+var gk_manual_buffer := 0.0
+var gk_manual_side := 0
 var gk_dive_touch: int = -1
 var gk_read_err: float = 0.0     # how far off the keeper reads the shot (metres along the line)
 
@@ -194,6 +196,8 @@ func knock_down() -> void:
 
 
 func clear_buffer() -> void:
+	gk_manual_buffer = 0.0
+	gk_manual_side = 0
 	buf_action = C.ACT_NONE
 	buf_t = 0.0
 	buf_dir = Vector2.ZERO

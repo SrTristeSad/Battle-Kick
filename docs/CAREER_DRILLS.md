@@ -14,3 +14,10 @@ Nos desafios de carreira, o controle permanece no atleta escolhido, incluindo o 
 ## Etapa 80 — série de cinco chutes
 
 O exercício de defesa agora tem cinco tentativas preparadas, com variação de origem, direção, altura e velocidade. O nível segue a dificuldade existente da carreira: iniciante exige 2 defesas, normal e difícil 3, especialista 4. A dificuldade também afeta os ângulos e velocidades. Cada chute passa pela animação de preparação, liberação e física reais. Gol, poste/parede, ou fim do tempo da tentativa sem defesa resolvem a tentativa como falha. O goleiro é reposicionado entre tentativas e os demais atletas ficam fora da trajetória. A sequência termina após cinco resoluções, com resumo e recompensa de uma sessão apenas quando atingida a meta. Nenhuma alteração nas partidas regulares. Os valores e enquadramento ainda precisam de teste humano.
+
+
+## Etapa 81 — câmera e resposta dos comandos
+
+A série de goleiro inicia com uma câmera elevada atrás da meta. O botão de câmera alterna localmente com a visão anterior sem modificar preferências globais. A câmera dedicada não sofre tremor. A interface apresenta contagem regressiva, liberação real do chute, estado do goleiro e resultado de cada tentativa. Falhas de lançamento são resolvidas após o tick.
+
+O comando de mergulho aceita uma janela de 140 ms para combinar botão e direção lateral, inclusive no fim da recuperação. O comando é consumido uma vez, expira e é descartado na pausa ou reposicionamento. Alcance, tempo de mergulho e física não foram ampliados. Testes de enquadramento e simulação completa em quatro dificuldades foram adicionados; aparência e sensação dos controles ainda requerem teste visual.

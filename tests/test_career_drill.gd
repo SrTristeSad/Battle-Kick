@@ -138,7 +138,7 @@ func test_keeper_sequence_resolves_once_and_requires_all_attempts() -> void:
 		drill.prepare_tick(sim)
 		drill.ready_time = 0.0
 		drill.prepare_tick(sim)
-		sim.events = [{"type": "save", "by": 0, "attacking_team": 1, "diving": true}] if i < 3 else [{"type": "goal", "team": 1}]
+		sim.events = [{"type": "kick", "kind": "shot", "by": 11}, {"type": "save", "by": 0, "attacking_team": 1, "diving": true}] if i < 3 else [{"type": "kick", "kind": "shot", "by": 11}, {"type": "goal", "team": 1}]
 		drill.after_tick(sim)
 		drill.after_tick(sim)
 		runner.check(drill.outcomes.size() == i + 1, "one result per launched shot")
@@ -167,3 +167,54 @@ func test_keeper_series_career_reward_uses_difficulty_and_earned_session() -> vo
 	c.opts["difficulty"] = 1
 	runner.check(c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report}), "series spends one session")
 	runner.check(p.stat("kep") == before + 1 and c.fixture_token() == token and not c.finish_training_drill(0, "kep", token, {"aborted": false, "drill": report}), "isolated reward only once")
+
+
+func test_keeper_dive_input_buffer_and_expiration() -> void:
+	var pair := TeamFactory.quick_pair(423)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 0})
+	var p := sim.keeper(0)
+	var input := InputFrame.new()
+	input.shoot_pressed = true
+	sim._manual_keeper_control(p, input, C.TICK)
+	runner.check(p.state == C.ST_RUN and p.gk_manual_buffer > 0.0, "wait for lateral direction")
+	input.shoot_pressed = false
+	input.move = Vector2(0.0, -1.0)
+	sim._manual_keeper_control(p, input, C.TICK)
+	runner.check(p.state == C.ST_DIVE and p.vel.y < 0.0 and p.gk_manual_buffer == 0.0, "late direction consumes one dive")
+	p.set_state(C.ST_RUN, 0.0)
+	input.move = Vector2.ZERO
+	input.shoot_pressed = true
+	sim._manual_keeper_control(p, input, C.TICK)
+	input.shoot_pressed = false
+	sim._manual_keeper_control(p, input, MatchSim.MANUAL_DIVE_BUFFER + 0.01)
+	input.move = Vector2(0.0, 1.0)
+	sim._manual_keeper_control(p, input, C.TICK)
+	runner.check(p.state == C.ST_RUN, "expired input cannot dive")
+	input.shoot_pressed = true
+	input.move = Vector2.ZERO
+	sim._manual_keeper_control(p, input, C.TICK)
+	sim.clear_human_commands()
+	input.shoot_pressed = false
+	input.move = Vector2(0.0, 1.0)
+	sim._manual_keeper_control(p, input, C.TICK)
+	runner.check(p.state == C.ST_RUN and p.gk_manual_buffer == 0.0, "pause clears queued dive")
+
+
+func test_keeper_sequence_live_ticks_reach_final_report() -> void:
+	for level in 4:
+		var pair := TeamFactory.quick_pair(424)
+		var sim := MatchSim.new()
+		sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 0, "length": CareerDrill.DURATION})
+		var drill := CareerDrill.new()
+		drill.configure(sim, {"slot": 0, "key": "kep", "keeper_sequence": true, "difficulty": level})
+		for i in 2400:
+			drill.prepare_tick(sim)
+			drill.before_tick(sim)
+			sim.tick()
+			drill.after_tick(sim)
+			if sim.phase == C.PH_FULLTIME:
+				break
+		runner.check(drill.outcomes.size() == 5 and sim.phase == C.PH_FULLTIME, "all five actual attempts finish")
+		runner.check(int(sim.pstats[11]["released_shots"]) == 5, "five physical kicks released")
+		runner.check(drill.summary_text().contains("Tentativas:"), "individual outcome summary")

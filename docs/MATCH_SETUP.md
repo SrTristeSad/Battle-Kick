@@ -9,3 +9,10 @@ Ao retornar de uma partida, os clubes e controles locais escolhidos são restaur
 Correção de compilação: a variável de preset do controle por toque agora se chama touch_preset, sem colidir com Control.layout_mode.
 
 A validação automatizada verifica seleção, compatibilidade com configurações antigas e piso. A qualidade visual e a interação física em celular ainda precisam ser conferidas.
+
+
+## Etapa 99 — perspectivas do Gozinho
+
+Três opções pessoais: 1ª pessoa na altura dos olhos (modelo do atleta controlado oculto); 2ª pessoa, interpretada como câmera frontal voltada para o atleta; 3ª pessoa, câmera elevada atrás do atleta. Acompanham o atleta selecionado, não a bola. A orientação horizontal fica estável em relação à equipe, sem rotação automática com o corpo; comandos são relativos à tela. Ainda não há controle independente de olhar. A primeira pessoa usa abertura de 90 graus; as externas, 68 graus. A seta indica também a bola atrás da câmera pessoal; a barra de força tem posição alternativa e o mouse em primeira pessoa usa o centro da tela.
+
+Disponíveis nas Configurações, na preparação e no seletor Câmera da pausa (C no teclado / Back no controle). IDs antigos preservados. Novas configurações começam em 3ª pessoa; escolhas existentes são mantidas. As vistas pessoais são para um controlador local; múltiplos controladores ou CPU-only usam a visão compartilhada. Trânsito, replays e cerimônias usam enquadramento compartilhado temporário. Fut Fight mantém quatro opções. Física e direção da bola não mudam. Testes geométricos, de comandos, enquadramento e compatibilidade; resultado visual exige teste jogável.

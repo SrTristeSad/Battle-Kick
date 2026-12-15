@@ -74,7 +74,8 @@ static func sanitize(saved: Dictionary, defaults: Dictionary) -> Dictionary:
 		if clean.has(key):
 			var value: Variant = clean[key]
 			if _number(value):
-				clean[key] = clampi(int(clampf(float(value), 0.0, 3.0)), 0, 3)
+				var maximum := CameraRig.STREET_NAMES.size() - 1 if key == "camera_street" else CameraRig.NAMES.size() - 1
+				clean[key] = int(clampf(float(value), 0.0, float(maximum)))
 			else:
 				clean.erase(key)
 	if clean.has("match_setup_profiles") and clean["match_setup_profiles"] is Dictionary:

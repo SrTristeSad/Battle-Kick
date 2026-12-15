@@ -217,13 +217,18 @@ func _ready() -> void:
 	cam.impact_scale = CameraRig.impact_profile(fx_quality, bool(Game.settings.get("camera_impacts", true)))
 	cam.field_type = sim.field_type
 	add_child(cam)
-	cam.mode = clampi(int(cfg.get("camera", 0)), 0, CameraRig.NAMES.size() - 1)
+	cam.mode = CameraRig.available_mode(sim.field_type, int(cfg.get("camera", CameraRig.STREET_DEFAULT if sim.field_type == C.FIELD_STREET else 0)), sim.humans.size())
 	cam.end_dir = -1.0 if (humans.size() > 0 and humans[0]["team"] == 1) else 1.0
 	cam.current = true
 	cam.keeper_view = career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing)
 	cam.snap_to(sim.ball.pos)
 	if cam.keeper_view:
 		cam.frame_action(_camera_points(sim.ball.pos, false), 0.0, true)
+	elif CameraRig.personal_mode(cam.mode):
+		var subject := _personal_subject()
+		if subject >= 0:
+			var athlete := sim.players[subject] as SimPlayer
+			cam.frame_personal(cam.mode, C.v3(athlete.pos), sim.attack_dir(athlete.team), subject, 0.0, true)
 	hud = MatchHud.new()
 	add_child(hud)
 	hud.build(sim, cfg.get("title", "Partida"), [kits[0][0], kits[1][0]], VirtualPads.touch_available() or devices.has("touch"))
@@ -367,7 +372,7 @@ func _finish_match_intro() -> void:
 			view.team_marker = Game.settings.get("markers", "all") == "all"
 			view.reset_presentation()
 	_pose_from_sim(1.0, 0.0)
-	cam.frame_action(_camera_points(sim.ball.pos, false), 0.0, true)
+	_frame_live_camera(sim.ball.pos, false, 0.0, true)
 	_update_mouse_anchor()
 	hud.root.show()
 	hud.flash("INÍCIO", "", 1.2)
@@ -681,6 +686,7 @@ func _present_match_finale(dt: float) -> void:
 		var view := views[p.index] as PlayerView
 		if not p.active or view.model == null:
 			continue
+		view.show()
 		view.clear_transient_pose()
 		view.set_power_visual(false)
 		var reaction := MatchCelebration.finale_reaction(p, winner)
@@ -924,7 +930,7 @@ func _process_body(dt: float) -> void:
 			_end_replay()
 		else:
 			_toggle_pause()
-	if not paused and not done and _camera_key():
+	if not paused and not done and not in_replay and _camera_key():
 		_cycle_camera()
 	if in_replay:
 		replay_pos += dt * 60.0 * REPLAY_SPEED
@@ -961,7 +967,7 @@ func _process_body(dt: float) -> void:
 		second_traffic_car.present(traffic_now and sim.traffic_count == 2, sim.traffic_car_x(1), sim.traffic_vehicle_direction(1), sim.traffic_car_z(1))
 	if arena.neighborhood_near != null:
 		arena.neighborhood_near.hide()
-	cam.frame_action(_camera_points(bp, traffic_now), dt if in_replay or (not paused and not done) else 0.0)
+	_frame_live_camera(bp, traffic_now, dt if in_replay or (not paused and not done) else 0.0)
 	_update_mouse_anchor()
 	var cp := OS.get_environment("OP_CAMPOS")
 	if cp != "":
@@ -1262,6 +1268,31 @@ func _update_agility_course() -> void:
 			material.albedo_color = color
 
 
+func _personal_subject() -> int:
+	if sim.field_type != C.FIELD_STREET or sim.humans.size() != 1:
+		return -1
+	var index := int(sim.humans[0]["player"])
+	if index < 0 or index >= sim.players.size():
+		return -1
+	var athlete := sim.players[index] as SimPlayer
+	return index if athlete.active and athlete.human == int(sim.humans[0]["id"]) else -1
+
+
+func _frame_live_camera(bp: Vector3, traffic_now: bool, dt: float, immediate: bool = false) -> void:
+	var subject := -1
+	if CameraRig.personal_mode(cam.mode) and not in_replay and not done and not traffic_now and match_intro == null and match_finale == null:
+		subject = _personal_subject()
+	if subject >= 0:
+		var athlete := sim.players[subject] as SimPlayer
+		var view := views[subject] as PlayerView
+		cam.frame_personal(cam.mode, view.global_position, sim.attack_dir(athlete.team), subject, dt, immediate)
+		# The next live/replay pose restores active visibility on every sample.
+		if cam.mode == CameraRig.CAM_FIRST_PERSON:
+			view.hide()
+		return
+	cam.frame_action(_camera_points(bp, traffic_now), dt, immediate, CameraRig.CAM_BROADCAST if CameraRig.personal_mode(cam.mode) else -1)
+
+
 func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
 	if career_drill != null and career_drill.agility and career_drill.prepared and not in_replay:
 		var keeper := career_drill.slot == 0
@@ -1407,7 +1438,11 @@ func _update_power() -> void:
 			continue
 		var p := sim.players[idx] as SimPlayer
 		if p.charge_t >= 0.0 and not in_replay:
-			var sp := cam.unproject_position(views[idx].position + Vector3(0, 2.3, 0))
+			var point: Vector3 = views[idx].position + Vector3(0, 2.3, 0)
+			var sp := cam.unproject_position(point)
+			if cam.player_subject == idx and (cam.mode == CameraRig.CAM_FIRST_PERSON or cam.is_position_behind(point) or not hud._safe_area().grow(-60.0).has_point(sp)):
+				var safe := hud._safe_area()
+				sp = Vector2(safe.get_center().x, safe.get_center().y + safe.size.y * 0.22)
 			hud.show_power(sp, minf(p.charge_t / C.SHOT_CHARGE_TIME, 1.0))
 			shown = true
 	if not shown:
@@ -1489,7 +1524,7 @@ func _end_replay() -> void:
 	_reset_replay_presentation()
 	_pose_from_sim(1.0, 0.0)
 	cam.snap_to(sim.ball.pos)
-	cam.frame_action(_camera_points(ball_view.mesh.position, sim.phase == C.PH_TRAFFIC), 0.0, true)
+	_frame_live_camera(ball_view.mesh.position, sim.phase == C.PH_TRAFFIC, 0.0, true)
 	hud.update_interruption(false, false)
 	if was_highlight:
 		hud.show_highlight_replay(false)
@@ -1575,10 +1610,12 @@ func _cycle_career_tactic() -> void:
 func _camera_name() -> String:
 	if cam.keeper_view and career_drill != null and career_drill.passing:
 		return "Atrás do passador"
-	return ("Atrás do cobrador" if career_drill != null and career_drill.precision else "Atrás do goleiro") if cam.keeper_view else str(CameraRig.NAMES[cam.mode])
+	return ("Atrás do cobrador" if career_drill != null and career_drill.precision else "Atrás do goleiro") if cam.keeper_view else str(CameraRig.names_for(sim.field_type)[cam.mode])
 
 
 func _cycle_camera() -> void:
+	if in_replay or done or match_intro != null or match_finale != null:
+		return
 	if career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing):
 		cam.keeper_view = not cam.keeper_view
 		cam.shake = 0.0
@@ -1588,7 +1625,11 @@ func _cycle_camera() -> void:
 		if paused:
 			hud.show_pause(true, _camera_name())
 		return
-	cam.mode = (cam.mode + 1) % CameraRig.NAMES.size()
+	cam.mode = CameraRig.next_mode(sim.field_type, cam.mode, sim.humans.size())
+	_pose_from_sim(1.0, 0.0)
+	_frame_live_camera(ball_view.mesh.position, sim.phase == C.PH_TRAFFIC, 0.0, true)
+	_update_mouse_anchor()
+	_clear_gameplay_inputs()
 	hud.flash("", "Câmera: " + _camera_name(), 1.0)
 	if paused:
 		hud.show_pause(true, _camera_name())
@@ -1649,7 +1690,9 @@ func _update_mouse_anchor() -> void:
 		if human_device.get(h["id"], "") == "mouse" and h["player"] >= 0:
 			var v := views[h["player"]] as PlayerView
 			var c := get_viewport().get_camera_3d()
-			if c and not c.is_position_behind(v.global_position):
+			if cam.player_subject == int(h["player"]) and cam.mode == CameraRig.CAM_FIRST_PERSON:
+				VirtualPads.mouse_anchor = get_viewport().get_visible_rect().get_center()
+			elif c and not c.is_position_behind(v.global_position):
 				VirtualPads.mouse_anchor = c.unproject_position(v.global_position + Vector3(0, 0.9, 0))
 
 

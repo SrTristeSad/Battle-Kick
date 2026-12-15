@@ -3,8 +3,10 @@ extends Camera3D
 ## Street-football sideline camera. Stable horizontal orientation, perspective
 ## depth and bounded tracking of the action. Full-field view remains optional.
 ## Mode indices are intentionally preserved for old settings and career saves.
-enum { CAM_BROADCAST, CAM_LOW, CAM_END, CAM_TOP }
+enum { CAM_BROADCAST, CAM_LOW, CAM_END, CAM_TOP, CAM_FIRST_PERSON, CAM_SECOND_PERSON, CAM_THIRD_PERSON }
 const NAMES := ["Lateral", "Lateral próxima", "Diagonal", "Campo inteiro"]
+const STREET_NAMES := ["Lateral", "Lateral próxima", "Diagonal", "Campo inteiro", "1ª pessoa", "2ª pessoa · Frontal", "3ª pessoa · Atrás"]
+const STREET_DEFAULT := CAM_THIRD_PERSON
 const SAFE_WIDTH := 0.86
 const SAFE_HEIGHT := 0.76
 const LENS_FOV := 44.0
@@ -90,6 +92,7 @@ var end_dir := 1.0
 var _framed := false
 var _last_mode := -1
 var _last_keeper_view := false
+var player_subject := -1
 var _distance := 14.0
 var _zoom_hold := 0.0
 var _shake_clock := 0.0
@@ -103,6 +106,67 @@ func _ready() -> void:
 	fov = LENS_FOV
 	near = 0.15
 	far = 300.0
+
+
+static func names_for(field: int) -> Array:
+	return STREET_NAMES if field == C.FIELD_STREET else NAMES
+
+
+static func personal_mode(which: int) -> bool:
+	return which in [CAM_FIRST_PERSON, CAM_SECOND_PERSON, CAM_THIRD_PERSON]
+
+
+static func available_mode(field: int, which: int, human_count: int) -> int:
+	var choice := clampi(which, 0, names_for(field).size() - 1)
+	if personal_mode(choice) and human_count != 1:
+		return CAM_BROADCAST
+	return choice
+
+
+static func next_mode(field: int, which: int, human_count: int) -> int:
+	var count := NAMES.size() if human_count != 1 else names_for(field).size()
+	return (clampi(which, 0, count - 1) + 1) % count
+
+
+static func personal_layout(which: int, athlete: Vector3, attack: float) -> Dictionary:
+	# Stable team-relative heading prevents camera-relative steering from
+	# rotating its own reference frame. The frontal view looks backward.
+	var forward := Vector3.RIGHT * (-1.0 if attack < 0.0 else 1.0)
+	var eye: Vector3
+	var target: Vector3
+	var lens: float
+	match which:
+		CAM_FIRST_PERSON:
+			eye = athlete + Vector3.UP * 1.70 + forward * 0.12
+			target = eye + forward - Vector3.UP * 0.94
+			lens = 90.0
+		CAM_SECOND_PERSON:
+			eye = athlete + forward * 4.6 + Vector3.UP * 2.65
+			target = athlete + Vector3.UP * 0.83
+			lens = 68.0
+		_:
+			eye = athlete - forward * 4.7 + Vector3.UP * 3.35
+			target = athlete + forward * 1.4 + Vector3.UP * 0.65
+			lens = 68.0
+	return {"position": eye, "basis": Basis.looking_at((target - eye).normalized(), Vector3.UP), "fov": lens}
+
+
+func frame_personal(which: int, athlete: Vector3, attack: float, subject: int, dt: float, immediate: bool = false) -> void:
+	var layout := personal_layout(which, athlete, attack)
+	var axes: Basis = layout["basis"]
+	var desired: Vector3 = layout["position"]
+	var reset := immediate or not _framed or _last_mode != which or player_subject != subject
+	var position_now := desired if reset or which == CAM_FIRST_PERSON else global_position.lerp(desired, 1.0 - exp(-maxf(dt, 0.0) * 14.0))
+	projection = Camera3D.PROJECTION_PERSPECTIVE
+	fov = float(layout["fov"])
+	near = 0.045 if which == CAM_FIRST_PERSON else 0.10
+	shake = 0.0
+	focus = athlete
+	global_transform = Transform3D(axes, position_now)
+	_framed = true
+	_last_mode = which
+	_last_keeper_view = false
+	player_subject = subject
 
 
 static func field_points(field: int, traffic: bool = false) -> PackedVector3Array:
@@ -255,19 +319,24 @@ static func advance_zoom(current: float, desired: float, required: float, dt: fl
 	return Vector2(next, remaining)
 
 
-func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false) -> void:
+func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false, fallback_mode: int = -1) -> void:
 	if points.is_empty():
 		return
 	var vp := get_viewport().get_visible_rect().size
 	var aspect := vp.x / maxf(vp.y, 1.0)
-	var layout := fit_layout(points, aspect, field_type, mode, end_dir, keeper_view)
+	var framing_mode := fallback_mode if fallback_mode >= 0 else mode
+	if personal_mode(framing_mode):
+		framing_mode = CAM_BROADCAST
+	var layout := fit_layout(points, aspect, field_type, framing_mode, end_dir, keeper_view)
 	var axes: Basis = layout["basis"]
 	var center: Vector3 = layout["center"]
 	var desired: float = layout["distance"]
 	var vertical_fov: float = layout["fov"]
 	var orthographic: bool = layout["orthographic"]
 	var desired_size: float = layout["size"]
-	var reset := immediate or not _framed or _last_mode != mode or _last_keeper_view != keeper_view
+	var reset := immediate or not _framed or _last_mode != framing_mode or _last_keeper_view != keeper_view or player_subject >= 0
+	player_subject = -1
+	near = 0.15
 	projection = Camera3D.PROJECTION_ORTHOGONAL if orthographic else Camera3D.PROJECTION_PERSPECTIVE
 	fov = vertical_fov
 	if reset:
@@ -288,11 +357,11 @@ func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false
 			_distance = zoom.x
 			_zoom_hold = zoom.y
 	_framed = true
-	_last_mode = mode
+	_last_mode = framing_mode
 	_last_keeper_view = keeper_view
 	shake = maxf(0.0, shake - maxf(dt, 0.0) * 2.5)
 	_shake_clock = fposmod(_shake_clock + maxf(dt, 0.0), TAU)
-	var offset := Vector3.ZERO if keeper_view else impact_offset(axes, _shake_clock, shake, impact_scale, mode)
+	var offset := Vector3.ZERO if keeper_view else impact_offset(axes, _shake_clock, shake, impact_scale, framing_mode)
 	# Guarantee the same safe frustum after a lateral camera impulse.
 	# Do not store the temporary distance in the normal zoom state.
 	var framed_distance := _distance
@@ -302,12 +371,14 @@ func frame_action(points: PackedVector3Array, dt: float, immediate: bool = false
 
 
 func screen_to_world(stick: Vector2) -> Vector2:
-	# Camera orientation is fixed during play; movement does not reverse as
-	# the ball crosses midfield or as the lens tracks a shot.
-	var right := global_basis.x
-	var forward := -global_basis.z
+	return world_stick(global_basis, stick)
+
+
+static func world_stick(axes: Basis, stick: Vector2) -> Vector2:
+	var right := axes.x
+	var forward := -axes.z
 	var r2 := Vector2(right.x, right.z).normalized()
 	var f2 := Vector2(forward.x, forward.z)
 	if f2.length() < 0.05:
-		f2 = Vector2(global_basis.y.x, global_basis.y.z)
+		f2 = Vector2(axes.y.x, axes.y.z)
 	return r2 * stick.x - f2.normalized() * stick.y

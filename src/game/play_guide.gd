@@ -23,6 +23,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+static func behind_indicator(area: Rect2, local: Vector3) -> Dictionary:
+	var direction := Vector2(local.x, maxf(0.5, local.z)).normalized()
+	return edge_indicator(area, area.get_center() + direction * maxf(area.size.length(), 1.0))
+
+
 static func edge_indicator(area: Rect2, point: Vector2, padding: float = 18.0) -> Dictionary:
 	var inside := area.grow(-padding)
 	if inside.size.x <= 0.0 or inside.size.y <= 0.0:
@@ -63,6 +68,13 @@ func present(sim: MatchSim, camera: Camera3D, views: Array, ball_world: Vector3,
 			ball_at = projected
 			ball_radius = maxf(7.5, screen_radius + 3.5)
 			show_ball = screen_radius < 8.0
+	elif camera is CameraRig and (camera as CameraRig).player_subject >= 0:
+		var edge := behind_indicator(safe, camera.global_transform.affine_inverse() * ball_world)
+		if not edge.is_empty():
+			ball_at = edge["at"]
+			arrow_dir = edge["dir"]
+			ball_arrow = true
+			show_ball = true
 	if not preview_enabled:
 		_refresh_drawing()
 		return

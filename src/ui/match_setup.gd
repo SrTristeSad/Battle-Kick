@@ -125,6 +125,9 @@ func _ready() -> void:
 			field_i = C.normalize_field(i)
 			cam_i = _camera_for_field()
 			if camera_picker != null:
+				camera_picker.clear()
+				for name in CameraRig.names_for(field_i):
+					camera_picker.add_item(str(name))
 				camera_picker.select(cam_i)
 			_refresh()))
 	if not practice:
@@ -137,9 +140,12 @@ func _ready() -> void:
 	camera_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	camera_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	camera_row.add_child(camera_name)
-	camera_picker = _picker(CameraRig.NAMES, cam_i, func(i): cam_i = i)
+	camera_picker = _picker(CameraRig.names_for(field_i), cam_i, func(i): cam_i = i)
 	camera_row.add_child(camera_picker)
 	content.add_child(camera_row)
+	var camera_info := UiTheme.label("No Gozinho, as câmeras em 1ª, 2ª e 3ª pessoa seguem um atleta. Com vários controles ou só IA, a visão compartilhada é usada.", 16, UiTheme.MUTED)
+	camera_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(camera_info)
 	if practice:
 		content.add_child(Screen.cycler("Tipo de treino", ["Guiado", "Livre"], 0 if guided_practice else 1, func(i):
 			guided_practice = i == 0
@@ -154,7 +160,8 @@ func _ready() -> void:
 
 
 func _camera_for_field() -> int:
-	return clampi(int(Game.settings.get("camera_street" if field_i == C.FIELD_STREET else "camera_court", 0)), 0, CameraRig.NAMES.size() - 1)
+	var fallback := CameraRig.STREET_DEFAULT if field_i == C.FIELD_STREET else 0
+	return clampi(int(Game.settings.get("camera_street" if field_i == C.FIELD_STREET else "camera_court", fallback)), 0, CameraRig.names_for(field_i).size() - 1)
 
 
 func _picker(values: Array, selected: int, on_change: Callable) -> OptionButton:

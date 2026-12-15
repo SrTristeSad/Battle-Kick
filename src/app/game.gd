@@ -14,6 +14,7 @@ const DEFAULT_SETTINGS := {
 	"commentary_subtitles": true,
 	"commentary_density": "normal",
 	"camera": 0,
+	"camera_street": CameraRig.STREET_DEFAULT,
 	"length": 180,
 	"difficulty": 1,
 	"replays": true,

@@ -33,6 +33,9 @@ func attach(parent: Node3D, id: String, source: Mesh = null) -> MultiMeshInstanc
 	var view := MultiMeshInstance3D.new()
 	view.name = id
 	view.multimesh = mm
+	# CPU-side aggregate of exactly the transforms sent to RenderingServer.
+	# The headless dummy backend does not implement per-instance readback.
+	view.set_meta("scenery_bounds", bounds)
 	view.material_override = material
 	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(view)

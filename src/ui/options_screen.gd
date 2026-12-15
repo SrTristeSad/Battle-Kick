@@ -27,6 +27,7 @@ func _ready() -> void:
 	content.add_child(Screen.cycler("Reprises de gols", ["Ativado", "Desativado"], 0 if st.get("replays", true) else 1, func(i): _setv("replays", i == 0)))
 	content.add_child(Screen.cycler("Troca automática na defesa", ["Ativado", "Desativado"], 0 if st.get("auto_switch", true) else 1, func(i): _setv("auto_switch", i == 0)))
 	content.add_child(Screen.cycler("Marcadores dos jogadores", ["Todos", "Apenas controlados"], 0 if st.get("markers", "all") == "all" else 1, func(i): _setv("markers", "all" if i == 0 else "human")))
+	content.add_child(Screen.cycler("Radar da partida", ["Ativado", "Desativado"], 0 if st.get("radar_visible", true) else 1, func(i): _setv("radar_visible", i == 0)))
 	content.add_child(Screen.cycler("Indicador de passe", ["Ativado", "Desativado"], 0 if st.get("pass_indicator", true) else 1, func(i): _setv("pass_indicator", i == 0)))
 	content.add_child(Screen.cycler("Faltas e cartões", ["Ativado", "Desativado"], 0 if st.get("fouls", true) else 1, func(i): _setv("fouls", i == 0)))
 	if not OS.has_feature("mobile"):
@@ -39,6 +40,7 @@ func _ready() -> void:
 		_setv("fps_limit", fps_modes[i])
 		Game.apply_graphics()))
 	content.add_child(Screen.section("Toque e movimento"))
+	content.add_child(Screen.cycler("Distribuição dos botões", ["Compacta", "Clássica"], 1 if st.get("touch_layout", "compact") == "classic" else 0, func(i): _setv("touch_layout", "classic" if i == 1 else "compact")))
 	var ops := ["30%", "45%", "55%", "70%", "85%"]
 	var opv := [0.3, 0.45, 0.55, 0.7, 0.85]
 	content.add_child(Screen.cycler("Opacidade dos botões", ops, _nearest(opv, float(st.get("touch_opacity", 0.55))), func(i): _setv("touch_opacity", opv[i])))

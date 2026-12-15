@@ -13,6 +13,15 @@ signal device_requested
 var root: Control
 var scoreboard: PanelContainer
 var touch_layout_enabled := false
+var touch_controls_active := false
+var touch_size_multiplier := 1.0
+var touch_layout_mode := MatchLayout.COMPACT
+var combat_layout := false
+var radar_fits := true
+var scoreboard_row: HBoxContainer
+var scoreboard_style: StyleBoxFlat
+var resistance_label: Label
+var _resistance_percent := -1
 var ability_card: PanelContainer
 var traffic_label: Label
 var traffic_bar: ProgressBar
@@ -62,6 +71,11 @@ var _ability_percent := -1
 func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = false) -> void:
 	layer = 5
 	touch_layout_enabled = touch_layout
+	touch_controls_active = touch_layout
+	combat_layout = sim.street_combat
+	if Game:
+		touch_size_multiplier = clampf(float(Game.settings.get("touch_size", 1.0)), 0.65, 1.8)
+		touch_layout_mode = MatchLayout.preset(str(Game.settings.get("touch_layout", "compact")))
 	root = Control.new()
 	root.theme = UiTheme.get_theme()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -76,8 +90,11 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	scoreboard = board
 	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.03, 0.05, 0.08, 0.82)
-	sb.set_corner_radius_all(4)
+	sb.bg_color = Color(0.025, 0.04, 0.065, 0.94)
+	sb.border_color = Color("394b60")
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(8)
+	scoreboard_style = sb
 	sb.content_margin_left = 10
 	sb.content_margin_right = 10
 	sb.content_margin_top = 3
@@ -85,6 +102,8 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	board.add_theme_stylebox_override("panel", sb)
 	root.add_child(board)
 	var hb := HBoxContainer.new()
+	scoreboard_row = hb
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_theme_constant_override("separation", 8)
 	board.add_child(hb)
 	var t0: TeamData = sim.teams[0]
@@ -95,8 +114,8 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	name0.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name0.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hb.add_child(name0)
-	score_lbl = UiTheme.label("0 - 0", 22, Color.WHITE)
-	score_lbl.custom_minimum_size = Vector2(56, 0)
+	score_lbl = UiTheme.label("0 - 0", 26, Color("fff4d5"))
+	score_lbl.custom_minimum_size = Vector2(76, 0)
 	score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hb.add_child(score_lbl)
 	name1 = UiTheme.label(t1.short, 18, Color.WHITE)
@@ -113,7 +132,9 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	clock_lbl.custom_minimum_size = Vector2(68, 0)
 	clock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hb.add_child(clock_lbl)
-	match_title = UiTheme.label(C.FIELD_NAMES[sim.field_type], 14, UiTheme.MUTED)
+	match_title = UiTheme.label(C.FIELD_NAMES[sim.field_type].to_upper() + ("  ·  3 X 3" if sim.field_type == C.FIELD_STREET else "  ·  6 X 6"), 14, UiTheme.TEXT)
+	match_title.add_theme_constant_override("outline_size", 5)
+	match_title.add_theme_color_override("font_outline_color", Color("101827"))
 	match_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(match_title)
 	# Short event banners sit above the action, not across the field.
@@ -138,7 +159,7 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	commentary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	commentary_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	commentary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	commentary_label.add_theme_constant_override("outline_size", 7)
+	commentary_label.add_theme_constant_override("outline_size", 8)
 	commentary_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	commentary_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	commentary_label.hide()
@@ -201,12 +222,36 @@ func _safe_area() -> Rect2:
 	return safe_rect(root.size, insets)
 
 
+func set_touch_controls_active(active: bool) -> void:
+	if active == touch_controls_active:
+		return
+	touch_controls_active = active
+	_layout_hud()
+
+
+func _layout_scoreboard(area: Rect2) -> void:
+	var compact := area.size.x < 920.0
+	var font := 16 if compact else 19
+	name0.add_theme_font_size_override("font_size", font)
+	name1.add_theme_font_size_override("font_size", font)
+	name0.custom_minimum_size.x = 36.0 if compact else 56.0
+	name1.custom_minimum_size.x = name0.custom_minimum_size.x
+	score_lbl.add_theme_font_size_override("font_size", 22 if compact else 26)
+	score_lbl.custom_minimum_size.x = 58.0 if compact else 76.0
+	clock_lbl.add_theme_font_size_override("font_size", 16 if compact else 18)
+	clock_lbl.custom_minimum_size.x = 58.0 if compact else 68.0
+	scoreboard_row.add_theme_constant_override("separation", 5 if compact else 8)
+	scoreboard_style.content_margin_left = 7.0 if compact else 10.0
+	scoreboard_style.content_margin_right = scoreboard_style.content_margin_left
+	scoreboard.position = area.position
+	scoreboard.reset_size()
+
+
 func _layout_hud() -> void:
 	if root.size.x < 1.0 or root.size.y < 1.0:
 		return
 	var area := _safe_area()
-	scoreboard.position = area.position
-	scoreboard.reset_size()
+	_layout_scoreboard(area)
 	match_title.position = area.position + Vector2(2, scoreboard.size.y + 3)
 	if ability_card != null:
 		ability_card.reset_size()
@@ -217,12 +262,19 @@ func _layout_hud() -> void:
 	banner.size = Vector2(notice_width, 42)
 	sub_banner.position = banner.position + Vector2(0, 40)
 	sub_banner.size = Vector2(notice_width, 24)
-	var caption_width := minf(620.0, area.size.x * 0.56)
-	commentary_label.position = Vector2(area.get_center().x - caption_width * 0.5, area.end.y - MatchRadar.PANEL_SIZE.y - 65.0)
-	commentary_label.size = Vector2(caption_width, 54)
+	var lane := MatchLayout.bottom_lane(area, touch_size_multiplier, combat_layout, touch_layout_mode) if touch_controls_active else area
+	var radar_extent := MatchLayout.radar_size(lane, MatchRadar.PANEL_SIZE)
+	radar_fits = radar_extent.x >= 100.0
 	if radar != null:
 		radar.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		radar.position = Vector2(area.get_center().x - radar.size.x * 0.5, area.end.y - radar.size.y)
+		radar.set_display_size(radar_extent)
+		radar.position = Vector2(lane.get_center().x - radar_extent.x * 0.5, area.end.y - radar_extent.y)
+		if not radar_fits:
+			radar.hide()
+	var caption := MatchLayout.caption_rect(area, lane, radar_extent.y, touch_controls_active)
+	commentary_label.position = caption.position
+	commentary_label.size = caption.size
+	commentary_label.add_theme_font_size_override("font_size", 16 if area.size.x < 920.0 else 18)
 	if interruption_btn != null:
 		interruption_btn.reset_size()
 		interruption_btn.position = Vector2(area.get_center().x - interruption_btn.size.x * 0.5, area.position.y)
@@ -297,7 +349,7 @@ func update_play_guide(sim: MatchSim, camera: Camera3D, views: Array, ball_world
 
 func update_radar(sim: MatchSim, enabled: bool, dt: float) -> void:
 	if radar != null:
-		radar.present(sim, enabled, dt)
+		radar.present(sim, enabled and radar_fits, dt)
 
 
 func _bar_style(c: Color) -> StyleBoxFlat:
@@ -384,6 +436,9 @@ func _build_ability_panel() -> void:
 	for color in Looks.POWER_COLORS:
 		ability_fills.append(_bar_style(color))
 	ability_panel.add_child(ability_energy)
+	resistance_label = UiTheme.label("RESISTÊNCIA 100%", 11, UiTheme.MUTED)
+	resistance_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ability_panel.add_child(resistance_label)
 	resistance_bar = ProgressBar.new()
 	resistance_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resistance_bar.show_percentage = false
@@ -436,6 +491,11 @@ func update_ability(sim: MatchSim, show_panel: bool) -> void:
 		ability_status.text = display_status
 	ability_energy.value = p.power_energy
 	resistance_bar.value = p.resistance
+	var resistance := roundi(p.resistance * 100.0 / C.COMBAT_MAX)
+	if resistance != _resistance_percent:
+		_resistance_percent = resistance
+		resistance_label.text = "RESISTÊNCIA %d%%" % resistance
+		resistance_label.add_theme_color_override("font_color", Color("fda4af") if resistance < 35 else UiTheme.MUTED)
 	var fill := combat_block if p.blocking else (combat_low if p.resistance < 35.0 else combat_fill)
 	if resistance_bar.get_theme_stylebox("fill") != fill:
 		resistance_bar.add_theme_stylebox_override("fill", fill)
@@ -527,6 +587,7 @@ func update_hud(sim: MatchSim, dt: float) -> void:
 	if key != _clock_key:
 		_clock_key = key
 		clock_lbl.text = clock_text(key)
+		clock_lbl.add_theme_color_override("font_color", Color("fda4af") if key >= 0 and key <= 15 else UiTheme.ACCENT2)
 	if hint.text != "":
 		hint_t += dt
 		hint.modulate.a = clampf(1.0 - (hint_t - 8.0), 0.0, 1.0)

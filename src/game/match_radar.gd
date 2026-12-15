@@ -30,9 +30,17 @@ func configure(field: int, shirts: Array, markers: Array) -> void:
 	hide()
 
 
+func set_display_size(extent: Vector2) -> void:
+	if size.is_equal_approx(extent):
+		return
+	custom_minimum_size = extent
+	size = extent
+	queue_redraw()
+
+
 func pitch_rect() -> Rect2:
 	var dims := Vector2(C.field_half_length(field_type), C.field_half_width(field_type)) * 2.0
-	var available := size - Vector2(26, 20)
+	var available := (size - Vector2(26, 20)).max(Vector2.ONE)
 	var factor := minf(available.x / dims.x, available.y / dims.y)
 	var extent := dims * maxf(factor, 0.01)
 	return Rect2((size - extent) * 0.5, extent)

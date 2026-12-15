@@ -622,6 +622,9 @@ func _process_body(dt: float) -> void:
 	var traffic_now := sim.phase == C.PH_TRAFFIC and not in_replay
 	if touch:
 		touch.visible = human_device.values().has("touch") and not paused and not done and not in_replay and not traffic_now
+	hud.set_touch_controls_active(touch != null and touch.visible)
+	if touch != null and touch.visible:
+		_update_touch_feedback()
 	if paused or done or in_replay or traffic_now:
 		router.discard_actions(devices)
 	hud.update_interruption(in_replay and not done, traffic_now and not paused and not done)
@@ -648,7 +651,7 @@ func _process_body(dt: float) -> void:
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
 	hud.update_ability(sim, not in_replay and not paused and not done and not traffic_now)
-	hud.update_radar(sim, not in_replay and not paused and not done and not traffic_now, dt)
+	hud.update_radar(sim, not in_replay and not paused and not done and not traffic_now and bool(Game.settings.get("radar_visible", true)), dt)
 	hud.update_play_guide(sim, cam, views, bp, not in_replay and not paused and not done and not traffic_now and sim.phase == C.PH_PLAY and not sim.humans.is_empty(), Game.settings.get("pass_indicator", true))
 	if not in_replay:
 		ball_view.set_fire(not paused and not done and sim.phase == C.PH_PLAY and sim.shot_live and sim.ball.owner < 0 and fire_touch == sim.touch_id, dt)
@@ -845,6 +848,21 @@ func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
 				points.append(Vector3(side * sim.half_length(), C.goal_height(sim.field_type), z))
 				points.append(Vector3(side * (sim.half_length() + depth), C.goal_height(sim.field_type), z))
 	return points
+
+
+func _update_touch_feedback() -> void:
+	if touch == null:
+		return
+	for human in sim.humans:
+		if human_device.get(human["id"], "") != "touch" or int(human["player"]) < 0:
+			continue
+		var p := sim.players[int(human["player"])] as SimPlayer
+		var charge := clampf(p.charge_t / C.SHOT_CHARGE_TIME, 0.0, 1.0) if p.charge_t >= 0.0 else -1.0
+		var energy := p.power_energy / C.POWER_MAX if sim.street_combat else -1.0
+		var ready := sim.street_combat and p.can_act() and p.power_cd <= 0.0 and p.power_t <= 0.0 and p.power_energy >= C.POWER_COST and (p.power_kind != C.POWER_FIRE or sim.ball.owner == p.index) and not p.blocking
+		touch.set_feedback(charge, energy, ready)
+		return
+	touch.set_feedback(-1.0, -1.0, false)
 
 
 func _update_power() -> void:

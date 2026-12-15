@@ -5,12 +5,14 @@ var runner
 func _bounds_outside_field(batch: MultiMeshInstance3D, half_width: float) -> bool:
 	if batch == null:
 		return false
-	var mm := batch.multimesh
-	for i in mm.instance_count:
-		var box := mm.get_instance_transform(i) * mm.mesh.get_aabb()
-		if box.end.z > -half_width and box.position.z < half_width:
-			return false
-	return true
+	# All these batches are confined to a single side. An aggregate AABB
+	# outside the field proves every uploaded piece is outside the field.
+	if not batch.has_meta("scenery_bounds"):
+		return false
+	var box: AABB = batch.get_meta("scenery_bounds")
+	if box.size.length_squared() <= 0.001:
+		return false
+	return box.end.z <= -half_width or box.position.z >= half_width
 
 
 func test_scenery_batch_keeps_instance_geometry_and_color() -> void:
@@ -20,9 +22,17 @@ func test_scenery_batch_keeps_instance_geometry_and_color() -> void:
 	batch.add_piece(Vector3(2, 1, -10), Vector3.ONE, Color.BLUE)
 	var view := batch.attach(parent, "TestDecor")
 	runner.check(view != null and view.multimesh.instance_count == 2, "two pieces in one multimesh")
-	runner.check(view.multimesh.use_colors and view.multimesh.get_instance_color(0).is_equal_approx(Color.RED), "instance paint retained")
+	runner.check(view.multimesh.use_colors and batch.colors[0] == Color.RED and batch.colors[1] == Color.BLUE, "source instance paints retained")
+	if DisplayServer.get_name() != "headless":
+		runner.check(view.multimesh.get_instance_color(0).is_equal_approx(Color.RED), "renderer instance paint retained")
+		runner.check(view.multimesh.get_instance_transform(0).origin.is_equal_approx(batch.transforms[0].origin), "renderer transform retained")
 	runner.check(_bounds_outside_field(view, 5.0), "batch respects road")
-	runner.check(view.multimesh.custom_aabb.size.x >= 2.0, "explicit culling bounds")
+	var expected := (batch.transforms[0] * view.multimesh.mesh.get_aabb()).merge(batch.transforms[1] * view.multimesh.mesh.get_aabb())
+	runner.check(view.multimesh.custom_aabb == expected and view.get_meta("scenery_bounds") == expected, "uploaded geometry and culling bounds agree")
+	# Deliberately crossing into the field must still fail the guard.
+	var bad := SceneryBatch.new()
+	bad.add_piece(Vector3(0, 1, -5), Vector3(1, 1, 2), Color.WHITE)
+	runner.check(not _bounds_outside_field(bad.attach(parent, "Crossing"), 5.0), "boundary violations still detected")
 	parent.free()
 
 

@@ -125,3 +125,21 @@ static func support_pace(sim: MatchSim, p: SimPlayer, carrier: SimPlayer, spot: 
 	if TeamAI.live_lane(sim, carrier.pos, spot, p.team) < 1.35 or future_space(sim, p, spot) < 1.4 or TeamAI.live_lane(sim, p.pos, spot, p.team) < 0.8:
 		return 0.8
 	return 1.0 if sim.counterattacking(p.team) else 0.95
+
+
+# A coordinated AI runner brakes at its support destination. Do not lead a
+# moving recipient beyond that spot, or constrain a manually steered athlete.
+static func limit_receiver_lead(sim: MatchSim, receiver: SimPlayer, aim: Vector2) -> Vector2:
+	if not enabled(sim) or receiver.human >= 0:
+		return aim
+	var targets := sim.street_support_targets if sim.field_type == C.FIELD_STREET else sim.court_support_targets
+	if not targets.has(receiver.index) and not sim.attack_run_active(receiver.index):
+		return aim
+	var destination: Vector2 = sim.combination_spot if sim.attack_run_active(receiver.index) else targets[receiver.index]
+	var remaining := destination - receiver.pos
+	var lead := aim - receiver.pos
+	if remaining.length() < 0.25:
+		return receiver.pos
+	if lead.length_squared() < 0.001 or remaining.normalized().dot(lead.normalized()) < 0.75:
+		return aim
+	return receiver.pos + lead.limit_length(remaining.length())

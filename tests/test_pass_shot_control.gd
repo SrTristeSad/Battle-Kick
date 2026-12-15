@@ -139,3 +139,57 @@ func test_human_court_pass_ignores_down_player() -> void:
 	runner.check(sim.choose_pass_target(p, Vector2.RIGHT) == q.index, "standing teammate eligible")
 	q.set_state(C.ST_DOWN, 1.0)
 	runner.check(sim.choose_pass_target(p, Vector2.RIGHT) == -1, "unavailable teammate excluded")
+
+
+func test_running_lob_prediction_respects_mode_and_boundary() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var q := sim.players[2] as SimPlayer
+		sim.ball.owner = p.index
+		sim.ball.pos = C.v3(p.pos, C.BALL_R)
+		runner.check(sim.moving_lob_aim(q).is_equal_approx(q.pos), "stationary receiver unchanged")
+		q.vel = Vector2(3, 0)
+		var aim := sim.moving_lob_aim(q, C.KICK_WINDUP)
+		runner.check(aim.x > q.pos.x and aim.distance_to(q.pos) <= (2.201 if field == C.FIELD_STREET else 3.801), "running lead is bounded")
+		q.pos.y = sim.half_width() - 1.1
+		q.vel = Vector2(0, 8)
+		runner.check(sim.moving_lob_aim(q).y <= sim.half_width() - 1.0 + 0.001, "landing stays inside field")
+
+
+func test_coordinated_receiver_does_not_get_pass_beyond_run() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var q := sim.players[2] as SimPlayer
+		sim.ball.owner = p.index
+		sim.ball.pos = C.v3(p.pos, C.BALL_R)
+		q.vel = Vector2(6, 0)
+		var destination := q.pos + Vector2(0.5, 0)
+		if field == C.FIELD_STREET:
+			sim.street_support_targets[q.index] = destination
+		else:
+			sim.court_support_targets[q.index] = destination
+		runner.check(sim.pass_aim(p, q).x <= destination.x + 0.001, "ground pass respects stopping point")
+		runner.check(sim.moving_lob_aim(q).x <= destination.x + 0.001, "lob respects stopping point")
+		q.human = 0
+		runner.check(sim.moving_lob_aim(q).x > destination.x, "manual runner remains unrestricted by AI plan")
+
+
+func test_lob_option_requires_blocked_ground_lane_and_open_arrival() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var q := sim.players[2] as SimPlayer
+		sim.ball.owner = p.index
+		sim.ball.pos = C.v3(p.pos, C.BALL_R)
+		q.pos = Vector2(7.0 if field == C.FIELD_STREET else 10.0, 0)
+		q.vel = Vector2(2, 0)
+		var blocker := sim.players[7] as SimPlayer
+		blocker.pos = Vector2(3, 0)
+		var plan := TeamAI.individual_lob_option(sim, p)
+		runner.check(plan.get("index", -1) == q.index, "open runner beyond blocked lane")
+		blocker.pos = sim.moving_lob_aim(q)
+		runner.check(TeamAI.individual_lob_option(sim, p).is_empty(), "marked landing rejected")
+		blocker.pos = Vector2(-8, -3)
+		runner.check(TeamAI.individual_lob_option(sim, p).is_empty(), "clear ground lane does not require lob")

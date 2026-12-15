@@ -761,6 +761,41 @@ static func individual_pass_option(sim: MatchSim, p: SimPlayer, pressure: float)
 	return result
 
 
+# Prefer an ordinary ground pass. Only look for an aerial outlet when
+# the ground lane is obstructed and a forward runner has room to receive.
+static func individual_lob_option(sim: MatchSim, p: SimPlayer) -> Dictionary:
+	if not OffensiveCombination.enabled(sim) or sim.ball.owner != p.index:
+		return {}
+	var street := sim.field_type == C.FIELD_STREET
+	var start := sim.ball_flat()
+	var direction := sim.attack_dir(p.team)
+	var best := {}
+	var best_score := -INF
+	for obj in sim.team_players(p.team, true):
+		var mate := obj as SimPlayer
+		if mate.index == p.index or not mate.can_act():
+			continue
+		var spot := sim.moving_lob_aim(mate, C.KICK_WINDUP)
+		var distance := start.distance_to(spot)
+		var gain := (spot.x - p.pos.x) * direction
+		if distance < (5.0 if street else 8.0) or distance > (12.0 if street else 21.0) or gain < (3.0 if street else 5.0):
+			continue
+		if mate.vel.x * direction < 0.7:
+			continue
+		var lane := live_lane(sim, start, sim.pass_aim(p, mate), p.team)
+		if lane >= 1.0:
+			continue
+		var space := receiving_space(sim, spot, p.team)
+		var future := OffensiveCombination.future_space(sim, mate, spot)
+		if minf(space, future) < 1.8:
+			continue
+		var score := minf(space, future) * 1.5 + gain * 0.18 - distance * 0.10
+		if score > best_score:
+			best_score = score
+			best = {"index": mate.index, "spot": spot}
+	return best
+
+
 static func individual_shot_option(sim: MatchSim, p: SimPlayer) -> Dictionary:
 	var start := sim.ball_flat()
 	var goal := sim.goal_pos(p.team)
@@ -887,6 +922,11 @@ static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Di
 		if not cross.is_empty():
 			sim.lob_to(p, cross["spot"], int(cross["index"]), true)
 			return
+		if pressure < 3.0 or sim.counterattacking(p.team):
+			var lob := individual_lob_option(sim, p)
+			if not lob.is_empty():
+				sim.lob_to(p, lob["spot"], int(lob["index"]))
+				return
 	if _individual_skill(sim, p, p.ai_run_dir, pressure, lvl):
 		return
 	if p.power_kind == C.POWER_SPEED and pressure >= 2.5 and distance > 9.0:

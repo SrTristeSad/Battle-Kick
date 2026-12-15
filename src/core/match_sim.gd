@@ -1364,6 +1364,7 @@ func pass_aim(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> Vector2:
 	if p.human >= 0 or (not humans.is_empty() and not practice):
 		var windup := C.KICK_WINDUP if not first_time and ball.owner == p.index and p.state == C.ST_RUN else 0.0
 		aim = controlled_pass_aim(from, q.pos, q.vel, windup)
+		aim = OffensiveCombination.limit_receiver_lead(self, q, aim)
 	aim.x = clampf(aim.x, -half_length() + 0.6, half_length() - 0.6)
 	aim.y = clampf(aim.y, -half_width() + 0.6, half_width() - 0.6)
 	return aim
@@ -1389,12 +1390,30 @@ func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
 	pass_t = 3.0
 
 
-func directed_lob(p: SimPlayer, receiver: SimPlayer) -> void:
+func directed_lob(p: SimPlayer, receiver: SimPlayer, first_time: bool = false) -> void:
 	var option := AerialPlay.cross_plan(self, p, receiver)
 	if not option.is_empty():
 		lob_to(p, option["spot"], receiver.index, true)
 	else:
-		lob_to(p, receiver.pos + receiver.vel * 0.6, receiver.index)
+		var spot := receiver.pos + receiver.vel * 0.6
+		if OffensiveCombination.enabled(self):
+			var windup := C.KICK_WINDUP if not first_time and ball.owner == p.index and p.state == C.ST_RUN else 0.0
+			spot = moving_lob_aim(receiver, windup)
+		lob_to(p, spot, receiver.index)
+
+
+func moving_lob_aim(receiver: SimPlayer, windup: float = 0.0) -> Vector2:
+	var start := ball_flat()
+	var aim := receiver.pos
+	var limit := 2.2 if field_type == C.FIELD_STREET else 3.8
+	# Use the same flight-time rule as lob_to and bound the lead at each pass.
+	for i in 3:
+		var t := clampf(start.distance_to(aim) / C.LOB_SPEED_H, 0.75, 1.6)
+		aim = receiver.pos + (receiver.vel * (t * 0.80 + maxf(windup, 0.0))).limit_length(limit)
+		aim = OffensiveCombination.limit_receiver_lead(self, receiver, aim)
+		aim.x = clampf(aim.x, -half_length() + 1.0, half_length() - 1.0)
+		aim.y = clampf(aim.y, -half_width() + 1.0, half_width() - 1.0)
+	return aim
 
 
 func is_cross_for(p: SimPlayer) -> bool:
@@ -1861,7 +1880,10 @@ func _first_time(p: SimPlayer) -> bool:
 		var lt := choose_pass_target(p, p.buf_dir, true)
 		ball.owner = p.index
 		if lt >= 0:
-			lob_to(p, (players[lt] as SimPlayer).pos, lt)
+			if OffensiveCombination.enabled(self):
+				directed_lob(p, players[lt] as SimPlayer, true)
+			else:
+				lob_to(p, (players[lt] as SimPlayer).pos, lt)
 		else:
 			lob_to(p, p.pos + p.buf_dir.normalized() * 14.0, -1)
 		return true
@@ -2635,7 +2657,7 @@ func _keeper_ai(p: SimPlayer, dt: float) -> void:
 			if t >= 0 and t != p.index and (players[t] as SimPlayer).can_act():
 				var q := players[t] as SimPlayer
 				if q.pos.distance_to(p.pos) > 16.0:
-					lob_to(p, q.pos, t)
+					lob_to(p, moving_lob_aim(q) if OffensiveCombination.enabled(self) else q.pos, t)
 				else:
 					pass_to(p, q)
 			else:

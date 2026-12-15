@@ -66,6 +66,8 @@ var visual_pass_from := -1
 var visual_pass_touch := -1
 var visual_pending_receiver := -1
 var visual_pending_kicker := -1
+var pending_cross := false
+var cross_touch := -1
 var shot_id: int = 0
 var touch_id: int = 0          # bumps on every touch; a keeper gets one try per touch
 var shot_by: int = -1
@@ -248,6 +250,8 @@ func formation_spot(p: SimPlayer, kickoff: bool) -> Vector2:
 
 
 func start_kickoff(team: int) -> void:
+	pending_cross = false
+	cross_touch = -1
 	if DefensiveTransition.enabled(self):
 		reset_transition(team)
 	goal_celebrant = -1
@@ -720,6 +724,8 @@ func _attack_pass_received(receiver: SimPlayer, source: int) -> void:
 
 
 func reset_transition(team: int = -1) -> void:
+	pending_cross = false
+	cross_touch = -1
 	clear_attack_combination()
 	transition_owner = team
 	transition_team = -1
@@ -949,6 +955,8 @@ func intercept_time(p: SimPlayer) -> float:
 func _reach_y(p: SimPlayer) -> float:
 	## Highest ball a player plans to meet: the receiver of a lob goes where it drops to
 	## his chest, everyone else also counts balls he could head.
+	if is_cross_for(p):
+		return 2.0
 	return C.CHEST_MAX_Y - 0.1 if p.index == pass_target else 2.0
 
 
@@ -1036,7 +1044,7 @@ func _human_control(h: Dictionary, dt: float) -> void:
 		elif inp.lob_pressed:
 			var lt := choose_pass_target(p, dir, true)
 			if lt >= 0:
-				lob_to(p, (players[lt] as SimPlayer).pos + (players[lt] as SimPlayer).vel * 0.6, lt)
+				directed_lob(p, players[lt] as SimPlayer)
 			else:
 				lob_to(p, p.pos + dir * 14.0, -1)
 		elif inp.aerial_pressed:
@@ -1058,8 +1066,9 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	var to_me := p.pos - bf
 	var incoming := loose and (pass_target == p.index or (near < 7.0 and Vector2(ball.vel.x, ball.vel.z).dot(to_me) > 0.0))
 	var opp_has := ball.owner >= 0 and (players[ball.owner] as SimPlayer).team != p.team
-	if inp.aerial_pressed or ((inp.shoot_pressed or inp.lob_pressed) and airborne and near < 4.0):
-		if airborne and near < 5.0:
+	var aerial_window := loose and AerialPlay.can_buffer(self, p) if (inp.aerial_pressed or inp.shoot_pressed or inp.lob_pressed) else false
+	if inp.aerial_pressed or ((inp.shoot_pressed or inp.lob_pressed) and ((airborne and near < 4.0) or (is_cross_for(p) and aerial_window))):
+		if aerial_window or (airborne and near < 5.0):
 			p.buffer(C.ACT_AERIAL, dir)
 		else:
 			_start_aerial_anim(p, dir)
@@ -1160,7 +1169,9 @@ func _auto_switch() -> void:
 var _instant_kick := false     # first-time actions skip the wind-up
 
 
-func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1) -> void:
+func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1, is_cross: bool = false) -> void:
+	pending_cross = is_cross and kind == "lob" and visual_receiver >= 0
+	cross_touch = -1
 	# Record only the destination explicitly supplied by pass_to/lob_to.
 	# It does not affect targeting, movement or ball physics.
 	visual_pending_receiver = visual_receiver
@@ -1184,6 +1195,9 @@ func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1) -> 
 
 
 func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
+	var crossed := pending_cross and kind == "lob" and visual_pending_kicker == p.index and visual_pending_receiver >= 0
+	pending_cross = false
+	cross_touch = -1
 	var ground_link := OffensiveCombination.enabled(self) and kind == "pass" and visual_pending_kicker == p.index and visual_pending_receiver >= 0
 	var returning := ground_link and p.index == combination_receiver and visual_pending_receiver == combination_runner and attack_run_active(combination_runner)
 	clear_attack_combination()
@@ -1204,6 +1218,9 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 		visual_pass_target = visual_pending_receiver
 		visual_pass_from = p.index
 		visual_pass_touch = touch_id
+		if crossed:
+			cross_touch = touch_id
+			events.append({"type": "cross", "by": p.index, "receiver": visual_pass_target, "position": ball.pos, "touch_id": touch_id})
 		if ground_link:
 			if returning:
 				combination_return_touch = touch_id
@@ -1372,7 +1389,19 @@ func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
 	pass_t = 3.0
 
 
-func lob_to(p: SimPlayer, at: Vector2, receiver: int) -> void:
+func directed_lob(p: SimPlayer, receiver: SimPlayer) -> void:
+	var option := AerialPlay.cross_plan(self, p, receiver)
+	if not option.is_empty():
+		lob_to(p, option["spot"], receiver.index, true)
+	else:
+		lob_to(p, receiver.pos + receiver.vel * 0.6, receiver.index)
+
+
+func is_cross_for(p: SimPlayer) -> bool:
+	return phase == C.PH_PLAY and cross_touch >= 0 and cross_touch == touch_id and pass_t > 0.0 and verified_pass_from(p) >= 0
+
+
+func lob_to(p: SimPlayer, at: Vector2, receiver: int, is_cross: bool = false) -> void:
 	at.x = clampf(at.x, -half_length() + 1.0, half_length() - 1.0)
 	at.y = clampf(at.y, -half_width() + 1.0, half_width() - 1.0)
 	var from := ball_flat()
@@ -1380,11 +1409,12 @@ func lob_to(p: SimPlayer, at: Vector2, receiver: int) -> void:
 	var dist := maxf(d.length(), 2.0)
 	var t := clampf(dist / C.LOB_SPEED_H, 0.75, 1.6)
 	var vh := dist / t * (1.0 + C.BALL_AIR_DRAG * t * 0.5)
-	var vy := (C.LOB_ARRIVE_Y - ball.pos.y) / t + 0.5 * C.GRAVITY * t
+	var arrival := AerialPlay.CROSS_ARRIVAL_Y if is_cross else C.LOB_ARRIVE_Y
+	var vy := (arrival - ball.pos.y) / t + 0.5 * C.GRAVITY * t
 	var sigma := lerpf(8.0, 2.0, C.stat01(p.data.stat("pas")))
 	var dir := _noise_dir(d.normalized(), sigma)
 	vh *= 1.0 + rng.randfn(0.0, 0.05)
-	kick(p, Vector3(dir.x * vh, vy, dir.y * vh), "lob", receiver)
+	kick(p, Vector3(dir.x * vh, vy, dir.y * vh), "lob", receiver, is_cross)
 	if receiver >= 0:
 		pass_target = receiver
 		pass_from = p.index
@@ -2056,6 +2086,8 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 
 
 func _invalidate_tackle_path() -> void:
+	pending_cross = false
+	cross_touch = -1
 	clear_attack_combination()
 	# A tackle is a new contact. Do not keep the previous pass's receiver,
 	# fire-shot token or shot attribution after the ball changes hands.
@@ -2410,8 +2442,14 @@ func _aerials() -> void:
 	if ball.owner >= 0:
 		return
 	var bf := ball_flat()
+	var interactive := AerialPlay.interactive(self)
+	var selected := AerialPlay.choose_contact(self) if interactive else -1
+	if interactive and selected < 0:
+		return
 	for sp in players:
 		var p := sp as SimPlayer
+		if interactive and p.index != selected:
+			continue
 		if p.buf_action != C.ACT_AERIAL or not p.can_act() or p.touch_cd > 0.0:
 			continue
 		if ball.pos.y < C.AERIAL_MIN_Y or ball.pos.y > C.AERIAL_MAX_Y:
@@ -2425,6 +2463,8 @@ func _aerials() -> void:
 			kind = AER_HEADER
 		elif p.facing.dot(to_goal) < 0.15:
 			kind = AER_BICYCLE
+		if interactive:
+			kind = AerialPlay.contact_kind(self, p, ball.pos.y)
 		var s01 := C.stat01(p.data.stat("sht"))
 		var speed: float
 		var vy: float
@@ -2451,13 +2491,27 @@ func _aerials() -> void:
 			speed = rng.randf_range(13.0, 19.0)
 			vy = rng.randf_range(4.0, 7.0)
 		var dir := _noise_dir(d.normalized(), sigma)
+		var author := verified_pass_from(p)
+		var crossed := is_cross_for(p)
+		var contact := ball.pos
+		if interactive:
+			# Count the directed pass once, before the aerial kick replaces
+			# its touch token. No reward for deflected or intercepted lobs.
+			_report_pass(author)
+			if author >= 0:
+				pass_from = author
+			elif ball.last_touch != p.index:
+				pass_from = -1
+			pass_target = -1
+			pass_t = 0.0
 		p.facing = to_goal if kind != AER_BICYCLE else -to_goal
 		kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "aerial")
 		p.set_state(C.ST_AERIAL, C.AERIAL_TIME, kind)
 		if is_shot:
 			_register_shot(p)
 			_report_shot(p)
-		events.append({"type": "aerial", "kind": kind, "by": p.index})
+		events.append({"type": "aerial", "kind": kind, "by": p.index, "position": contact,
+			"velocity": ball.vel, "shot": is_shot, "cross": crossed})
 		return
 
 

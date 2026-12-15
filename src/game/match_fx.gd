@@ -283,6 +283,11 @@ func present_events(events: Array, sim: MatchSim) -> void:
 					burst(at, TINT_GUARD if blocked else TINT_IMPACT, 9 if blocked else 12, 2.8, 2, direction)
 					if blocked:
 						pulse(at, TINT_GUARD, 0.60, 2)
+			"aerial":
+				if bool(event.get("shot", false)):
+					var at := KickPresentation.impact_position(event, sim.ball.pos)
+					var velocity := KickPresentation.impact_velocity(event, sim.ball.vel)
+					burst(at, TINT_KICK, 8, 2.2, 1, -velocity)
 			"tackle":
 				if not goal and bool(event.get("won_ball", true)):
 					var at := KickPresentation.impact_position(event, sim.ball.pos)

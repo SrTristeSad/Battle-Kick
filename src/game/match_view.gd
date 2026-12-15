@@ -488,6 +488,16 @@ func _handle_events() -> void:
 			"fire_shot":
 				fire_touch = int(e["touch_id"])
 				cam.shake = maxf(cam.shake, 0.20)
+			"cross":
+				var passer := sim.players[int(e["by"])] as SimPlayer
+				if sim.team_has_human(passer.team):
+					_combat_popup(passer.pos, "CRUZAMENTO", Color("a5e9f3"))
+			"aerial":
+				var athlete := sim.players[int(e["by"])] as SimPlayer
+				if sim.team_has_human(athlete.team):
+					_combat_popup(athlete.pos, AerialPlay.name_for(int(e["kind"])) if bool(e.get("shot", false)) else "CORTE AÉREO", Color("ffe8b4"))
+				if athlete.human >= 0 and bool(e.get("shot", false)):
+					cam.shake = maxf(cam.shake, 0.12)
 			"receive":
 				(views[e["by"]] as PlayerView).begin_receive(float(e["height"]), float(e["speed"]), float(e["side"]))
 			"skill":

@@ -384,14 +384,28 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				[b["thigh_l"], Vector3.BACK, 0.12 * reach], [b["thigh_r"], Vector3.BACK, -0.12 * reach]]
 			want_w = 1.0
 		C.ST_AERIAL:
+			var aerial_phase := AerialPlay.pose_progress(state_t)
+			var extension := sin(aerial_phase * PI)
 			if anim_id == MatchSim.AER_BICYCLE:
-				var p := 1.0 - clampf(state_t / C.AERIAL_TIME, 0.0, 1.0)
-				y_off = sin(p * PI) * 0.55
-				rots = [[b["pelvis"], X, -1.75 * sin(minf(p * 1.25, 1.0) * PI * 0.5)], [b["thigh_r"], X, -lerpf(0.3, 1.6, minf(p * 2.0, 1.0))]]
+				y_off = extension * 0.55
+				rots = [[b["pelvis"], X, -1.75 * sin(minf(aerial_phase * 1.25, 1.0) * PI * 0.5)],
+					[b["thigh_r"], X, -lerpf(0.3, 1.6, minf(aerial_phase * 2.0, 1.0))],
+					[b["thigh_l"], X, 0.40 * extension],
+					[b["calf_l"], X, 0.38 * extension],
+					[b["spine_03"], X, -0.12 * extension]]
 				want_w = 1.0
 			elif anim_id == MatchSim.AER_HEADER:
-				var p2 := 1.0 - clampf(state_t / C.AERIAL_TIME, 0.0, 1.0)
-				rots = [[b["neck_01"], X, 0.5 * sin(p2 * PI) - 0.35 * maxf(0.0, p2 - 0.5)]]
+				rots = [[b["neck_01"], X, 0.5 * extension - 0.35 * maxf(0.0, aerial_phase - 0.5)],
+					[b["spine_03"], X, 0.16 * extension],
+					[b["upperarm_r"], Vector3.BACK, float(arm_side["upperarm_r"]) * 0.25 * extension],
+					[b["upperarm_l"], Vector3.BACK, float(arm_side["upperarm_l"]) * 0.25 * extension]]
+				want_w = 1.0
+			else:
+				# Retain the existing volley clip and add a small balancing
+				# upper-body pose based on the recorded state timer.
+				rots = [[b["spine_02"], X, -0.12 * extension],
+					[b["upperarm_r"], Vector3.BACK, float(arm_side["upperarm_r"]) * 0.32 * extension],
+					[b["upperarm_l"], Vector3.BACK, float(arm_side["upperarm_l"]) * 0.32 * extension]]
 				want_w = 1.0
 		C.ST_KICK:
 			# Clip time is derived from the same wind-up timer that releases the ball.

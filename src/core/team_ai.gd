@@ -207,6 +207,12 @@ static func _move_to(p: SimPlayer, target: Vector2, dt: float, mul: float) -> vo
 static func _maybe_first_time(sim: MatchSim, p: SimPlayer, lvl: Dictionary) -> void:
 	if p.buf_action != C.ACT_NONE:
 		return
+	if sim.is_cross_for(p):
+		# Buffer a real header/volley only within the existing input window.
+		# A low or unreachable cross remains an ordinary receiving chance.
+		if AerialPlay.can_buffer(sim, p) and p.pos.distance_to(sim.goal_pos(p.team)) < (9.0 if sim.field_type == C.FIELD_STREET else 12.0):
+			p.buffer(C.ACT_AERIAL, Vector2.ZERO)
+		return
 	var dg := p.pos.distance_to(sim.goal_pos(p.team))
 	var db := p.pos.distance_to(sim.ball_flat())
 	if dg < 11.0 and db < 4.0 and sim.rng.randf() < float(lvl["onetouch"]) * 0.2:
@@ -870,6 +876,11 @@ static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Di
 		var counter_open := sim.counterattacking(p.team) and DefensiveTransition.counter_bonus(gain, float(pass_option["lane"]), float(pass_option["space"]), sim.field_type) > 0.0
 		if pressure < 2.5 or (can_shoot and not clear_shot) or counter_open or bool(pass_option.get("combination", false)) or (forward_open and sim.rng.randf() < 0.72):
 			sim.pass_to(p, mate)
+			return
+	if not safe_pass and (not can_shoot or not clear_shot):
+		var cross := AerialPlay.best_cross(sim, p)
+		if not cross.is_empty():
+			sim.lob_to(p, cross["spot"], int(cross["index"]), true)
 			return
 	if _individual_skill(sim, p, p.ai_run_dir, pressure, lvl):
 		return

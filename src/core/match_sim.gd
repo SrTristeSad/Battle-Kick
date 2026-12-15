@@ -233,6 +233,7 @@ func start_kickoff(team: int) -> void:
 	street_support_targets.clear()
 	street_support_anchor = -1
 	street_support_refresh = 0.0
+	_clear_court_tactics()
 	kickoff_team = team
 	phase = C.PH_KICKOFF
 	phase_t = C.KICKOFF_DELAY
@@ -507,6 +508,8 @@ func _play_tick(dt: float) -> void:
 	_compute_chase_order()
 	if field_type == C.FIELD_STREET:
 		_update_street_support(dt)
+	elif not humans.is_empty():
+		_update_court_tactics(dt)
 	if street_combat:
 		# Resolve all guards before any human or AI attacks this tick.
 		for obj in players:
@@ -571,6 +574,57 @@ var street_support_targets: Dictionary = {}
 var street_support_anchor := -1
 var street_support_mask := 0
 var street_support_refresh := 0.0
+var court_support_targets: Dictionary = {}
+var court_mark_targets: Dictionary = {}
+var court_mark_assignments: Dictionary = {}
+var court_tactics_anchor := -1
+var court_tactics_mask := 0
+var court_tactics_roles := Vector2i(-1, -1)
+var court_tactics_refresh := 0.0
+
+
+func _clear_court_tactics() -> void:
+	court_support_targets.clear()
+	court_mark_targets.clear()
+	court_mark_assignments.clear()
+	court_tactics_anchor = -1
+	court_tactics_refresh = 0.0
+
+
+func _update_court_tactics(dt: float) -> void:
+	var anchor := ball.owner if ball.owner >= 0 else pass_target
+	if phase != C.PH_PLAY or penalty_lock or practice or anchor < 0 or anchor >= players.size():
+		_clear_court_tactics()
+		return
+	var carrier := players[anchor] as SimPlayer
+	if not carrier.active:
+		_clear_court_tactics()
+		return
+	var mask := 0
+	for obj in players:
+		var p := obj as SimPlayer
+		if p.can_act() and p.active:
+			mask |= 1 << p.index
+			if p.human >= 0:
+				mask |= 1 << (p.index + 12)
+	var defending := 1 - carrier.team
+	var roles := Vector2i(presser[defending], cover[defending])
+	court_tactics_refresh -= dt
+	if anchor == court_tactics_anchor and mask == court_tactics_mask and roles == court_tactics_roles and court_tactics_refresh > 0.0:
+		return
+	if anchor != court_tactics_anchor:
+		court_support_targets.clear()
+	court_tactics_anchor = anchor
+	court_tactics_mask = mask
+	court_tactics_roles = roles
+	court_tactics_refresh = 0.30
+	court_support_targets = TeamAI.court_support_plan(self, carrier)
+	court_mark_targets.clear()
+	court_mark_assignments.clear()
+	var plan := TeamAI.court_mark_plan(self, defending, anchor)
+	for index in plan:
+		court_mark_targets[index] = plan[index]["spot"]
+		court_mark_assignments[index] = plan[index]["rival"]
 
 
 func _update_street_support(dt: float) -> void:
@@ -624,8 +678,9 @@ func _pick_presser(t: int, order: Array, times: Dictionary) -> void:
 		presser[t] = -1
 		cover[t] = -1
 		return
-	if field_type == C.FIELD_STREET:
-		# Never assign pressing or covering to an athlete who cannot move.
+	if field_type == C.FIELD_STREET or not humans.is_empty():
+		# Never assign pressing or covering to an athlete who cannot move in
+		# coordinated play. Preserve the classic CPU-only balance tuning.
 		var available: Array = []
 		for idx in order:
 			if (players[idx] as SimPlayer).can_act():
@@ -641,7 +696,7 @@ func _pick_presser(t: int, order: Array, times: Dictionary) -> void:
 			if float(times[h["player"]]) <= float(times[best]) + 0.6:
 				best = h["player"]
 	var cur: int = presser[t]
-	if cur >= 0 and times.has(cur) and cur != best and (players[best] as SimPlayer).human < 0:
+	if cur >= 0 and order.has(cur) and times.has(cur) and cur != best and (players[best] as SimPlayer).human < 0:
 		if float(times[cur]) <= float(times[best]) + 0.35 and (players[cur] as SimPlayer).can_act():
 			best = cur
 	presser[t] = best
@@ -1137,7 +1192,7 @@ func choose_pass_target(p: SimPlayer, dir: Vector2, prefer_forward: bool = false
 		var q := sq as SimPlayer
 		if q.index == p.index:
 			continue
-		if (field_type == C.FIELD_STREET or p.human >= 0) and not q.can_act():
+		if (field_type == C.FIELD_STREET or not humans.is_empty() or p.human >= 0) and not q.can_act():
 			continue
 		var to := q.pos - p.pos
 		var dist := to.length()

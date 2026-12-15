@@ -24,22 +24,23 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 	var spread := true
 	var is_presser: bool = sim.presser[p.team] == p.index
 	var is_cover: bool = sim.cover[p.team] == p.index
-	if sim.street_combat and is_presser and not team_has:
+	var incoming_team_pass := owner < 0 and sim.pass_target >= 0 and (sim.players[sim.pass_target] as SimPlayer).team == p.team
+	if sim.street_combat and is_presser and not team_has and not incoming_team_pass:
 		if street_press(sim, p):
 			return
 	if team_has:
 		target = attack_spot(sim, p)
-		if sim.field_type == C.FIELD_STREET and sim.street_support_targets.has(p.index):
+		if sim.street_support_targets.has(p.index) or sim.court_support_targets.has(p.index):
 			spread = false
 	elif sim.pass_target == p.index and owner < 0:
 		target = sim.intercept_point(p)
 		mul = 1.0
 		spread = false
 		_maybe_first_time(sim, p, lvl)
-	elif owner < 0 and sim.pass_target >= 0 and (sim.players[sim.pass_target] as SimPlayer).team == p.team:
+	elif incoming_team_pass:
 		# a team-mate is about to receive: keep the shape instead of running at the ball
 		target = attack_spot(sim, p)
-		if sim.field_type == C.FIELD_STREET and sim.street_support_targets.has(p.index):
+		if sim.street_support_targets.has(p.index) or sim.court_support_targets.has(p.index):
 			spread = false
 	elif is_presser:
 		target = sim.intercept_point(p)
@@ -66,6 +67,9 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 		target = defend_spot(sim, p)
 		if sim.field_type == C.FIELD_STREET:
 			target = street_mark_spot(sim, p)
+			spread = false
+		elif sim.court_mark_targets.has(p.index):
+			target = sim.court_mark_targets[p.index]
 			spread = false
 	if spread:
 		target = _spread(sim, p, target)
@@ -208,6 +212,8 @@ static func _depth_limits(role: String, attacking: bool) -> Vector2:
 static func attack_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 	if sim.field_type == C.FIELD_STREET and sim.street_support_targets.has(p.index):
 		return sim.street_support_targets[p.index]
+	if sim.field_type == C.FIELD_COURT and sim.court_support_targets.has(p.index):
+		return sim.court_support_targets[p.index]
 	var s: Array = sim.formation_slot(p)
 	var role: String = s[0]
 	var dirx := sim.attack_dir(p.team)
@@ -225,7 +231,7 @@ static func attack_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 	# the closest team-mate offers a short, open option to the carrier
 	if sim.ball.owner >= 0:
 		var c := sim.players[sim.ball.owner] as SimPlayer
-		if _closest_mate(sim, c) == p.index:
+		if sim.court_support_targets.is_empty() and _closest_mate(sim, c) == p.index:
 			var side := signf(p.pos.y - c.pos.y)
 			if side == 0.0:
 				side = 1.0
@@ -379,7 +385,7 @@ static func _closest_mate(sim: MatchSim, c: SimPlayer) -> int:
 	var bd := INF
 	for so in sim.team_players(c.team, true):
 		var q := so as SimPlayer
-		if q.index == c.index or q.human >= 0 or (sim.field_type == C.FIELD_STREET and not q.can_act()):
+		if q.index == c.index or q.human >= 0 or not q.can_act():
 			continue
 		var d := q.pos.distance_squared_to(c.pos)
 		if d < bd:
@@ -388,7 +394,7 @@ static func _closest_mate(sim: MatchSim, c: SimPlayer) -> int:
 	return best
 
 
-static func defend_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
+static func defend_spot(sim: MatchSim, p: SimPlayer, mark_runner: bool = true) -> Vector2:
 	var s: Array = sim.formation_slot(p)
 	var role: String = s[0]
 	var dirx := sim.attack_dir(p.team)
@@ -402,12 +408,15 @@ static func defend_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 	# the block shifts towards the ball side but keeps its width
 	var z := float(s[2]) * sim.half_width() * 0.55 + bf.y * 0.3
 	var spot := Vector2(dirx * x_rel * sim.half_length(), z)
+	# The coordinated court planner uses this same zone as its reference.
+	if not mark_runner:
+		return spot
 	# mark a runner inside this zone (not the carrier: the presser has him)
 	var best: SimPlayer = null
 	var bd := 5.0
 	for so in sim.team_players(1 - p.team, true):
 		var o := so as SimPlayer
-		if o.index == sim.ball.owner or o.pos.distance_to(bf) < 5.0:
+		if o.index == sim.ball.owner or not o.can_act() or o.pos.distance_to(bf) < 5.0:
 			continue
 		var d := o.pos.distance_to(spot)
 		if d < bd:
@@ -490,3 +499,109 @@ static func _carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) ->
 	# deep in own half under pressure: clear it
 	if (p.pos.x * dirx) < -sim.half_length() * 0.6 and pressure < 1.5 and rng.randf() < 0.5:
 		sim.lob_to(p, p.pos + Vector2(dirx * 18.0, rng.randf_range(-6.0, 6.0)), -1)
+
+
+# ------------------------------------------------------------------ coordinated six-a-side play
+
+static func court_position(sim: MatchSim, at: Vector2) -> Vector2:
+	return Vector2(clampf(at.x, -sim.half_length() + 1.2, sim.half_length() - 1.2),
+		clampf(at.y, -sim.half_width() + 1.2, sim.half_width() - 1.2))
+
+
+static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPlayer], ahead: bool, reserved: Vector2, has_reserved: bool) -> Dictionary:
+	var direction := sim.attack_dir(carrier.team)
+	var depths := [4.0, 7.0] if ahead else [-3.0, -6.0]
+	var best := -INF
+	var result := {}
+	var rivals := sim.team_players(1 - carrier.team)
+	for p in mates:
+		for dx: float in depths:
+			for lane: float in [-5.0, 0.0, 5.0]:
+				var spot := court_position(sim, carrier.pos + Vector2(direction * dx, lane))
+				if spot.distance_to(carrier.pos) < 3.0:
+					continue
+				if has_reserved and spot.distance_to(reserved) < 4.5:
+					continue
+				var clearance := 4.0
+				for obj in rivals:
+					var rival := obj as SimPlayer
+					if rival.can_act():
+						clearance = minf(clearance, rival.pos.distance_to(spot))
+				var score := sim.lane_open(carrier.pos, spot, carrier.team) * 1.4 + clearance * 0.8
+				score -= p.pos.distance_to(spot) * 0.34
+				score -= absf(spot.distance_to(carrier.pos) - 7.0) * 0.16
+				if p.role == "DEF":
+					score += -2.4 if ahead else 0.6
+				elif p.role == "FWD":
+					score += 0.6 if ahead else -0.7
+				if has_reserved:
+					score += minf(absf(spot.y - reserved.y), 7.0) * 0.14
+				if sim.court_support_targets.has(p.index):
+					var previous: Vector2 = sim.court_support_targets[p.index]
+					score -= previous.distance_to(spot) * 0.10
+				if score > best:
+					best = score
+					result = {"index": p.index, "spot": spot}
+	return result
+
+
+static func court_support_plan(sim: MatchSim, carrier: SimPlayer) -> Dictionary:
+	# Two distinct passing outlets; leave the other outfield players in their
+	# formation rather than drawing the entire six-a-side team towards the ball.
+	var mates: Array[SimPlayer] = []
+	for obj in sim.team_players(carrier.team, true):
+		var p := obj as SimPlayer
+		if p.index != carrier.index and p.human < 0 and p.can_act():
+			mates.append(p)
+	if mates.is_empty():
+		return {}
+	var result := {}
+	var first := _court_outlet(sim, carrier, mates, true, Vector2.ZERO, false)
+	if first.is_empty():
+		first = _court_outlet(sim, carrier, mates, false, Vector2.ZERO, false)
+	if first.is_empty():
+		return result
+	var idx := int(first["index"])
+	var spot: Vector2 = first["spot"]
+	result[idx] = spot
+	for i in range(mates.size() - 1, -1, -1):
+		if mates[i].index == idx:
+			mates.remove_at(i)
+	var first_ahead := (spot.x - carrier.pos.x) * sim.attack_dir(carrier.team) > 0.0
+	var second := _court_outlet(sim, carrier, mates, not first_ahead, spot, true)
+	if not second.is_empty():
+		result[int(second["index"])] = second["spot"]
+	return result
+
+
+static func court_mark_plan(sim: MatchSim, team: int, anchor: int) -> Dictionary:
+	# The presser and cover already have explicit responsibilities. Allocate
+	# remaining runners once, so two AI defenders don't independently mark
+	# the same opponent. Keep humans, keepers and unavailable players untouched.
+	var result := {}
+	var claimed := {}
+	var goal := sim.own_goal(team)
+	var opponents := sim.team_players(1 - team, true)
+	var defenders := sim.team_players(team, true)
+	for obj in defenders:
+		var p := obj as SimPlayer
+		if not p.can_act() or p.human >= 0 or p.index == sim.presser[team] or p.index == sim.cover[team]:
+			continue
+		var zone := defend_spot(sim, p, false)
+		var best: SimPlayer = null
+		var score := -INF
+		for rival_obj in opponents:
+			var rival := rival_obj as SimPlayer
+			if not rival.can_act() or rival.index == anchor or claimed.has(rival.index):
+				continue
+			var distance := rival.pos.distance_to(zone)
+			if distance > 8.0:
+				continue
+			var value := -distance - rival.pos.distance_to(goal) * 0.12 - rival.pos.distance_to(p.pos) * 0.12
+			if value > score:
+				score = value
+				best = rival
+		if best != null:
+			claimed[best.index] = true
+			result[p.index] = {"rival": best.index, "spot": court_position(sim, zone.lerp(best.pos + (goal - best.pos).normalized() * 1.6, 0.72))}
+	return result

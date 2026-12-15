@@ -14,10 +14,12 @@ func _ready() -> void:
 		Game.show_menu.call_deferred(CareerHub.new())
 		return
 	var s: Dictionary = c.last_summary
-	level = int(s.get("level", 0))
+	level = 0
+	for i in 6:
+		level = maxi(level, c.pending_player_level(i))
 	var sc: Array = s.get("score", [0, 0])
 	base("Fim de jogo", "%s %d - %d %s" % [c.team(s.get("home", 0)).name, sc[0], sc[1], c.team(s.get("away", 0)).name], 1100.0)
-	content.add_child(UiTheme.label("Desempenho: %.1f   →   evolução +%d" % [float(s.get("points", 0.0)), level], 26, UiTheme.ACCENT2))
+	content.add_child(UiTheme.label("Desempenho: %.1f   →   evolução individual até +%d" % [float(s.get("points", 0.0)), level], 26, UiTheme.ACCENT2))
 	var highlight: Variant = s.get("highlight", {})
 	if highlight is Dictionary and not highlight.is_empty():
 		var athlete := UiTheme.label("Destaque: %s · Nota %.1f" % [str(highlight.get("name", "")), float(highlight.get("rating", 0.0))], 19, UiTheme.ACCENT2)
@@ -27,7 +29,7 @@ func _ready() -> void:
 		content.add_child(UiTheme.label("Medalha da temporada: " + CareerAwards.goal_title(str(id)), 19, Color("86d9a6")))
 	for id in s.get("new_achievements", []):
 		content.add_child(UiTheme.label("Novo troféu: " + CareerAwards.trophy_title(str(id)), 19, UiTheme.ACCENT2))
-	var expl := UiTheme.label("Escolha um atributo por jogador.", 18, UiTheme.MUTED)
+	var expl := UiTheme.label("Escolha um atributo por jogador. A evolução considera o desempenho individual.", 18, UiTheme.MUTED)
 	expl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(expl)
 	var t := c.user()
@@ -92,8 +94,9 @@ func _refresh() -> void:
 			var b: Button = buttons[i][j]
 			var v := pd.stat(k)
 			var picked: bool = choices[i] == k
+			b.disabled = c.pending_player_level(i) == 0
 			b.button_pressed = picked
-			b.text = "%s %d%s" % [C.STAT_SHORT[k], v, (" → %d" % mini(v + level, C.STAT_MAX)) if picked else ""]
+			b.text = "%s %d%s" % [C.STAT_SHORT[k], v, (" → %d" % mini(v + c.pending_player_level(i), C.STAT_MAX)) if picked else ""]
 			b.modulate = Color(1, 1, 1) if picked else Color(0.75, 0.75, 0.8)
 
 

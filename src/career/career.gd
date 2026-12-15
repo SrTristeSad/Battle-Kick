@@ -406,6 +406,7 @@ func record_user_match(result: Dictionary, expected_token: String = "") -> Dicti
 		summary["points"] = 0.0
 		summary["level"] = 0
 	summary["aborted"] = aborted
+	summary["player_levels"] = individual_levels(int(summary["level"]), ps, 0 if user_home else 1, aborted)
 	summary["fixture"] = fixture_token()
 	summary["home"] = h
 	summary["away"] = a
@@ -620,17 +621,45 @@ static func auto_stat(pd: PlayerData, role: String) -> String:
 	return best
 
 
-func apply_upgrades(choices: Array, level: int) -> void:
+static func individual_levels(base: int, ps: Array, side: int, aborted: bool) -> Array:
+	var levels: Array = []
+	for i in 6:
+		var earned := clampi(base, 0, 4)
+		if aborted:
+			earned = 0
+		elif ps.size() == 12 and ps[side * 6 + i] is Dictionary:
+			var row: Dictionary = ps[side * 6 + i]
+			if int(row.get("play_ticks", 0)) > 0:
+				var note := MatchReport.rating(row)
+				if note >= 8.0:
+					earned += 1
+				elif note < 5.5:
+					earned -= 1
+		levels.append(clampi(earned, 0, 4))
+	return levels
+
+
+func pending_player_level(i: int) -> int:
+	var levels: Variant = last_summary.get("player_levels", [])
+	if levels is Array and levels.size() == 6 and i >= 0 and i < 6:
+		var value: Variant = levels[i]
+		if (value is int or value is float) and is_finite(float(value)):
+			return clampi(int(value), 0, 4)
+	return clampi(int(last_summary.get("level", 0)), 0, 4)
+
+
+func apply_upgrades(choices: Array, level: int, individual: bool = false) -> void:
 	## choices[i] = stat key for player i (6 entries). Empty string = auto.
 	var earned := clampi(level, 0, 4)
-	if earned == 0:
-		return
 	var t := user()
 	for i in 6:
+		var amount := pending_player_level(i) if individual else earned
+		if amount == 0:
+			continue
 		var key := str(choices[i]) if i < choices.size() else ""
 		if not C.STAT_KEYS.has(key):
 			key = auto_stat(t.players[i], t.role_of(i))
-		(t.players[i] as PlayerData).add_stat(key, earned)
+		(t.players[i] as PlayerData).add_stat(key, amount)
 
 
 func confirm_upgrades(choices: Array = []) -> bool:
@@ -638,7 +667,7 @@ func confirm_upgrades(choices: Array = []) -> bool:
 	# caller cannot supply a different level or replay a finished match.
 	if not pending_summary:
 		return false
-	apply_upgrades(choices, int(last_summary.get("level", 0)))
+	apply_upgrades(choices, int(last_summary.get("level", 0)), true)
 	pending_summary = false
 	return true
 

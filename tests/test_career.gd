@@ -119,3 +119,28 @@ func test_many_seasons_stay_consistent() -> void:
 	runner.check(all.size() == 64, "all teams placed")
 	print("    after 4 seasons user in %s, rating %.1f" % [Career.div_name(c.user_div()), c.user().rating()])
 	runner.check(c.user_div() <= 1, "steady winner should climb")
+
+
+func test_individual_rewards() -> void:
+	var ps: Array = []
+	for i in 12:
+		ps.append({"play_ticks": 100})
+	ps[6]["goals"] = 3
+	ps[7]["red"] = 1
+	runner.check(Career.individual_levels(2, ps, 1, false) == [3, 1, 2, 2, 2, 2], "individual away rewards")
+	runner.check(Career.individual_levels(2, ps, 0, false) == [2, 2, 2, 2, 2, 2], "home side isolated")
+	runner.check(Career.individual_levels(4, ps, 1, true) == [0, 0, 0, 0, 0, 0], "aborted rewards zero")
+	runner.check(Career.individual_levels(2, [], 0, false) == [2, 2, 2, 2, 2, 2], "legacy rewards")
+	var c := _new()
+	var fx := c.next_user_fixture()
+	var home: bool = fx[0] == c.user_team
+	var summary := c.record_user_match({"score": [3, 0] if home else [0, 3], "pstats": ps})
+	var restored := Career.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	runner.check(restored != null and restored.pending_summary, "pending individual rewards survive save")
+	if restored != null:
+		runner.check(restored.pending_player_level(0) == int(summary["player_levels"][0]), "individual reward restored")
+		var before := (restored.user().players[0] as PlayerData).stat("sht")
+		var earned := restored.pending_player_level(0)
+		runner.check(restored.confirm_upgrades(["sht"]), "claim individual rewards")
+		runner.check((restored.user().players[0] as PlayerData).stat("sht") == mini(before + earned, C.STAT_MAX), "individual amount applied")
+		runner.check(not restored.confirm_upgrades(["sht"]), "no duplicate reward")

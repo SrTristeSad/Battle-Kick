@@ -86,6 +86,45 @@ static func pressure_target(p: SimPlayer, ordinary: Vector2) -> Vector2:
 	return p.pos + offset
 
 
+# Guard is an explicit player action. Evaluate the space around the
+# carrier against every nearby active rival rather than the nearest one
+# alone. Never change the carrier's position or enlarge the shield radius.
+static func shield_target(p: SimPlayer, threats: Array[Vector2], current: Vector2, field_limit: Vector2) -> Vector2:
+	var facing := p.facing.normalized()
+	if facing.is_zero_approx():
+		facing = Vector2.RIGHT
+	var prior := current - p.pos
+	var continuity := prior.normalized() if prior.length() >= ARC_MIN_RADIUS and prior.length() <= C.CONTROL_BALL_MAX_REACH else Vector2.ZERO
+	var directions: Array[Vector2] = [facing]
+	if not threats.is_empty():
+		if not continuity.is_zero_approx():
+			directions.append(continuity)
+		for rival in threats:
+			var away := (p.pos - rival).normalized()
+			if not away.is_zero_approx():
+				directions.append(away)
+	for i in range(1, 16):
+		directions.append(facing.rotated(float(i) * TAU / 16.0))
+	var best := (p.pos + facing * C.STREET_SHIELD_OFFSET).clamp(-field_limit, field_limit)
+	var best_score := -INF
+	for direction in directions:
+		var candidate := p.pos + direction * C.STREET_SHIELD_OFFSET
+		if absf(candidate.x) > field_limit.x or absf(candidate.y) > field_limit.y:
+			continue
+		var clearance := 0.0 if threats.is_empty() else INF
+		for rival in threats:
+			clearance = minf(clearance, candidate.distance_to(rival))
+		# The worst-exposed foot dominates. A small continuity preference
+		# avoids alternating equivalent feet when rivals have similar distance.
+		var score := clearance + 0.08 * direction.dot(facing)
+		if not threats.is_empty():
+			score += 0.10 * direction.dot(continuity)
+		if score > best_score + 0.00001:
+			best_score = score
+			best = candidate
+	return best
+
+
 static func arc_follow(current: Vector2, target_position: Vector2, carrier: Vector2, velocity: Vector2, ordinary: Vector2, dt: float) -> Vector2:
 	# For a large direction change, transport the old touch with the
 	# runner and guide it around the feet instead of directly through

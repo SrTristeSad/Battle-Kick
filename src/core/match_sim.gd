@@ -2119,14 +2119,20 @@ func _street_dribble_target(p: SimPlayer) -> Vector2:
 	# foot position instead of pushing it through the curb at a narrow corner.
 	var threat: SimPlayer = null
 	var nearest := C.STREET_SHIELD_THREAT
+	var human_guard := p.human >= 0 and phase == C.PH_PLAY and not penalty_lock
+	var nearby: Array[Vector2] = []
 	for obj in team_players(1 - p.team):
 		var rival := obj as SimPlayer
 		if not rival.can_act():
 			continue
 		var distance := rival.pos.distance_to(p.pos)
+		if human_guard and distance < C.STREET_SHIELD_THREAT:
+			nearby.append(rival.pos)
 		if distance < nearest:
 			nearest = distance
 			threat = rival
+	if human_guard:
+		return DribbleControl.shield_target(p, nearby, ball_flat(), Vector2(half_length() - C.BALL_R, half_width() - C.BALL_R))
 	if threat == null:
 		return p.pos + p.facing * C.STREET_SHIELD_OFFSET
 	var away := (p.pos - threat.pos).normalized()
@@ -2242,8 +2248,15 @@ func _keep_ball_with_owner() -> void:
 			return
 	target.x = clampf(target.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
 	target.y = clampf(target.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
-	# Do not modify the existing shielding, skill, wind-up or set-piece rules.
-	if (controlled_run and p.skill_t <= 0.0 and not is_shielding(p) and not penalty_lock) or chest_control:
+	# A manual shield uses the same bounded foot correction as ordinary
+	# dribbling, including the around-the-body arc on large direction changes.
+	# Keep AI guarding, special techniques, kick wind-up and set pieces intact.
+	if controlled_run and is_shielding(p) and p.skill_t <= 0.0 and not penalty_lock:
+		var next := controlled_ball_step(ball_flat(), target, p.pos, p.vel)
+		next = DribbleControl.arc_follow(ball_flat(), target, p.pos, p.vel, next, C.TICK)
+		ball.pos.x = clampf(next.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
+		ball.pos.z = clampf(next.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
+	elif (controlled_run and p.skill_t <= 0.0 and not is_shielding(p) and not penalty_lock) or chest_control:
 		var next := controlled_ball_step(ball_flat(), target, p.pos, p.vel)
 		if footwork and not chest_control:
 			next = DribbleControl.arc_follow(ball_flat(), target, p.pos, p.vel, next, C.TICK)

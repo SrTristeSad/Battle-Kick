@@ -126,3 +126,72 @@ func test_turn_lean_is_bounded_and_footwork_clears_on_transfer() -> void:
 	view.reset_presentation()
 	runner.check(view.run_lean == 0.0 and not view.facing_sample_valid, "replay cannot inherit lean")
 	view.free()
+
+
+func test_manual_street_shield_protects_against_more_than_nearest_rival() -> void:
+	for side: float in [-1.0, 1.0]:
+		var sim := _sim(C.FIELD_STREET)
+		var p := sim.players[1] as SimPlayer
+		var a := sim.players[7] as SimPlayer
+		var b := sim.players[8] as SimPlayer
+		p.pos = Vector2.ZERO
+		p.facing = Vector2(side, 0.0)
+		p.blocking = true
+		a.pos = Vector2(side * 0.80, 0.0)
+		b.pos = Vector2(-side * 1.05, 0.0)
+		sim.ball.pos = C.v3(p.facing * C.STREET_SHIELD_OFFSET, C.BALL_R)
+		var legacy := -p.facing * C.STREET_SHIELD_OFFSET
+		var target := sim._street_dribble_target(p)
+		var old_clearance := minf(legacy.distance_to(a.pos), legacy.distance_to(b.pos))
+		var clearance := minf(target.distance_to(a.pos), target.distance_to(b.pos))
+		runner.check(clearance > old_clearance + 0.15, "shield considers the second marker instead of exposing ball behind carrier")
+		runner.check(is_equal_approx(target.distance_to(p.pos), C.STREET_SHIELD_OFFSET) and absf(target.y) > 0.25, "uses a lateral foot with unchanged reach")
+		runner.check(sim._street_steal_multiplier(p, a, a.pos) == 1.0, "an exposed ball remains vulnerable")
+		b.set_state(C.ST_DOWN, 1.0)
+		var single := sim._street_dribble_target(p)
+		runner.check(single.x * side < -0.30, "downed marker no longer determines shield foot")
+		p.human = -1
+		b.set_state(C.ST_RUN, 0.0)
+		var ai_target := sim._street_dribble_target(p)
+		runner.check(ai_target.is_equal_approx(legacy), "AI retains original nearest-marker rule")
+
+
+func test_manual_street_shield_arc_keeps_ball_outside_body_and_no_free_reward() -> void:
+	for side: float in [-1.0, 1.0]:
+		var sim := _sim(C.FIELD_STREET)
+		var p := sim.players[1] as SimPlayer
+		var rival := sim.players[7] as SimPlayer
+		p.pos = Vector2.ZERO
+		p.facing = Vector2(side, 0.0)
+		p.vel = Vector2.ZERO
+		p.blocking = true
+		rival.pos = p.facing * 1.0
+		sim.ball.pos = C.v3(p.facing * C.STREET_SHIELD_OFFSET, C.BALL_R)
+		var touch := sim.touch_id
+		var resource := p.resistance
+		var energy := p.power_energy
+		for i in 24:
+			sim._keep_ball_with_owner()
+			var offset := sim.ball_flat() - p.pos
+			runner.check(offset.length() >= DribbleControl.ARC_MIN_RADIUS - 0.001 and offset.length() <= C.CONTROL_BALL_MAX_REACH, "guard changes foot around body inside normal reach")
+			runner.check(sim.ball.owner == p.index and sim.touch_id == touch and p.pos == Vector2.ZERO and p.vel == Vector2.ZERO, "no free move or possession event")
+		runner.check(sim.ball_flat().dot(p.facing) < -0.30, "ball eventually reaches protected foot")
+		runner.check(p.resistance == resource and p.power_energy == energy and p.skill_t == 0.0, "no invented skill cost or power gain")
+
+
+func test_manual_shield_legal_foot_near_curbs_and_no_threat() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	var p := sim.players[1] as SimPlayer
+	var limit := Vector2(sim.half_length() - C.BALL_R, sim.half_width() - C.BALL_R)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			p.pos = Vector2(sx * (sim.half_length() - C.PLAYER_R), sz * (sim.half_width() - C.PLAYER_R))
+			p.facing = Vector2(sx, sz).normalized()
+			var threats: Array[Vector2] = [p.pos - Vector2(sx, sz)]
+			var target := DribbleControl.shield_target(p, threats, p.pos + p.facing * 0.43, limit)
+			runner.check(absf(target.x) <= limit.x and absf(target.y) <= limit.y, "guard selects legal foot at corners")
+			runner.check(is_equal_approx(target.distance_to(p.pos), C.STREET_SHIELD_OFFSET), "legal candidate preserves normal shield radius")
+	p.pos = Vector2.ZERO
+	p.facing = Vector2.RIGHT
+	var empty: Array[Vector2] = []
+	runner.check(DribbleControl.shield_target(p, empty, Vector2.LEFT * 0.48, limit).is_equal_approx(Vector2.RIGHT * C.STREET_SHIELD_OFFSET), "without marker no unnecessary protection bias")

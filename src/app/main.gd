@@ -253,6 +253,13 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 	if field == C.FIELD_STREET and (mv.arena.street_identity == null or mv.arena.street_identity.get_node_or_null("StreetArchitecture") == null):
 		_smoke_fail("street identity missing")
 		return
+	var audience := mv.arena.street_identity.get_node_or_null("NeighborhoodSpectators") as MultiMeshInstance3D if field == C.FIELD_STREET else mv.arena.court_identity.get_node_or_null("ArenaSpectators") as MultiMeshInstance3D
+	if audience == null or audience.multimesh.instance_count <= 0 or not mv.arena.detailed_crowd:
+		_smoke_fail("detailed spectators missing")
+		return
+	if field == C.FIELD_STREET and audience.multimesh.instance_count > (SpectatorBatch.STREET_LOW_BUDGET if use_touch else SpectatorBatch.STREET_BUDGET):
+		_smoke_fail("street audience exceeds graphics budget")
+		return
 	if field == C.FIELD_STREET and (mv.arena.neighborhood_models.is_empty() or mv.traffic_car == null or mv.second_traffic_car == null or mv.arena.surface_detail == null):
 		_smoke_fail("street presentation incomplete")
 		return

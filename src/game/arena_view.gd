@@ -6,6 +6,11 @@ extends Node3D
 var crowd_mat: ShaderMaterial
 var near_stand: Node3D        # stand between the side cameras and the pitch
 var excitement := 0.0
+var crowd_reactions := Vector3.ZERO # home, away, neutral
+var crowd_time := 0.0
+var crowd_paused := false
+var crowd_traffic := false
+var detailed_crowd := false
 var nets: Array = []
 var _net_t := {}
 const NET_SETTLE_TIME := 3.0
@@ -33,6 +38,7 @@ var street_identity: Node3D
 var court_identity: Node3D
 var street_painted_surfaces := 0
 var court_spectators := 0
+var street_spectators := 0
 var front_wall_sections: Array[MeshInstance3D] = []
 const COURT_BLUE := Color("368998")
 const COURT_ZONE := Color("285c76")
@@ -72,6 +78,8 @@ func build(home: TeamData, away: TeamData, street_court: bool = false, field: in
 		_build_neighborhood()
 		_build_street_detail()
 		_build_street_identity()
+		if not (game and game.dbg("no_crowd")):
+			_build_street_spectators(home, away)
 	elif street:
 		_street_surroundings()
 		_build_court_identity(home, away, not (game and game.dbg("no_crowd")))
@@ -100,14 +108,61 @@ func _process(dt: float) -> void:
 			else:
 				_net_t[id] = elapsed
 				mat.set_shader_parameter("hit_t", elapsed)
+	if crowd_paused:
+		return
 	if excitement > 0.0:
 		excitement = maxf(0.0, excitement - dt * 0.35)
 		if crowd_mat:
 			crowd_mat.set_shader_parameter("excite", excitement)
+	if detailed_crowd and crowd_mat != null:
+		crowd_time = fmod(crowd_time + maxf(dt, 0.0), 3600.0)
+		crowd_mat.set_shader_parameter("crowd_time", crowd_time)
+		var before := crowd_reactions
+		var decay := dt * 0.35
+		crowd_reactions = Vector3(maxf(0.0, before.x - decay), maxf(0.0, before.y - decay), maxf(0.0, before.z - decay))
+		if before != crowd_reactions:
+			crowd_mat.set_shader_parameter("team_excite", crowd_reactions)
 
 
-func cheer(amount: float = 1.0) -> void:
-	excitement = clampf(maxf(excitement, amount), 0.0, 1.0)
+func cheer(amount: float = 1.0, team: int = -1) -> void:
+	var value := clampf(amount, 0.0, 1.0)
+	excitement = maxf(excitement, value)
+	if team == 0:
+		crowd_reactions.x = maxf(crowd_reactions.x, value)
+		crowd_reactions.y = minf(crowd_reactions.y, 0.16)
+	elif team == 1:
+		crowd_reactions.y = maxf(crowd_reactions.y, value)
+		crowd_reactions.x = minf(crowd_reactions.x, 0.16)
+	else:
+		crowd_reactions.x = maxf(crowd_reactions.x, value)
+		crowd_reactions.y = maxf(crowd_reactions.y, value)
+	crowd_reactions.z = maxf(crowd_reactions.z, value * 0.65)
+	if crowd_mat != null:
+		crowd_mat.set_shader_parameter("excite", excitement)
+		if detailed_crowd:
+			crowd_mat.set_shader_parameter("team_excite", crowd_reactions)
+
+
+func set_crowd_context(frozen: bool, traffic: bool) -> void:
+	crowd_paused = frozen
+	if traffic != crowd_traffic:
+		crowd_traffic = traffic
+		if detailed_crowd and crowd_mat != null:
+			crowd_mat.set_shader_parameter("traffic", 1.0 if traffic else 0.0)
+
+
+func _prepare_detailed_crowd() -> void:
+	if crowd_mat == null:
+		crowd_mat = SpectatorBatch.material()
+		detailed_crowd = true
+
+
+func _build_street_spectators(home: TeamData, away: TeamData) -> void:
+	var entries := SpectatorBatch.street_entries(home, away, hz, _low, surface_type)
+	_prepare_detailed_crowd()
+	var audience := SpectatorBatch.attach(street_identity, "NeighborhoodSpectators", entries, true, _low, crowd_mat)
+	if audience != null:
+		street_spectators = audience.multimesh.instance_count
 
 
 # ------------------------------------------------------------------ pitch
@@ -1280,8 +1335,7 @@ func _build_court_identity(home: TeamData, away: TeamData, fans: bool) -> void:
 	court_identity.name = "FutFightArenaIdentity"
 	add_child(court_identity)
 	var architecture := SceneryBatch.new()
-	var fan_positions := []
-	var fan_colors := []
+	var fan_entries: Array[Dictionary] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7123
 	for side in 2:
@@ -1298,8 +1352,10 @@ func _build_court_identity(home: TeamData, away: TeamData, fans: bool) -> void:
 				for seat in 13:
 					if rng.randf() < 0.18:
 						continue
-					fan_positions.append(Vector3(x - 4.65 + float(seat) * 0.775, height + 0.38, z))
-					fan_colors.append(team.color1.lerp(Color("8d9293"), rng.randf_range(0.12, 0.57)))
+					if _low and (seat + row) % 2 != 0:
+						continue
+					var shirt: Color = team.color1.lerp(Color("8d9293"), rng.randf_range(0.12, 0.57))
+					fan_entries.append(SpectatorBatch.entry(Vector3(x - 4.65 + float(seat) * 0.775, height + 0.12, z + 0.11), shirt, side, rng))
 		var back_z := -hz - 7.85
 		architecture.add_piece(Vector3(x, 1.91, back_z), Vector3(10.7, 0.10, 0.10), Color("252e36"))
 		for rail_x: float in [-5.1, 0.0, 5.1]:
@@ -1315,9 +1371,8 @@ func _build_court_identity(home: TeamData, away: TeamData, fans: bool) -> void:
 	architecture.add_piece(Vector3(0, 3.85, -hz - 9.15), Vector3(16.8, 0.38, 0.48), Color("364650"))
 	architecture.add_piece(Vector3(0, 3.66, -hz - 8.90), Vector3(16.5, 0.08, 0.055), COURT_EDGE)
 	architecture.attach(court_identity, "ArenaArchitecture")
-	if not fan_positions.is_empty():
-		_prepare_crowd_material()
-		var audience := _crowd_mesh(_fan_mesh(), fan_positions, fan_colors, rng)
-		audience.name = "ArenaSpectators"
-		court_spectators = audience.multimesh.instance_count
-		court_identity.add_child(audience)
+	if not fan_entries.is_empty():
+		_prepare_detailed_crowd()
+		var audience := SpectatorBatch.attach(court_identity, "ArenaSpectators", fan_entries, false, _low, crowd_mat)
+		if audience != null:
+			court_spectators = audience.multimesh.instance_count

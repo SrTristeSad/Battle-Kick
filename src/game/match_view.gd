@@ -501,7 +501,9 @@ func _handle_events() -> void:
 				if victim.human >= 0:
 					cam.shake = maxf(cam.shake, 0.25)
 			"save":
-				arena.cheer(0.4)
+				var keeper_index := int(e.get("by", -1))
+				var side := (sim.players[keeper_index] as SimPlayer).team if keeper_index >= 0 and keeper_index < sim.players.size() else -1
+				arena.cheer(0.4, side)
 			"catch":
 				(views[e["by"]] as PlayerView).catch_low = sim.ball.pos.y < 0.8 or prev_ball.y < 0.6
 			"foul":
@@ -532,7 +534,7 @@ func _handle_events() -> void:
 						who += " (gol contra)"
 				var headline := "GOL CONTRA" if bool(e["own"]) else ("GOL DE OURO!" if bool(e.get("overtime", false)) else ("GOL DECISIVO!" if bool(e.get("late_lead", false)) else "GOL!"))
 				hud.flash(headline, "%s — %s" % [who, (sim.teams[team] as TeamData).name], 2.6)
-				arena.cheer(1.0)
+				arena.cheer(1.0, team)
 				cam.shake = 1.0
 				replay_pending = practice_coach == null and bool(cfg.get("replays", true))
 			"fulltime":
@@ -558,7 +560,7 @@ func _show_fulltime() -> void:
 	match_finale.skip_requested.connect(_finish_fulltime_presentation)
 	hud.root.hide()
 	var amount := 1.0 if MatchCelebration.champion(sim, cfg) else (0.65 if sim.winner() >= 0 else 0.20)
-	arena.cheer(amount)
+	arena.cheer(amount, sim.winner())
 	sfx.intro_reaction(amount)
 	_present_match_finale(0.0)
 
@@ -782,6 +784,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _process_body(dt: float) -> void:
+	arena.set_crowd_context(paused or in_replay, sim.phase == C.PH_TRAFFIC and not in_replay)
 	_device_check_t -= dt
 	if _device_check_t <= 0.0:
 		_device_check_t = 0.35

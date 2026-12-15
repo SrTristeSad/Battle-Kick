@@ -151,3 +151,56 @@ func test_user_tactics_do_not_leak_into_non_career_games() -> void:
 	var pair := TeamFactory.quick_pair(442)
 	reused.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}]})
 	runner.check(reused.club_style(0) == ClubTactics.BALANCED and reused.club_style(1) == ClubTactics.BALANCED, "reused simulator resets profiles")
+
+
+func test_live_tactical_switch_preserves_match_state_and_rebuilds_plan() -> void:
+	for opponent_side in 2:
+		var sim := _sim(ClubTactics.COUNTER, opponent_side, {"career_user_style": ClubTactics.BALANCED})
+		var user_side := 1 - opponent_side
+		var controller := int(sim.humans[0]["player"])
+		var carrier := sim.players[controller] as SimPlayer
+		carrier.pos = Vector2.ZERO
+		sim.ball.owner = controller
+		sim.ball.pos = C.v3(carrier.pos, C.BALL_R)
+		sim.ball.vel = Vector3.ZERO
+		sim._compute_chase_order()
+		sim._update_court_tactics(0.0)
+		var old_ball := sim.ball.pos
+		var old_clock := sim.clock
+		var old_score := sim.score.duplicate()
+		var old_rng := sim.rng.state
+		var old_positions: Array[Vector2] = []
+		for obj in sim.players:
+			old_positions.append((obj as SimPlayer).pos)
+		runner.check(sim.can_change_career_tactic() and sim.change_career_tactic(ClubTactics.POSSESSION), "live switch available in official career")
+		runner.check(sim.club_style(user_side) == ClubTactics.POSSESSION and sim.club_style(opponent_side) == ClubTactics.COUNTER, "only user profile changes")
+		runner.check(sim.court_support_targets.is_empty() and sim.court_mark_targets.is_empty() and sim._defense_roles_dirty, "stale tactical cache invalidated")
+		runner.check(sim.ball.pos == old_ball and sim.ball.owner == controller and sim.clock == old_clock and sim.score == old_score and sim.rng.state == old_rng, "ball, clock, score and RNG unchanged")
+		runner.check(int(sim.humans[0]["player"]) == controller, "manual player unchanged")
+		for i in sim.players.size():
+			runner.check((sim.players[i] as SimPlayer).pos == old_positions[i], "no player teleported")
+		sim._refresh_defense_after_input()
+		runner.check(sim.court_tactics_anchor == controller and not sim._defense_roles_dirty, "plan rebuilt using new strategy")
+		runner.check(sim.change_career_tactic(ClubTactics.POSSESSION) and sim.career_tactic_changes == 1, "reselect does not count twice")
+		runner.check(sim.change_career_tactic(ClubTactics.HIGH_PRESS) and sim.career_tactic_changes == 2, "second strategy accepted")
+
+
+func test_live_tactic_switch_rejects_invalid_and_noncareer() -> void:
+	var sim := _sim(ClubTactics.HIGH_PRESS, 1)
+	for invalid in [-1, 4, 1.5, "1", true, NAN]:
+		runner.check(not sim.change_career_tactic(invalid) and sim.career_tactic_changes == 0 and sim.career_user_style == ClubTactics.BALANCED, "invalid switch ignored")
+	sim.phase = C.PH_FULLTIME
+	runner.check(not sim.can_change_career_tactic() and not sim.change_career_tactic(ClubTactics.COUNTER), "finished game cannot change tactics")
+	for options in [{"career_opponent": -1}, {"practice": true}, {"drill_slot": 1}, {"field_type": C.FIELD_STREET}, {"humans": []}, {"humans": [{"id": 0, "team": 0}, {"id": 1, "team": 1}]}]:
+		var ordinary := _sim(ClubTactics.HIGH_PRESS, 1, options)
+		runner.check(not ordinary.can_change_career_tactic() and not ordinary.change_career_tactic(ClubTactics.COUNTER), "non-career mode cannot change tactics")
+
+
+func test_live_tactic_does_not_modify_saved_preference() -> void:
+	var c := Career.create(443)
+	c.set_user_tactic(ClubTactics.POSSESSION)
+	var sim := _sim(ClubTactics.HIGH_PRESS, 1, {"career_user_style": c.user_tactic()})
+	runner.check(sim.change_career_tactic(ClubTactics.COUNTER) and c.user_tactic() == ClubTactics.POSSESSION, "temporary instruction does not overwrite career preference")
+	var pair := TeamFactory.quick_pair(444)
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "career_opponent": 1, "career_user_style": c.user_tactic()})
+	runner.check(sim.career_user_style == ClubTactics.POSSESSION and sim.career_tactic_changes == 0, "new fixture starts with saved preference and zero switches")

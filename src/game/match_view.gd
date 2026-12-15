@@ -238,6 +238,8 @@ func _ready() -> void:
 	elif career_drill != null:
 		hud.configure_training(false)
 	hud.camera_requested.connect(_cycle_camera)
+	hud.tactic_requested.connect(_cycle_career_tactic)
+	hud.set_career_tactic_choice(sim.can_change_career_tactic(), sim.career_user_style)
 	hud.quit_requested.connect(_quit)
 	hud.continue_requested.connect(_continue)
 	hud.highlight_requested.connect(_play_highlight)
@@ -1553,6 +1555,17 @@ func _toggle_pause() -> void:
 	if touch != null:
 		touch.visible = human_device.values().has("touch") and not paused and sim.phase != C.PH_TRAFFIC
 	hud.show_pause(paused, _camera_name())
+
+
+func _cycle_career_tactic() -> void:
+	if sim == null or hud == null or not paused or done or in_replay or match_intro != null or match_finale != null:
+		return
+	var next := (sim.career_user_style + 1) % ClubTactics.NAMES.size()
+	if sim.change_career_tactic(next):
+		_clear_gameplay_inputs()
+		hud.set_career_tactic_choice(sim.can_change_career_tactic(), sim.career_user_style)
+		# Keep the menu and its focus intact. The saved pre-match preference
+		# remains unchanged; this instruction lasts only for this fixture.
 
 
 func _camera_name() -> String:

@@ -9,7 +9,7 @@ const TRADEOFFS := [
 	"Bloco recuado: protege o centro e acelera a transição, mas cede espaço na frente."
 ]
 var c: Career
-var selected := ClubTactics.BALANCED
+var selected: int = ClubTactics.BALANCED
 var detail: Label
 var status: Label
 
@@ -37,7 +37,7 @@ func _ready() -> void:
 		content.add_child(Screen.section("Próximo adversário"))
 		content.add_child(UiTheme.label("%s · %s · %s" % [opponent.name, opponent.formation, ClubTactics.title(style)], 21, UiTheme.TEXT))
 		content.add_child(UiTheme.label(ClubTactics.description(style), 17, UiTheme.MUTED))
-	content.add_child(UiTheme.label("A estratégia pode ser alterada antes de cada partida. Não custa sessões de treino nem altera o calendário.", 17, UiTheme.MUTED))
+	content.add_child(UiTheme.label("A estratégia salva inicia cada partida. Durante o jogo, alterne a tática no menu de pausa sem mudar a preferência salva. Não custa sessões de treino.", 17, UiTheme.MUTED))
 	footer.add_child(UiTheme.button("Voltar", back, 180))
 	footer.add_child(UiTheme.primary(UiTheme.button("Salvar estratégia", _apply, 240)))
 	_select_style(selected)

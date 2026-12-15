@@ -6,6 +6,7 @@ signal resume_requested
 signal replay_requested
 signal highlight_requested(id: int)
 signal camera_requested
+signal tactic_requested
 signal quit_requested
 signal continue_requested
 signal interruption_requested
@@ -52,6 +53,7 @@ var training_title: Label
 var training_text: Label
 var _training_success := false
 var cam_btn: Button
+var tactic_btn: Button
 var device_btn: Button
 var ft_panel: PanelContainer
 var ft_layer: ColorRect
@@ -623,6 +625,10 @@ func _build_pause() -> void:
 	device_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	device_btn.hide()
 	vb.add_child(device_btn)
+	tactic_btn = UiTheme.button("Tática", func(): tactic_requested.emit(), 340)
+	tactic_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tactic_btn.hide()
+	vb.add_child(tactic_btn)
 	vb.add_child(UiTheme.button(quit_text, func(): quit_requested.emit()))
 
 
@@ -632,6 +638,16 @@ func set_device_choice(dev: String, single: bool, can_cycle: bool) -> void:
 	device_btn.visible = single and (can_cycle or dev == "")
 	device_btn.text = "Controle: " + (InputRouter.device_label(dev) if dev != "" else "desconectado")
 	device_btn.disabled = not can_cycle and dev == ""
+
+
+func set_career_tactic_choice(enabled: bool, style: int = ClubTactics.BALANCED) -> void:
+	if tactic_btn == null:
+		return
+	tactic_btn.visible = enabled
+	tactic_btn.disabled = not enabled
+	if enabled:
+		tactic_btn.text = "Tática: " + ClubTactics.title(style) + "  ›"
+		tactic_btn.tooltip_text = ClubTactics.description(style) + " (pressione para alternar)"
 
 
 func set_quit_text(t: String) -> void:

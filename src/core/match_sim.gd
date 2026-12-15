@@ -23,7 +23,8 @@ var score := [0, 0]
 var kickoff_team := 0
 var difficulty := [1, 1]       # 0 easy .. 3 pro, per team
 var career_opponent := -1 # only official human career matches
-var career_user_style := ClubTactics.BALANCED
+var career_user_style: int = ClubTactics.BALANCED
+var career_tactic_changes := 0
 # Shared pacing for AI teammates in competitive human matches. Human
 # commands still use only the original athlete-specific resource limits.
 var ai_next_attack_tick := [0, 0]
@@ -206,6 +207,7 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 			"skills": 0, "powers": 0, "combat_hits": 0, "guards": 0, "shot_blocks": 0, "crosses": 0, "aerial_shots": 0})
 	career_opponent = -1
 	career_user_style = ClubTactics.BALANCED
+	career_tactic_changes = 0
 	humans.clear()
 	for h in opts.get("humans", []):
 		humans.append({"id": int(h["id"]), "team": int(h["team"]), "player": -1, "input": InputFrame.new(), "switch_cd": 0.0})
@@ -260,6 +262,25 @@ func club_style(team: int) -> int:
 	if team == career_opponent:
 		return ClubTactics.for_club((teams[team] as TeamData).id)
 	return career_user_style
+
+
+func can_change_career_tactic() -> bool:
+	return career_opponent in [0, 1] and field_type == C.FIELD_COURT and not practice and drill_slot < 0 and phase != C.PH_FULLTIME and team_has_human(1 - career_opponent) and not team_has_human(career_opponent)
+
+
+func change_career_tactic(style: Variant) -> bool:
+	if not can_change_career_tactic() or not ClubTactics.valid_style(style):
+		return false
+	var next := int(style)
+	if next == career_user_style:
+		return true
+	career_user_style = next
+	career_tactic_changes += 1
+	# Invalidate only tactical decisions. Do not touch physical state,
+	# in-flight passes, set pieces, control assignments or the match clock.
+	_clear_court_tactics()
+	_defense_roles_dirty = true
+	return true
 
 
 func team_has_human(team: int) -> bool:

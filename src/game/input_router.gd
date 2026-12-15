@@ -18,6 +18,9 @@ const KB := {
 var _prev := {}     # device -> {button: bool}
 var _pending := {}  # device -> edges accumulated since the last consume
 var _blocked := {}  # action buttons held across a pause, until physically released
+var _joy_sources := {}  # device -> action -> bitmask of physical bindings
+const JOY_PRIMARY := 1
+const JOY_ALTERNATE := 2
 const ACTION_BUTTONS := ["pass", "shoot", "lob", "aerial", "switch", "attack", "block", "power", "skill"]
 const JOY_BUTTON_ACTIONS := {
 	JOY_BUTTON_A: "pass", JOY_BUTTON_B: "shoot", JOY_BUTTON_X: "aerial",
@@ -137,20 +140,54 @@ func forget_device(dev: String) -> void:
 	_prev.erase(dev)
 	_pending.erase(dev)
 	_blocked.erase(dev)
+	_joy_sources.erase(dev)
 	VirtualPads.take_edges(dev)
 	if dev.begins_with("joy"):
 		_tilt_on.erase(int(dev.substr(3)))
 
 
 func queue_joy_button(dev: String, button: int, pressed: bool, gameplay: bool = true) -> void:
-	# Store actual button events too, for taps faster than the render loop.
+	# The mapped button and auxiliary touchpad may both select the same athlete.
 	var action: String = active_button_map().get(button, "")
-	if action == "" or (not gameplay and action != "pause"):
+	if action == "":
+		return
+	_queue_joy_source(dev, action, JOY_ALTERNATE if button == JOY_BUTTON_TOUCHPAD else JOY_PRIMARY, pressed, gameplay)
+
+
+func queue_joy_axis(dev: String, axis: int, value: float, gameplay: bool = true) -> void:
+	# Capture trigger taps between frames, just like physical buttons.
+	if axis == JOY_AXIS_TRIGGER_RIGHT:
+		_queue_joy_source(dev, "shoot", JOY_ALTERNATE, value > 0.5, gameplay)
+	elif axis == JOY_AXIS_TRIGGER_LEFT:
+		_queue_joy_source(dev, "block", JOY_ALTERNATE, value > 0.5, gameplay)
+
+
+func _queue_joy_source(dev: String, action: String, source: int, pressed: bool, gameplay: bool) -> void:
+	var sources: Dictionary = _joy_sources.get(dev, {})
+	var before: int = sources.get(action, 0)
+	var after: int = (before | source) if pressed else (before & ~source)
+	if before == after:
+		return
+	sources[action] = after
+	_joy_sources[dev] = sources
+	# Only the first binding pressed and last binding released produce edges.
+	if (before != 0) == (after != 0):
+		return
+	if not gameplay and action != "pause":
 		return
 	if (_blocked.get(dev, {}) as Dictionary).has(action):
 		return
+	var held_now := after != 0
 	var pending: Dictionary = _pending.get(dev, {})
-	pending[action + ("_p" if pressed else "_r")] = true
+	pending[action + ("_p" if held_now else "_r")] = true
+	# Physics can consume an event before the next render poll. Keep both the
+	# cached held state and edge baseline current so polling cannot repeat it.
+	var held: Dictionary = pending.get("held", {})
+	if not held.is_empty():
+		held[action] = held_now
+	var prev: Dictionary = _prev.get(dev, {})
+	if not prev.is_empty():
+		prev[action] = held_now
 	_pending[dev] = pending
 
 
@@ -244,6 +281,7 @@ func _held(dev: String) -> Dictionary:
 	elif dev.begins_with("joy"):
 		var id := int(dev.substr(3))
 		if not Input.get_connected_joypads().has(id):
+			_joy_sources.erase(dev)
 			h["move"] = Vector2.ZERO
 			return h
 		var dead := float(Game.settings.get("pad_deadzone", 0.20))
@@ -253,11 +291,19 @@ func _held(dev: String) -> Dictionary:
 		if dpad != Vector2.ZERO:
 			mv = dpad.normalized()
 		var actions := active_button_map()
+		var sources := {}
 		for button in actions:
 			if Input.is_joy_button_pressed(id, button):
-				h[actions[button]] = true
-		h["shoot"] = h["shoot"] or Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.5
-		h["block"] = Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT) > 0.5
+				var action: String = actions[button]
+				var source := JOY_ALTERNATE if button == JOY_BUTTON_TOUCHPAD else JOY_PRIMARY
+				sources[action] = int(sources.get(action, 0)) | source
+		if Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.5:
+			sources["shoot"] = int(sources.get("shoot", 0)) | JOY_ALTERNATE
+		if Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT) > 0.5:
+			sources["block"] = JOY_ALTERNATE
+		for action in sources:
+			h[action] = true
+		_joy_sources[dev] = sources
 		# motion sensors (DualSense, DualShock 4, Switch Pro, Joy-Con): optional tilt steering
 		if Game.settings.get("pad_tilt", false) and mv == Vector2.ZERO:
 			mv = _joy_tilt(id)

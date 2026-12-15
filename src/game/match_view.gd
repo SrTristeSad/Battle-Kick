@@ -525,11 +525,17 @@ func _refresh_devices() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	var gameplay := not paused and not done and not in_replay and sim != null and sim.phase != C.PH_TRAFFIC
 	if event is InputEventJoypadButton:
 		var joy := event as InputEventJoypadButton
 		var dev := "joy%d" % joy.device
 		if devices.has(dev):
-			router.queue_joy_button(dev, joy.button_index, joy.pressed, not paused and not done)
+			router.queue_joy_button(dev, joy.button_index, joy.pressed, gameplay)
+	elif event is InputEventJoypadMotion:
+		var motion := event as InputEventJoypadMotion
+		var dev := "joy%d" % motion.device
+		if devices.has(dev):
+			router.queue_joy_axis(dev, motion.axis, motion.axis_value, gameplay)
 
 
 func _process_body(dt: float) -> void:

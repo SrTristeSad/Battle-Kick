@@ -84,3 +84,73 @@ func test_custom_layout_swaps_actions_and_routes_button_edges() -> void:
 	router.queue_joy_button("joy99", JOY_BUTTON_START, true)
 	runner.check(router.pause_pressed("joy99"), "pause remains available")
 	Game.settings["pad_buttons"] = old
+
+
+func test_overlapping_shot_bindings_release_only_after_last_source() -> void:
+	var old: Variant = Game.settings.get("pad_buttons", {})
+	Game.settings["pad_buttons"] = InputRouter.remap_pad({}, "shoot", JOY_BUTTON_A)
+	var router := InputRouter.new()
+	var dev := "joy99"
+	var convert := func(v: Vector2) -> Vector2: return v
+	router.poll([dev])
+	router.queue_joy_button(dev, JOY_BUTTON_A, true)
+	var f := router.consume(dev, convert)
+	runner.check(f.shoot_pressed and f.shoot_held and not f.shoot_released, "mapped button begins charge before render poll")
+	router.queue_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT, 0.9)
+	router.queue_joy_button(dev, JOY_BUTTON_A, false)
+	f = router.consume(dev, convert)
+	runner.check(f.shoot_held and not f.shoot_pressed and not f.shoot_released, "trigger preserves charge without a second shot")
+	router.queue_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT, 0.1)
+	f = router.consume(dev, convert)
+	runner.check(f.shoot_released and not f.shoot_held, "last binding releases charge")
+	router.poll([dev])
+	f = router.consume(dev, convert)
+	runner.check(not f.shoot_pressed and not f.shoot_released, "poll does not replay consumed edges")
+	Game.settings["pad_buttons"] = old
+
+
+func test_quick_trigger_and_menu_axis_events() -> void:
+	var router := InputRouter.new()
+	var dev := "joy99"
+	var convert := func(v: Vector2) -> Vector2: return v
+	router.poll([dev])
+	router.queue_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT, 0.8)
+	router.queue_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT, 0.95)
+	router.queue_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	var f := router.consume(dev, convert)
+	runner.check(f.shoot_pressed and f.shoot_released and not f.shoot_held, "trigger tap between frames is retained")
+	router.queue_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT, 0.9, false)
+	router.queue_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT, 0.0, false)
+	f = router.consume(dev, convert)
+	runner.check(not f.shoot_pressed and not f.shoot_released, "triggers in menus do not queue shots")
+	router.queue_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT, 0.9)
+	f = router.consume(dev, convert)
+	runner.check(f.block_held, "defense responds before next render poll")
+	router.queue_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT, 0.0)
+	f = router.consume(dev, convert)
+	runner.check(not f.block_held, "defense releases immediately")
+
+
+func test_overlapping_switch_bindings_and_device_reset() -> void:
+	var old: Variant = Game.settings.get("pad_buttons", {})
+	Game.settings["pad_buttons"] = InputRouter.default_pad_bindings()
+	var router := InputRouter.new()
+	var dev := "joy99"
+	var convert := func(v: Vector2) -> Vector2: return v
+	router.poll([dev])
+	router.queue_joy_button(dev, JOY_BUTTON_RIGHT_SHOULDER, true)
+	var f := router.consume(dev, convert)
+	runner.check(f.switch_pressed and f.switch_held, "shoulder switches athlete")
+	router.queue_joy_button(dev, JOY_BUTTON_TOUCHPAD, true)
+	router.queue_joy_button(dev, JOY_BUTTON_RIGHT_SHOULDER, false)
+	f = router.consume(dev, convert)
+	runner.check(not f.switch_pressed and f.switch_held, "second switch binding does not repeat action")
+	router.queue_joy_button(dev, JOY_BUTTON_TOUCHPAD, false)
+	f = router.consume(dev, convert)
+	runner.check(not f.switch_held, "last switch source releases")
+	router.queue_joy_button(dev, JOY_BUTTON_TOUCHPAD, true)
+	router.forget_device(dev)
+	router.poll([dev])
+	f = router.consume(dev, convert)
+	runner.check(not f.switch_pressed and not f.switch_held, "disconnection clears aggregate source state")
+	Game.settings["pad_buttons"] = old

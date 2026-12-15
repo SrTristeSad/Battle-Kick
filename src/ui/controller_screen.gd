@@ -37,10 +37,11 @@ func _ready() -> void:
 	link.start_client()
 	pad = TouchControls.new()
 	pad.device = "remote"
+	pad.street_combat = true
 	add_child(pad)
 	pad.pause_pressed.connect(func():
 		VirtualPads.set_button("remote", "pause", true)
-		get_tree().create_timer(0.15).timeout.connect(func(): VirtualPads.set_button("remote", "pause", false)))
+		VirtualPads.set_button("remote", "pause", false))
 	DisplayServer.screen_set_keep_on(true)
 
 
@@ -48,6 +49,12 @@ func _process(_dt: float) -> void:
 	if link.host_ip != "":
 		status.text = "Conectado a %s (%s)" % [link.host_name, link.host_ip]
 		status.add_theme_color_override("font_color", UiTheme.ACCENT)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if pad != null:
+			pad.reset_input()
 
 
 func _exit_tree() -> void:

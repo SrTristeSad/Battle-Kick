@@ -15,6 +15,9 @@ var field_i := C.FIELD_COURT
 var selected_field := -1
 var home_info: Label
 var away_info: Label
+var control_rows: VBoxContainer
+var _known_devices: Array = []
+var _check_t := 0.0
 
 const LENGTHS := [120.0, 180.0, 300.0, 600.0]
 const LENGTH_NAMES := ["2 min", "3 min", "5 min", "10 min"]
@@ -61,11 +64,10 @@ func _ready() -> void:
 		away_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		right.add_child(away_info)
 	content.add_child(Screen.section("Controles"))
-	var devs := InputRouter.connected_devices()
-	for dev in devs:
-		assign[dev] = 1 if dev == InputRouter.default_device() else 0
-		var sides := ["CPU", "Casa"] if practice else ["CPU", "Casa", "Visitante"]
-		content.add_child(Screen.cycler(InputRouter.device_label(dev), sides, assign[dev], func(i): assign[dev] = i))
+	control_rows = VBoxContainer.new()
+	control_rows.add_theme_constant_override("separation", 8)
+	content.add_child(control_rows)
+	_refresh_devices(true)
 	content.add_child(Screen.section("Partida"))
 	if selected_field < 0:
 		content.add_child(Screen.cycler("Campo", C.FIELD_NAMES, field_i, func(i):
@@ -80,6 +82,50 @@ func _ready() -> void:
 	footer.add_child(UiTheme.button("Voltar", back, 160))
 	_refresh()
 	focus_first()
+
+
+func _process(dt: float) -> void:
+	_check_t -= dt
+	if _check_t <= 0.0:
+		_check_t = 0.5
+		_refresh_devices()
+
+
+func _refresh_devices(first: bool = false) -> void:
+	var available := InputRouter.connected_devices()
+	if not first and available == _known_devices:
+		return
+	var previous := assign.duplicate()
+	var focused := get_viewport().gui_get_focus_owner()
+	var refocus := focused != null and control_rows.is_ancestor_of(focused)
+	_known_devices = available
+	assign.clear()
+	for dev in available:
+		assign[dev] = int(previous.get(dev, 0))
+	if first:
+		var preferred := InputRouter.default_device()
+		if assign.has(preferred):
+			assign[preferred] = 1
+	else:
+		# Preserve explicit team assignments, only replace an unplugged device.
+		for old in previous:
+			if int(previous[old]) <= 0 or available.has(old):
+				continue
+			var occupied: Array = []
+			for dev in assign:
+				if int(assign[dev]) > 0:
+					occupied.append(dev)
+			var next := InputRouter.replacement_device(available, occupied, OS.has_feature("mobile"))
+			if next != "":
+				assign[next] = previous[old]
+	for child in control_rows.get_children():
+		control_rows.remove_child(child)
+		child.queue_free()
+	var sides := ["CPU", "Casa"] if practice else ["CPU", "Casa", "Visitante"]
+	for dev in available:
+		control_rows.add_child(Screen.cycler(InputRouter.device_label(dev), sides, assign[dev], func(i): assign[dev] = i))
+	if refocus:
+		focus_first()
 
 
 func _refresh() -> void:

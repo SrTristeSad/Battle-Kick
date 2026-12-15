@@ -20,9 +20,9 @@ func test_ball_has_32_real_panels_and_shared_meshes() -> void:
 	var court := FootballArt.mesh_for(C.FIELD_COURT)
 	var road := FootballArt.mesh_for(C.FIELD_STREET)
 	runner.check(court != road and court == FootballArt.mesh_for(C.FIELD_COURT), "mode colours cached separately")
-	for mesh in [court, road]:
+	for mesh: ArrayMesh in [court, road]:
 		runner.check(mesh.get_surface_count() == 1, "one draw surface")
-		var arrays := mesh.surface_get_arrays(0)
+		var arrays: Array = mesh.surface_get_arrays(0)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 		runner.check(vertices.size() == colours.size() and vertices.size() > 0, "mesh colour attributes")
@@ -53,7 +53,7 @@ func test_cloth_tailoring_preserves_rig_and_foot_contact() -> void:
 			break
 	runner.check(body != null and player.skel.get_bone_count() > 0 and player.anim.has_animation("Kick_Shot"), "football rig and animations preserved")
 	if body != null:
-		var arrays := body.surface_get_arrays(0)
+		var arrays: Array = body.surface_get_arrays(0)
 		runner.check(not arrays[Mesh.ARRAY_BONES].is_empty() and not arrays[Mesh.ARRAY_WEIGHTS].is_empty(), "skinning retained")
 	player.free()
 

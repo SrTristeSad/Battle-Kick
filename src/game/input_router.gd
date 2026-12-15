@@ -19,6 +19,77 @@ var _prev := {}     # device -> {button: bool}
 var _pending := {}  # device -> edges accumulated since the last consume
 var _blocked := {}  # action buttons held across a pause, until physically released
 const ACTION_BUTTONS := ["pass", "shoot", "lob", "aerial", "switch", "attack", "block", "power", "skill"]
+const JOY_BUTTON_ACTIONS := {
+	JOY_BUTTON_A: "pass", JOY_BUTTON_B: "shoot", JOY_BUTTON_X: "aerial",
+	JOY_BUTTON_Y: "lob", JOY_BUTTON_LEFT_SHOULDER: "skill",
+	JOY_BUTTON_RIGHT_SHOULDER: "switch", JOY_BUTTON_TOUCHPAD: "switch",
+	JOY_BUTTON_START: "pause", JOY_BUTTON_RIGHT_STICK: "attack",
+	JOY_BUTTON_LEFT_STICK: "power",
+}
+
+
+static func install_menu_bindings() -> void:
+	# Explicit bindings for menu focus on both platforms. Keep existing
+	# keyboard, mouse and engine defaults, without duplicate mappings.
+	var buttons := {"ui_accept": JOY_BUTTON_A, "ui_cancel": JOY_BUTTON_B,
+		"ui_up": JOY_BUTTON_DPAD_UP, "ui_down": JOY_BUTTON_DPAD_DOWN,
+		"ui_left": JOY_BUTTON_DPAD_LEFT, "ui_right": JOY_BUTTON_DPAD_RIGHT}
+	for action in buttons:
+		var ev := InputEventJoypadButton.new()
+		ev.device = -1
+		ev.button_index = buttons[action]
+		if not InputMap.action_has_event(action, ev):
+			InputMap.action_add_event(action, ev)
+	var axes := {"ui_left": [JOY_AXIS_LEFT_X, -1.0], "ui_right": [JOY_AXIS_LEFT_X, 1.0],
+		"ui_up": [JOY_AXIS_LEFT_Y, -1.0], "ui_down": [JOY_AXIS_LEFT_Y, 1.0]}
+	for action in axes:
+		var ev := InputEventJoypadMotion.new()
+		ev.device = -1
+		ev.axis = axes[action][0]
+		ev.axis_value = axes[action][1]
+		if not InputMap.action_has_event(action, ev):
+			InputMap.action_add_event(action, ev)
+
+
+static func controller_stick(raw: Vector2, deadzone: float = 0.20) -> Vector2:
+	# Radial deadzone removes stick drift and preserves the full usable range.
+	var dead := clampf(deadzone, 0.05, 0.40)
+	var length := raw.length()
+	if length <= dead:
+		return Vector2.ZERO
+	return raw.normalized() * clampf((length - dead) / (1.0 - dead), 0.0, 1.0)
+
+
+static func replacement_device(available: Array, occupied: Array, mobile: bool) -> String:
+	var order: Array = ["touch", "kb1", "kb2"] if mobile else ["kb1", "kb2", "touch"]
+	for dev in available:
+		if not order.has(dev):
+			order.append(dev)
+	for dev in order:
+		if available.has(dev) and not occupied.has(dev):
+			return str(dev)
+	return ""
+
+
+func forget_device(dev: String) -> void:
+	_prev.erase(dev)
+	_pending.erase(dev)
+	_blocked.erase(dev)
+	VirtualPads.take_edges(dev)
+	if dev.begins_with("joy"):
+		_tilt_on.erase(int(dev.substr(3)))
+
+
+func queue_joy_button(dev: String, button: int, pressed: bool, gameplay: bool = true) -> void:
+	# Store actual button events too, for taps faster than the render loop.
+	var action: String = JOY_BUTTON_ACTIONS.get(button, "")
+	if action == "" or (not gameplay and action != "pause"):
+		return
+	if (_blocked.get(dev, {}) as Dictionary).has(action):
+		return
+	var pending: Dictionary = _pending.get(dev, {})
+	pending[action + ("_p" if pressed else "_r")] = true
+	_pending[dev] = pending
 
 
 static func connected_devices() -> Array:
@@ -26,8 +97,7 @@ static func connected_devices() -> Array:
 	if not OS.has_feature("mobile") or DisplayServer.has_hardware_keyboard():
 		out.append_array(["kb1", "kb2"])
 	for j in Input.get_connected_joypads():
-		if j < 4:
-			out.append("joy%d" % j)
+		out.append("joy%d" % j)
 	if VirtualPads.touch_available():
 		out.append("touch")
 	if not OS.has_feature("mobile"):
@@ -79,6 +149,9 @@ func _held(dev: String) -> Dictionary:
 		h["power"] = Input.is_physical_key_pressed(KEY_R if dev == "kb1" else KEY_KP_7)
 		h["skill"] = Input.is_physical_key_pressed(KEY_SHIFT if dev == "kb1" else KEY_KP_8)
 	elif dev == "touch" or dev.begins_with("remote"):
+		if dev.begins_with("remote") and not VirtualPads.remote_input_available(dev):
+			h["move"] = Vector2.ZERO
+			return h
 		var pad := VirtualPads.get_pad(dev)
 		mv = pad["move"]
 		for b in ["pass", "shoot", "lob", "aerial", "switch", "pause"]:
@@ -108,28 +181,20 @@ func _held(dev: String) -> Dictionary:
 		h["skill"] = Input.is_physical_key_pressed(KEY_E)
 	elif dev.begins_with("joy"):
 		var id := int(dev.substr(3))
-		mv = Vector2(Input.get_joy_axis(id, JOY_AXIS_LEFT_X), Input.get_joy_axis(id, JOY_AXIS_LEFT_Y))
-		if mv.length() < 0.22:
-			mv = Vector2.ZERO
-		if Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_LEFT):
-			mv.x = -1
-		if Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_RIGHT):
-			mv.x = 1
-		if Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_UP):
-			mv.y = -1
-		if Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_DOWN):
-			mv.y = 1
-		h["pass"] = Input.is_joy_button_pressed(id, JOY_BUTTON_A)
-		h["shoot"] = Input.is_joy_button_pressed(id, JOY_BUTTON_B) or Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.5
-		h["aerial"] = Input.is_joy_button_pressed(id, JOY_BUTTON_X)
-		h["lob"] = Input.is_joy_button_pressed(id, JOY_BUTTON_Y)
-		h["skill"] = Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_SHOULDER)
-		h["switch"] = Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_SHOULDER) \
-			or Input.is_joy_button_pressed(id, JOY_BUTTON_TOUCHPAD)
-		h["pause"] = Input.is_joy_button_pressed(id, JOY_BUTTON_START)
-		h["attack"] = Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_STICK)
+		if not Input.get_connected_joypads().has(id):
+			h["move"] = Vector2.ZERO
+			return h
+		var dead := float(Game.settings.get("pad_deadzone", 0.20))
+		mv = controller_stick(Vector2(Input.get_joy_axis(id, JOY_AXIS_LEFT_X), Input.get_joy_axis(id, JOY_AXIS_LEFT_Y)), dead)
+		var dpad := Vector2(float(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_RIGHT)) - float(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_LEFT)),
+			float(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_DOWN)) - float(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_UP)))
+		if dpad != Vector2.ZERO:
+			mv = dpad.normalized()
+		for button in JOY_BUTTON_ACTIONS:
+			if Input.is_joy_button_pressed(id, button):
+				h[JOY_BUTTON_ACTIONS[button]] = true
+		h["shoot"] = h["shoot"] or Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.5
 		h["block"] = Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT) > 0.5
-		h["power"] = Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_STICK)
 		# motion sensors (DualSense, DualShock 4, Switch Pro, Joy-Con): optional tilt steering
 		if Game.settings.get("pad_tilt", false) and mv == Vector2.ZERO:
 			mv = _joy_tilt(id)
@@ -145,7 +210,9 @@ func poll(devices: Array) -> void:
 		var pend: Dictionary = _pending.get(dev, {})
 		# Preserve touch/remote taps that begin and end between rendered frames.
 		if dev == "touch" or str(dev).begins_with("remote"):
-			pend.merge(VirtualPads.take_edges(dev), true)
+			var edges := VirtualPads.take_edges(dev)
+			if dev == "touch" or VirtualPads.remote_input_available(dev):
+				pend.merge(edges, true)
 		var blocked: Dictionary = _blocked.get(dev, {})
 		for b in ACTION_BUTTONS:
 			if blocked.has(b):

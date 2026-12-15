@@ -29,7 +29,10 @@ func _ready() -> void:
 	var szs := ["Pequeno", "Médio", "Grande", "Extra grande"]
 	var szv := [0.8, 1.0, 1.2, 1.4]
 	content.add_child(Screen.cycler("Tamanho dos botões", szs, _nearest(szv, float(st.get("touch_size", 1.0))), func(i): _setv("touch_size", szv[i])))
-	content.add_child(Screen.cycler("Movimentação por toque", ["Direcional virtual", "Inclinar celular"], 1 if st.get("steering", "stick") == "tilt" else 0, func(i): _setv("steering", "tilt" if i == 1 else "stick")))
+	var steering_modes := ["stick", "fixed", "tilt"]
+	content.add_child(Screen.cycler("Movimentação por toque", ["Flutuante", "Fixo", "Inclinar celular"], maxi(0, steering_modes.find(st.get("steering", "stick"))), func(i): _setv("steering", steering_modes[i])))
+	var dead_values := [0.10, 0.15, 0.20, 0.25, 0.30, 0.35]
+	content.add_child(Screen.cycler("Zona morta do analógico", ["10%", "15%", "20%", "25%", "30%", "35%"], _nearest(dead_values, float(st.get("pad_deadzone", 0.20))), func(i): _setv("pad_deadzone", dead_values[i])))
 	content.add_child(Screen.cycler("Movimento do controle", ["Desativado", "Ativado"], 1 if st.get("pad_tilt", false) else 0, func(i): _setv("pad_tilt", i == 1)))
 	content.add_child(Screen.cycler("Celular como controle (Wi-Fi)", ["Ativado", "Desativado"], 0 if st.get("phone_link", true) else 1, func(i):
 		_setv("phone_link", i == 0)
@@ -44,7 +47,7 @@ func _ready() -> void:
 		["", "Teclado 1", "Teclado 2", "Controle"],
 		["Mover", "W A S D", "Setas", "Analógico esquerdo"],
 		["Passe", "E / J", ",", "A"],
-		["Chute / carrinho", "K, Espaço", ".", "B"],
+		["Chute / carrinho", "K, Espaço", ".", "B / RT"],
 		["Passe alto", "X / L", "/", "Y"],
 		["Voleio / bicicleta", "V / I", ";", "X"],
 		["Trocar jogador", "Q", "'", "RB"],

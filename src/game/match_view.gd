@@ -18,6 +18,8 @@ var router := InputRouter.new()
 var touch: TouchControls
 var devices: Array = []
 var human_device := {}       # human id -> device
+var _device_check_t := 0.0
+var _available_devices: Array = []
 
 var paused := false
 var in_replay := false
@@ -57,8 +59,7 @@ func _ready() -> void:
 		humans.append({"id": h["id"], "team": h["team"]})
 		human_device[int(h["id"])] = h["device"]
 		devices.append(h["device"])
-	if not devices.has("kb1") and not OS.has_feature("mobile"):
-		devices.append("kb1")   # Esc pauses even without a keyboard player
+	_rebuild_devices()
 	sim.setup(cfg["teams"][0], cfg["teams"][1], {
 		"seed": cfg.get("seed", randi()),
 		"length": cfg.get("length", 180.0),
@@ -123,16 +124,17 @@ func _ready() -> void:
 	cam.snap_to(sim.ball.pos)
 	hud = MatchHud.new()
 	add_child(hud)
-	hud.build(sim, cfg.get("title", "Partida"), [kits[0][0], kits[1][0]], devices.has("touch"))
+	hud.build(sim, cfg.get("title", "Partida"), [kits[0][0], kits[1][0]], VirtualPads.touch_available() or devices.has("touch"))
 	if cfg.has("quit_text"):
 		hud.set_quit_text(cfg["quit_text"])
 	hud.resume_requested.connect(_toggle_pause)
+	hud.device_requested.connect(_cycle_device)
 	hud.interruption_requested.connect(handle_back_request)
 	hud.replay_requested.connect(_manual_replay)
 	hud.camera_requested.connect(_cycle_camera)
 	hud.quit_requested.connect(_quit)
 	hud.continue_requested.connect(_continue)
-	if devices.has("touch"):
+	if VirtualPads.touch_available() or devices.has("touch"):
 		var layer := CanvasLayer.new()
 		layer.layer = 5
 		add_child(layer)
@@ -145,6 +147,9 @@ func _ready() -> void:
 				_end_replay()
 			elif not done:
 				_toggle_pause())
+		touch.visible = human_device.values().has("touch")
+	_available_devices = InputRouter.connected_devices()
+	_update_device_button()
 	sfx = Sfx.new()
 	add_child(sfx)
 	sfx.set_volume(float(Game.settings.get("volume", 0.8)) if Game else 0.8)
@@ -431,7 +436,86 @@ func _process(dt: float) -> void:
 		_prof_n = 0
 
 
+func _rebuild_devices() -> void:
+	devices.clear()
+	for dev in human_device.values():
+		if dev != "" and not devices.has(dev):
+			devices.append(dev)
+	if not OS.has_feature("mobile") and not devices.has("kb1"):
+		devices.append("kb1") # Escape remains available as an emergency pause.
+
+
+func _update_device_button() -> void:
+	if hud == null:
+		return
+	var single := human_device.size() == 1
+	var current: String = str(human_device.values()[0]) if single else ""
+	hud.set_device_choice(current, single, _available_devices.size() > 1)
+
+
+func _bind_device(human_id: int, next: String) -> void:
+	var old: String = human_device.get(human_id, "")
+	if old == next:
+		return
+	router.forget_device(old)
+	human_device[human_id] = next
+	router.forget_device(next)
+	_rebuild_devices()
+	_clear_gameplay_inputs()
+	if touch != null:
+		touch.visible = not paused and not done and human_device.values().has("touch") and sim.phase != C.PH_TRAFFIC
+	_update_device_button()
+
+
+func _cycle_device() -> void:
+	if not paused or done or human_device.size() != 1:
+		return
+	_available_devices = InputRouter.connected_devices()
+	if _available_devices.is_empty():
+		return
+	var id: int = int(human_device.keys()[0])
+	var current: String = human_device[id]
+	var index := _available_devices.find(current)
+	var next: String = str(_available_devices[(index + 1) % _available_devices.size()])
+	_bind_device(id, next)
+
+
+func _refresh_devices() -> void:
+	var available := InputRouter.connected_devices()
+	if available == _available_devices:
+		return
+	_available_devices = available
+	var changed := false
+	for id in human_device.keys():
+		var current: String = human_device[id]
+		if available.has(current):
+			continue
+		var occupied := human_device.values()
+		occupied.erase(current)
+		var next := InputRouter.replacement_device(available, occupied, OS.has_feature("mobile"))
+		if current != next:
+			_bind_device(int(id), next)
+			changed = true
+	_update_device_button()
+	if changed:
+		pause_from_app()
+		hud.flash("", "Controle alterado. Continue quando estiver pronto.", 2.0)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton:
+		var joy := event as InputEventJoypadButton
+		var dev := "joy%d" % joy.device
+		if devices.has(dev):
+			router.queue_joy_button(dev, joy.button_index, joy.pressed, not paused and not done)
+
+
 func _process_body(dt: float) -> void:
+	_device_check_t -= dt
+	if _device_check_t <= 0.0:
+		_device_check_t = 0.35
+		if not done:
+			_refresh_devices()
 	router.poll(devices)
 	var pause_edge := false
 	for dev in devices:
@@ -464,7 +548,7 @@ func _process_body(dt: float) -> void:
 	var bp := ball_view.mesh.position
 	var traffic_now := sim.phase == C.PH_TRAFFIC and not in_replay
 	if touch:
-		touch.visible = not paused and not done and not in_replay and not traffic_now
+		touch.visible = human_device.values().has("touch") and not paused and not done and not in_replay and not traffic_now
 	if paused or done or in_replay or traffic_now:
 		router.discard_actions(devices)
 	hud.update_interruption(in_replay and not done, traffic_now and not paused and not done)
@@ -732,10 +816,13 @@ func _toggle_pause() -> void:
 	if in_replay:
 		_end_replay()
 		return
+	if paused and human_device.values().has(""):
+		hud.flash("", "Conecte um controle para continuar.", 2.0)
+		return
 	paused = not paused
 	_clear_gameplay_inputs()
 	if touch != null:
-		touch.visible = not paused and sim.phase != C.PH_TRAFFIC
+		touch.visible = human_device.values().has("touch") and not paused and sim.phase != C.PH_TRAFFIC
 	hud.show_pause(paused, CameraRig.NAMES[cam.mode])
 
 

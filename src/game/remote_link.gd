@@ -4,11 +4,12 @@ extends Node
 ## Host (the game showing the match): answers discovery and maps up to 4 phones to
 ## devices "remote0".."remote3" in VirtualPads.
 ## Client (a phone in controller mode): finds a host by broadcast and streams its pad.
-## Packet: "OPBX" | u32 client id | i8 move x | i8 move y | u8 buttons.
+## Packet: "OPBX" | u32 client id | i8 move x | i8 move y | u16 buttons.
+## Receives legacy 11-byte packets too; their six original buttons retain their bits.
 
 const PORT := 47800
 const MAGIC := "OPBX"
-const BUTTONS := ["pass", "shoot", "lob", "aerial", "switch", "pause"]
+const BUTTONS := ["pass", "shoot", "lob", "aerial", "switch", "pause", "attack", "block", "power", "skill"]
 
 var is_host := true
 var udp := PacketPeerUDP.new()
@@ -48,8 +49,33 @@ func _process(dt: float) -> void:
 		return
 	if is_host:
 		_host_poll()
+		_expire_clients()
 	else:
 		_client_tick(dt)
+
+
+static func button_mask(pad: Dictionary, edges: Dictionary = {}) -> int:
+	var mask := 0
+	for i in BUTTONS.size():
+		var action: String = BUTTONS[i]
+		if pad.get(action, false) or edges.get(action + "_p", false):
+			mask |= 1 << i
+	return mask
+
+
+static func apply_button_mask(dev: String, mask: int) -> void:
+	for i in BUTTONS.size():
+		VirtualPads.set_button(dev, BUTTONS[i], ((mask >> i) & 1) == 1)
+
+
+func _expire_clients() -> void:
+	for cid in clients.keys():
+		var dev: String = clients[cid]
+		if not VirtualPads.remote_input_available(dev):
+			VirtualPads.release_all(dev)
+		if Time.get_ticks_msec() - int(VirtualPads.remote_seen.get(dev, -100000)) > 15000:
+			clients.erase(cid)
+			VirtualPads.remote_seen.erase(dev)
 
 
 func _host_poll() -> void:
@@ -78,9 +104,8 @@ func _host_poll() -> void:
 		var dev: String = clients[cid]
 		var mv := Vector2(pkt.decode_s8(8), pkt.decode_s8(9)) / 127.0
 		VirtualPads.set_move(dev, mv)
-		var bits := pkt[10]
-		for i in BUTTONS.size():
-			VirtualPads.set_button(dev, BUTTONS[i], (bits >> i) & 1 == 1)
+		var bits: int = pkt.decode_u16(10) if pkt.size() >= 12 else int(pkt[10])
+		apply_button_mask(dev, bits)
 		VirtualPads.remote_seen[dev] = Time.get_ticks_msec()
 
 
@@ -105,15 +130,13 @@ func _client_tick(dt: float) -> void:
 	var pad := VirtualPads.get_pad("remote")
 	var buf := PackedByteArray()
 	buf.append_array(MAGIC.to_ascii_buffer())
-	buf.resize(11)
+	buf.resize(12)
 	buf.encode_u32(4, client_id)
 	var mv: Vector2 = pad["move"]
 	buf.encode_s8(8, int(clampf(mv.x, -1, 1) * 127))
 	buf.encode_s8(9, int(clampf(mv.y, -1, 1) * 127))
-	var bits := 0
-	for i in BUTTONS.size():
-		if pad.get(BUTTONS[i], false):
-			bits |= 1 << i
-	buf[10] = bits
+	# A tap that finished between network sends gets one transmitted pulse.
+	var bits := button_mask(pad, VirtualPads.take_edges("remote"))
+	buf.encode_u16(10, bits)
 	udp.set_dest_address(host_ip, PORT)
 	udp.put_packet(buf)

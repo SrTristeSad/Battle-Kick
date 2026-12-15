@@ -18,6 +18,7 @@ var settings := {
 	"touch_size": 1.0,
 	"steering": "stick",      # touch screen: "stick" or "tilt"
 	"pad_tilt": false,        # gamepads with motion sensors steer by tilting
+	"pad_deadzone": 0.20,     # radial analog-stick deadzone
 	"phone_link": true,       # accept phones as controllers over Wi-Fi
 	"graphics": "auto",       # auto / high / low
 }
@@ -54,6 +55,7 @@ func _ready() -> void:
 					print("OPBX clean quit")
 					get_tree().quit())
 	load_settings()
+	InputRouter.install_menu_bindings()
 	_apply_window()
 	apply_graphics()
 	get_tree().quit_on_go_back = false

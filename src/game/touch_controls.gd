@@ -20,6 +20,7 @@ var street_combat := false
 var opacity := 0.55
 var scale_k := 1.0
 var tilt := false
+var fixed_stick := false
 var radius := 62.0                 # action button radius (px, before scale)
 var stick_r := 90.0
 var stick_finger := -1
@@ -37,6 +38,7 @@ func _ready() -> void:
 	opacity = float(Game.settings.get("touch_opacity", 0.55))
 	scale_k = float(Game.settings.get("touch_size", 1.0))
 	tilt = Game.settings.get("steering", "stick") == "tilt"
+	fixed_stick = Game.settings.get("steering", "stick") == "fixed"
 	_font = ThemeDB.fallback_font
 	VirtualPads.release_all(device)
 
@@ -139,6 +141,13 @@ func _stick_home() -> Vector2:
 	return Vector2(area.position.x + sr * 1.45, area.end.y - sr * 1.45)
 
 
+func stick_can_start(at: Vector2) -> bool:
+	var area := _safe_area()
+	if not area.has_point(at) or at.x >= area.get_center().x or at.y < area.position.y + area.size.y * 0.26:
+		return false
+	return not fixed_stick or at.distance_to(_stick_home()) <= _stick_radius() * 1.4
+
+
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
@@ -159,10 +168,11 @@ func _input(event: InputEvent) -> void:
 					VirtualPads.set_button(device, a, true)
 				Input.vibrate_handheld(18)
 				get_viewport().set_input_as_handled()
-			elif _safe_area().has_point(t.position) and t.position.x < _safe_area().get_center().x and stick_finger < 0 and not tilt:
+			elif stick_can_start(t.position) and stick_finger < 0 and not tilt:
 				stick_finger = t.index
-				stick_origin = t.position
-				stick_pos = t.position
+				stick_origin = _stick_home() if fixed_stick else t.position
+				stick_pos = stick_origin + (t.position - stick_origin).limit_length(_stick_radius())
+				VirtualPads.set_move(device, InputRouter.controller_stick((stick_pos - stick_origin) / _stick_radius(), 0.12))
 				get_viewport().set_input_as_handled()
 		else:
 			if fingers.has(t.index):
@@ -183,11 +193,15 @@ func _input(event: InputEvent) -> void:
 			var v := stick_pos - stick_origin
 			var sr := _stick_radius()
 			if v.length() > sr:
-				# floating stick: the base follows the finger when it runs away
-				stick_origin = stick_pos - v.normalized() * sr
-				v = stick_pos - stick_origin
+				if fixed_stick:
+					v = v.limit_length(sr)
+					stick_pos = stick_origin + v
+				else:
+					# Floating base follows the finger; fixed base never moves.
+					stick_origin = stick_pos - v.normalized() * sr
+					v = stick_pos - stick_origin
 			var m := v / sr
-			VirtualPads.set_move(device, m if m.length() > 0.12 else Vector2.ZERO)
+			VirtualPads.set_move(device, InputRouter.controller_stick(m, 0.12))
 			queue_redraw()
 			get_viewport().set_input_as_handled()
 
@@ -215,8 +229,12 @@ func _draw() -> void:
 		draw_circle(stick_pos, sr * 0.45, Color(1, 1, 1, a * 0.7))
 	else:
 		var hint := _stick_home()
-		draw_arc(hint, _stick_radius(), 0, TAU, 48, Color(1, 1, 1, a * 0.22), 2.0, true)
-		_text(hint, "MOVER", r * 0.28, Color(1, 1, 1, a * 0.5))
+		var sr := _stick_radius()
+		draw_circle(hint, sr, Color(0.04, 0.07, 0.11, a * 0.42))
+		draw_arc(hint, sr, 0, TAU, 48, Color(0.87, 0.94, 1.0, a * 0.7), 2.5, true)
+		draw_arc(hint, sr * 0.66, 0, TAU, 32, Color(1, 1, 1, a * 0.18), 1.5, true)
+		draw_circle(hint, sr * 0.39, Color(0.85, 0.91, 0.96, a * 0.58))
+		_text(hint + Vector2(0, sr * 1.17), "MOVER", r * 0.28, Color(1, 1, 1, a))
 	var held := VirtualPads.get_pad(device)
 	for i in ACTIONS.size():
 		var id: String = ACTIONS[i][0]

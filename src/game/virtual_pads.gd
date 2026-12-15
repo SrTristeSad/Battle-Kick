@@ -45,6 +45,11 @@ static func release_all(dev: String) -> void:
 	edges.erase(dev)
 
 
+static func remote_input_available(dev: String) -> bool:
+	# Lost Wi-Fi packets must never leave a runner or charged shot held.
+	return Time.get_ticks_msec() - int(remote_seen.get(dev, -100000)) < 500
+
+
 static func remote_connected(dev: String) -> bool:
 	return Time.get_ticks_msec() - int(remote_seen.get(dev, -100000)) < 3000
 

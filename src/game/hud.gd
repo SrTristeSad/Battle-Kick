@@ -8,6 +8,7 @@ signal camera_requested
 signal quit_requested
 signal continue_requested
 signal interruption_requested
+signal device_requested
 
 var root: Control
 var scoreboard: PanelContainer
@@ -31,6 +32,7 @@ var hint: Label
 var pause_layer: ColorRect
 var pause_panel: PanelContainer
 var cam_btn: Button
+var device_btn: Button
 var ft_panel: PanelContainer
 var ft_layer: ColorRect
 var ft_scroll: ScrollContainer
@@ -418,7 +420,19 @@ func _build_pause() -> void:
 	vb.add_child(UiTheme.button("Reprise", func(): replay_requested.emit()))
 	cam_btn = UiTheme.button("Câmera", func(): camera_requested.emit())
 	vb.add_child(cam_btn)
+	device_btn = UiTheme.button("Controle", func(): device_requested.emit(), 340)
+	device_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	device_btn.hide()
+	vb.add_child(device_btn)
 	vb.add_child(UiTheme.button(quit_text, func(): quit_requested.emit()))
+
+
+func set_device_choice(dev: String, single: bool, can_cycle: bool) -> void:
+	if device_btn == null:
+		return
+	device_btn.visible = single and (can_cycle or dev == "")
+	device_btn.text = "Controle: " + (InputRouter.device_label(dev) if dev != "" else "desconectado")
+	device_btn.disabled = not can_cycle and dev == ""
 
 
 func set_quit_text(t: String) -> void:

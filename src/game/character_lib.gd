@@ -41,6 +41,7 @@ static var _body_mesh: ArrayMesh
 static var _tailored_meshes := {}
 static var _body_shader: Shader
 static var _hair := {}
+static var _hair_materials := {}
 static var _albedo: Texture2D
 static var _normal: Texture2D
 static var _rough: Texture2D
@@ -185,6 +186,18 @@ static func hair_scene(key: String) -> PackedScene:
 	if not _hair.has(key):
 		_hair[key] = load(HAIR_PATHS[key])
 	return _hair[key]
+
+
+static func hair_material(source: BaseMaterial3D, color: Color) -> BaseMaterial3D:
+	# These materials have no animated parameters and are read-only in play.
+	# Keep the original texture and other imported properties intact.
+	var key := "%d_%s" % [source.get_instance_id(), color.to_html()]
+	if not _hair_materials.has(key):
+		var material := source.duplicate() as BaseMaterial3D
+		material.albedo_color = color.lerp(color.lightened(0.22), 0.45)
+		material.roughness = 0.76
+		_hair_materials[key] = material
+	return _hair_materials[key]
 
 
 static func _find(n: Node, cls: String) -> Node:

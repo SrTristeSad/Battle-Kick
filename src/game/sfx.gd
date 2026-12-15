@@ -6,33 +6,48 @@ var _streams := {}
 var _players: Array = []
 var crowd: AudioStreamPlayer
 var volume_db := 0.0
+static var _shared_streams := {}
+static var _shared_crowd: AudioStreamWAV
 
 const NAMES := ["kick", "kick_hard", "bounce", "wall", "post", "net", "whistle", "whistle_end", "tackle", "cheer", "groan", "catch", "goal_jingle"]
 
 
 func _ready() -> void:
-	for n in NAMES:
-		var path := "res://assets/sfx/%s.wav" % n
-		if ResourceLoader.exists(path):
-			_streams[n] = load(path)
-	_streams["car_horn"] = _car_horn()
+	_streams = shared_streams()
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_players.append(p)
 	crowd = AudioStreamPlayer.new()
 	add_child(crowd)
-	if ResourceLoader.exists("res://assets/sfx/crowd_loop.wav"):
-		var s: AudioStreamWAV = load("res://assets/sfx/crowd_loop.wav")
-		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		s.loop_begin = 0
-		s.loop_end = int(s.get_length() * s.mix_rate)
-		crowd.stream = s
+	var loop := shared_crowd()
+	if loop != null:
+		crowd.stream = loop
 		crowd.volume_db = -12.0
 		crowd.play()
 
 
-func _car_horn() -> AudioStreamWAV:
+static func shared_streams() -> Dictionary:
+	if _shared_streams.is_empty():
+		for n in NAMES:
+			var path := "res://assets/sfx/%s.wav" % n
+			if ResourceLoader.exists(path):
+				_shared_streams[n] = load(path)
+		_shared_streams["car_horn"] = _car_horn()
+	return _shared_streams
+
+
+static func shared_crowd() -> AudioStreamWAV:
+	if _shared_crowd == null and ResourceLoader.exists("res://assets/sfx/crowd_loop.wav"):
+		_shared_crowd = load("res://assets/sfx/crowd_loop.wav") as AudioStreamWAV
+		if _shared_crowd != null:
+			_shared_crowd.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			_shared_crowd.loop_begin = 0
+			_shared_crowd.loop_end = int(_shared_crowd.get_length() * _shared_crowd.mix_rate)
+	return _shared_crowd
+
+
+static func _car_horn() -> AudioStreamWAV:
 	# A short synthesized two-tone horn; no external assets or audio dependency.
 	var rate := 22050
 	var duration := 0.34

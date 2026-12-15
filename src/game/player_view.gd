@@ -119,36 +119,21 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 	if low_detail:
 		add_child(_blob_shadow())
 	ring = MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 0.66
-	tm.outer_radius = 0.78
-	tm.rings = 32
-	tm.ring_segments = 6
-	ring.mesh = tm
+	ring.mesh = Looks.torus(0.66, 0.78, 32, 6)
 	ring.scale = Vector3(1, 0.08, 1)
 	ring.position.y = 0.02
 	ring.visible = false
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	team_ring = MeshInstance3D.new()
-	var team_mesh := TorusMesh.new()
-	team_mesh.inner_radius = 0.47
-	team_mesh.outer_radius = 0.61
-	team_mesh.rings = 24
-	team_mesh.ring_segments = 5
-	team_ring.mesh = team_mesh
+	team_ring.mesh = Looks.torus(0.47, 0.61, 24, 5)
 	team_ring.scale = Vector3(1, 0.12, 1)
 	team_ring.position.y = 0.026
 	team_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	team_ring.hide()
 	add_child(team_ring)
 	marker = MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.24
-	cone.bottom_radius = 0.0
-	cone.height = 0.42
-	cone.radial_segments = 3
-	marker.mesh = cone
+	marker.mesh = Looks.cone(0.24, 0.0, 0.42, 3)
 	marker.position = Vector3(0, 2.2, 0)
 	marker.visible = false
 	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -168,10 +153,7 @@ func _tint(mi: MeshInstance3D, c: Color) -> void:
 	for s in mi.mesh.get_surface_count():
 		var m := mi.get_active_material(s)
 		if m is BaseMaterial3D:
-			var d := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
-			d.albedo_color = c.lerp(c.lightened(0.22), 0.45)
-			d.roughness = 0.76
-			mi.set_surface_override_material(s, d)
+			mi.set_surface_override_material(s, CharacterLib.hair_material(m as BaseMaterial3D, c))
 
 
 func _attach_hair(key: String, c: Color) -> void:
@@ -611,9 +593,7 @@ static func _blob_shadow() -> MeshInstance3D:
 		_blob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_blob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var m := MeshInstance3D.new()
-	var q := PlaneMesh.new()
-	q.size = Vector2(1.1, 1.1)
-	m.mesh = q
+	m.mesh = Looks.plane(Vector2(1.1, 1.1))
 	m.material_override = _blob_mat
 	m.position.y = 0.012
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

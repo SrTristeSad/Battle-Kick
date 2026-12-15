@@ -13,19 +13,10 @@ func build(power: int, street: bool) -> void:
 	kind = clampi(power, 0, C.POWER_NAMES.size() - 1)
 	compact = street
 	var color := Looks.power_color(kind)
-	var ring_mesh := TorusMesh.new()
-	ring_mesh.inner_radius = 0.51
-	ring_mesh.outer_radius = 0.57
-	ring_mesh.rings = 24
-	ring_mesh.ring_segments = 5
-	halo = _piece(ring_mesh, Color(color, 0.75))
+	halo = _piece(Looks.torus(0.51, 0.57, 24, 5), Color(color, 0.75))
 	halo.position.y = 0.035
 	halo.scale.y = 0.12
-	var detail := SphereMesh.new()
-	detail.radius = 0.5
-	detail.height = 1.0
-	detail.radial_segments = 8
-	detail.rings = 4
+	var detail := Looks.sphere(0.5, 1.0, 8, 4)
 	for i in (3 if compact else 5):
 		accents.append(_piece(detail, Color(color, 0.82)))
 	hide()

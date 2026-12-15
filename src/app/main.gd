@@ -192,6 +192,9 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 	if mv == null or mv.sim == null or mv._frame_no < 8 or mv.sim.tick_n < 90:
 		_smoke_fail("match failed to start or simulate")
 		return
+	if not mv.loading_complete or Game._loading_match:
+		_smoke_fail("staged loading did not finish before gameplay")
+		return
 	if mv.sim.field_type != field or mv.hud == null or mv.ball_view == null or mv.cam == null:
 		_smoke_fail("match scene is incomplete")
 		return

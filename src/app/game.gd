@@ -158,7 +158,15 @@ func play_match(cfg: Dictionary, on_done: Callable) -> void:
 		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 	var mv := MatchView.new()
-	mv.setup(cfg)
+	var staged_cfg := cfg.duplicate()
+	staged_cfg["staged_loading"] = true
+	mv.setup(staged_cfg)
+	mv.loading_progress.connect(func(message: String, fraction: float):
+		if is_instance_valid(card):
+			var label := card.get_node("Background/Status") as Label
+			var progress := card.get_node("Background/Progress") as ProgressBar
+			label.text = message
+			progress.value = fraction)
 	mv.finished.connect(func(result):
 		on_done.call(result)
 		if caller and is_instance_valid(caller) and not caller.is_inside_tree():
@@ -172,24 +180,41 @@ func play_match(cfg: Dictionary, on_done: Callable) -> void:
 	switch_to(mv)
 
 
-func _loading_card() -> Control:
+func _loading_card() -> CanvasLayer:
+	# A dedicated upper canvas covers the world and the match HUD until the
+	# first complete frames, including on portrait phones.
+	var layer := CanvasLayer.new()
+	layer.layer = 100
 	var c := ColorRect.new()
+	c.name = "Background"
 	c.color = UiTheme.BG
-	c.set_anchors_preset(Control.PRESET_FULL_RECT)
-	c.z_index = 100
-	var l := UiTheme.label("Preparando a partida…", 28, UiTheme.TEXT)
-	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(c)
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var l := UiTheme.label("Preparando a partida…", 26, UiTheme.TEXT)
+	l.name = "Status"
+	c.add_child(l)
+	l.set_anchor(SIDE_LEFT, 0.08)
+	l.set_anchor(SIDE_RIGHT, 0.92)
+	l.set_anchor(SIDE_TOP, 0.5)
+	l.set_anchor(SIDE_BOTTOM, 0.5)
+	l.offset_top = -85.0
+	l.offset_bottom = -18.0
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	c.add_child(l)
-	if OS.has_feature("mobile"):
-		var s2 := UiTheme.label("Carregando os gráficos…", 18, UiTheme.MUTED)
-		s2.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-		s2.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		s2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		s2.position.y -= 80
-		c.add_child(s2)
-	return c
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var bar := ProgressBar.new()
+	bar.name = "Progress"
+	bar.max_value = 1.0
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(bar)
+	bar.set_anchor(SIDE_LEFT, 0.18)
+	bar.set_anchor(SIDE_RIGHT, 0.82)
+	bar.set_anchor(SIDE_TOP, 0.5)
+	bar.set_anchor(SIDE_BOTTOM, 0.5)
+	bar.offset_top = 0.0
+	bar.offset_bottom = 18.0
+	return layer
 
 
 func world_teams() -> Array:

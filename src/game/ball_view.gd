@@ -14,6 +14,8 @@ var fire_history: Array[Vector3] = []
 var fire_elapsed := 0.0
 var fire_last := Vector3.ZERO
 var fire_enabled := false
+static var _shadow_mesh: QuadMesh
+static var _shadow_material: StandardMaterial3D
 
 
 func build(field: int = C.FIELD_COURT) -> void:
@@ -31,29 +33,13 @@ func build(field: int = C.FIELD_COURT) -> void:
 	ball_material.emission_energy_multiplier = 1.6
 	add_child(mesh)
 	blob = MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(0.5, 0.5)
-	q.orientation = PlaneMesh.FACE_Y
-	blob.mesh = q
-	var bimg := Image.create(32, 32, false, Image.FORMAT_RGBA8)
-	for y in 32:
-		for x in 32:
-			var d := Vector2(x - 15.5, y - 15.5).length() / 16.0
-			bimg.set_pixel(x, y, Color(0, 0, 0, clampf(1.0 - d, 0.0, 1.0) * 0.55))
-	var bm := StandardMaterial3D.new()
-	bm.albedo_texture = ImageTexture.create_from_image(bimg)
-	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	blob.material_override = bm
+	_prepare_shadow()
+	blob.mesh = _shadow_mesh
+	blob.material_override = _shadow_material
 	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(blob)
 	locator = MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.24
-	ring.outer_radius = 0.34
-	ring.rings = 20
-	ring.ring_segments = 5
-	locator.mesh = ring
+	locator.mesh = Looks.torus(0.24, 0.34, 20, 5)
 	locator.scale = Vector3(1, 0.08, 1)
 	locator.material_override = Looks.unshaded(Color("fff1b2"))
 	locator.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -61,12 +47,25 @@ func build(field: int = C.FIELD_COURT) -> void:
 	_build_fire_trail()
 
 
+static func _prepare_shadow() -> void:
+	if _shadow_mesh != null and _shadow_material != null:
+		return
+	_shadow_mesh = QuadMesh.new()
+	_shadow_mesh.size = Vector2(0.5, 0.5)
+	_shadow_mesh.orientation = PlaneMesh.FACE_Y
+	var bimg := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	for y in 32:
+		for x in 32:
+			var d := Vector2(x - 15.5, y - 15.5).length() / 16.0
+			bimg.set_pixel(x, y, Color(0, 0, 0, clampf(1.0 - d, 0.0, 1.0) * 0.55))
+	_shadow_material = StandardMaterial3D.new()
+	_shadow_material.albedo_texture = ImageTexture.create_from_image(bimg)
+	_shadow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_shadow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+
 func _build_fire_trail() -> void:
-	var shape := SphereMesh.new()
-	shape.radius = 0.5
-	shape.height = 1.0
-	shape.radial_segments = 8
-	shape.rings = 4
+	var shape := Looks.sphere(0.5, 1.0, 8, 4)
 	for i in TRAIL_COUNT:
 		var part := MeshInstance3D.new()
 		part.mesh = shape

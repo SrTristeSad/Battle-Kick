@@ -5,6 +5,8 @@ extends Node3D
 ## needs_winner, practice, roleplay, seed, camera, replays, title, quit_text.
 
 signal finished(result: Dictionary)
+signal loading_progress(message: String, fraction: float)
+var loading_complete := false
 
 var cfg: Dictionary = {}
 var sim: MatchSim
@@ -58,6 +60,14 @@ func _mark(key: String, t0: int) -> int:
 
 
 func _ready() -> void:
+	# The normal menu transition has an opaque loading layer. Yield between
+	# expensive groups there, never run gameplay against a half-built scene.
+	var staged: bool = cfg.get("staged_loading", false)
+	loading_complete = false
+	set_process(false)
+	set_physics_process(false)
+	set_process_input(false)
+	loading_progress.emit("Preparando a partida…", 0.05)
 	_profiling = OS.is_debug_build() and OS.has_feature("mobile")
 	var t0 := Time.get_ticks_usec()
 	sim = MatchSim.new()
@@ -87,6 +97,10 @@ func _ready() -> void:
 	for h in sim.humans:
 		_rumble_human_teams[h["id"]] = h["team"]
 	t0 = _mark("load_sim", t0)
+	loading_progress.emit("Montando o campo…", 0.18)
+	if staged:
+		await get_tree().process_frame
+		t0 = Time.get_ticks_usec()
 	arena = ArenaView.new()
 	add_child(arena)
 	arena.build(cfg["teams"][0], cfg["teams"][1], true, sim.field_type, sim.surface_type, sim.goal_marker_types)
@@ -99,10 +113,20 @@ func _ready() -> void:
 		second_traffic_car.build(1)
 		second_traffic_car.name = "PassingCarOpposite"
 	t0 = _mark("load_arena", t0)
+	loading_progress.emit("Preparando os jogadores…", 0.38)
+	if staged:
+		await get_tree().process_frame
+		t0 = Time.get_ticks_usec()
 	ball_view = BallView.new()
 	add_child(ball_view)
 	ball_view.build(sim.field_type)
 	_pick_kits()
+	var active_count := 0
+	for obj in sim.players:
+		var athlete := obj as SimPlayer
+		if sim.field_type != C.FIELD_STREET or athlete.active:
+			active_count += 1
+	var built := 0
 	for sp in sim.players:
 		var p := sp as SimPlayer
 		var v := PlayerView.new()
@@ -126,7 +150,15 @@ func _ready() -> void:
 		v.visible = p.active
 		views.append(v)
 		prev_pos.append(p.pos)
+		built += 1
+		loading_progress.emit("Preparando jogadores %d/%d…" % [built, active_count], 0.38 + 0.42 * float(built) / maxf(float(active_count), 1.0))
+		if staged and built % 2 == 0 and built < active_count:
+			await get_tree().process_frame
 	t0 = _mark("load_players", t0)
+	loading_progress.emit("Carregando interface e som…", 0.85)
+	if staged:
+		await get_tree().process_frame
+		t0 = Time.get_ticks_usec()
 	cam = CameraRig.new()
 	cam.field_type = sim.field_type
 	add_child(cam)
@@ -175,6 +207,11 @@ func _ready() -> void:
 		bot.view = self
 		add_child(bot)
 	hud.flash("INÍCIO", "", 1.2)
+	loading_complete = true
+	loading_progress.emit("Finalizando…", 1.0)
+	set_process_input(true)
+	set_physics_process(true)
+	set_process(true)
 
 
 static func color_dist(a: Color, b: Color) -> float:
@@ -224,7 +261,7 @@ func _hint_text(dev: String) -> String:
 
 
 func _physics_process(_delta: float) -> void:
-	if paused or in_replay or done:
+	if not loading_complete or paused or in_replay or done:
 		return
 	var pt0 := Time.get_ticks_usec() if _profiling else 0
 	_physics_body()
@@ -446,6 +483,8 @@ func _combat_popup(at: Vector2, message: String, tint: Color) -> void:
 
 
 func _process(dt: float) -> void:
+	if not loading_complete:
+		return
 	_frame_no += 1
 	if _frame_no == 3:
 		first_frame.emit()
@@ -538,6 +577,8 @@ func _refresh_devices() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if not loading_complete:
+		return
 	var gameplay := not paused and not done and not in_replay and sim != null and sim.phase != C.PH_TRAFFIC
 	if event is InputEventJoypadButton:
 		var joy := event as InputEventJoypadButton

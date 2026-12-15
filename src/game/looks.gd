@@ -69,3 +69,55 @@ static func unshaded(c: Color) -> StandardMaterial3D:
 	m.no_depth_test = false
 	_cache[key] = m
 	return m
+
+
+# Only immutable presentation geometry is shared. Transforms, visibility and
+# mutable per-athlete materials always belong to their respective instances.
+static var _toruses := {}
+static var _spheres := {}
+static var _planes := {}
+static var _cones := {}
+
+
+static func torus(inner: float, outer: float, rings: int, segments: int) -> TorusMesh:
+	var key := Vector4(inner, outer, rings, segments)
+	if not _toruses.has(key):
+		var mesh := TorusMesh.new()
+		mesh.inner_radius = inner
+		mesh.outer_radius = outer
+		mesh.rings = rings
+		mesh.ring_segments = segments
+		_toruses[key] = mesh
+	return _toruses[key]
+
+
+static func sphere(radius: float, height: float, radial: int, rings: int) -> SphereMesh:
+	var key := Vector4(radius, height, radial, rings)
+	if not _spheres.has(key):
+		var mesh := SphereMesh.new()
+		mesh.radius = radius
+		mesh.height = height
+		mesh.radial_segments = radial
+		mesh.rings = rings
+		_spheres[key] = mesh
+	return _spheres[key]
+
+
+static func plane(size: Vector2) -> PlaneMesh:
+	if not _planes.has(size):
+		var mesh := PlaneMesh.new()
+		mesh.size = size
+		_planes[size] = mesh
+	return _planes[size]
+
+
+static func cone(top: float, bottom: float, height: float, segments: int) -> CylinderMesh:
+	var key := Vector4(top, bottom, height, segments)
+	if not _cones.has(key):
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = top
+		mesh.bottom_radius = bottom
+		mesh.height = height
+		mesh.radial_segments = segments
+		_cones[key] = mesh
+	return _cones[key]

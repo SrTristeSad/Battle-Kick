@@ -6,6 +6,8 @@ extends RefCounted
 const CLASSIC := "classic"
 const COMPACT := "compact"
 const HIT_PADDING := 1.12
+const CUSTOM_ACTIONS := ["shoot", "pass", "lob", "aerial", "switch", "attack", "block", "power", "skill"]
+const OFFSET_LIMIT := 8.0
 const ACTIONS := [
 	["shoot", "CHUTE", Vector2(-1.35, -1.25), Color("f06a63")],
 	["pass", "PASSE", Vector2(-3.55, -0.95), Color("65c68a")],
@@ -36,7 +38,7 @@ static func _add_button(result: Array[Dictionary], id: String, label: String, at
 	result.append({"id": id, "label": label, "at": at, "radius": radius, "color": color})
 
 
-static func buttons(area: Rect2, multiplier: float, combat: bool, mode: String = COMPACT) -> Array[Dictionary]:
+static func _default_buttons(area: Rect2, multiplier: float, combat: bool, mode: String = COMPACT) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var r := action_radius(area, multiplier, combat, mode)
 	var end := area.end
@@ -66,6 +68,113 @@ static func buttons(area: Rect2, multiplier: float, combat: bool, mode: String =
 	return result
 
 
+# JSON-safe offsets in units of the fitted primary radius, relative to the
+# preset's original anchors. No absolute screen pixels are persisted.
+static func sanitize_profile(raw: Variant) -> Dictionary:
+	var clean := {}
+	if not raw is Dictionary:
+		return clean
+	for id: String in CUSTOM_ACTIONS:
+		var value: Variant = raw.get(id)
+		if not value is Array or value.size() != 2:
+			continue
+		if not (value[0] is float or value[0] is int) or not (value[1] is float or value[1] is int):
+			continue
+		var x := float(value[0])
+		var y := float(value[1])
+		if not is_finite(x) or not is_finite(y) or absf(x) > OFFSET_LIMIT or absf(y) > OFFSET_LIMIT:
+			continue
+		if absf(x) > 0.0001 or absf(y) > 0.0001:
+			clean[id] = [x, y]
+	return clean
+
+
+static func sanitize_offsets(raw: Variant) -> Dictionary:
+	var clean := {}
+	if not raw is Dictionary:
+		return clean
+	for mode: String in [COMPACT, CLASSIC]:
+		var profile := sanitize_profile(raw.get(mode))
+		if not profile.is_empty():
+			clean[mode] = profile
+	return clean
+
+
+static func offsets_for(settings: Dictionary, mode: String) -> Dictionary:
+	var profiles := sanitize_offsets(settings.get("touch_button_offsets", {}))
+	return profiles.get(preset(mode), {})
+
+
+static func _custom_positions(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary) -> Array[Dictionary]:
+	var result := _default_buttons(area, multiplier, combat, mode)
+	var r := action_radius(area, multiplier, combat, mode)
+	for region in result:
+		var id: String = region["id"]
+		if not offsets.has(id):
+			continue
+		var v: Array = offsets[id]
+		var at: Vector2 = region["at"]
+		at += Vector2(float(v[0]), float(v[1])) * r
+		var hit := float(region["radius"]) * HIT_PADDING
+		# Keep custom controls in the lower-right action zone. The upper
+		# HUD, pause button, and left movement area remain reserved.
+		var allowed := Rect2(Vector2(area.get_center().x, area.position.y + area.size.y * 0.38),
+			Vector2(area.size.x * 0.5, area.size.y * 0.62))
+		if not allowed.encloses(Rect2(at - Vector2.ONE * hit, Vector2.ONE * hit * 2.0)):
+			return []
+		region["at"] = at
+	for i in result.size():
+		for j in range(i + 1, result.size()):
+			var first: Dictionary = result[i]
+			var second: Dictionary = result[j]
+			# Do not reject the unchanged legacy presets, whose padded hit
+			# circles may slightly intersect; every moved control is checked.
+			if not offsets.has(first["id"]) and not offsets.has(second["id"]):
+				continue
+			var a: Vector2 = first["at"]
+			var b: Vector2 = second["at"]
+			var required := (float(first["radius"]) + float(second["radius"])) * HIT_PADDING
+			if a.distance_to(b) + 0.001 < required:
+				return []
+	return result
+
+
+static func custom_fits(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary) -> bool:
+	return not _custom_positions(area, multiplier, combat, mode, sanitize_profile(offsets)).is_empty()
+
+
+static func buttons(area: Rect2, multiplier: float, combat: bool, mode: String = COMPACT, offsets: Dictionary = {}) -> Array[Dictionary]:
+	var clean := sanitize_profile(offsets)
+	if clean.is_empty():
+		return _default_buttons(area, multiplier, combat, mode)
+	var candidate := _custom_positions(area, multiplier, combat, mode, clean)
+	# Fail as a whole so a screen change never moves only some buttons
+	# into collision. Keep the saved customization for compatible sizes.
+	return candidate if not candidate.is_empty() else _default_buttons(area, multiplier, combat, mode)
+
+
+static func move_button(area: Rect2, multiplier: float, combat: bool, mode: String, offsets: Dictionary, id: String, at: Vector2) -> Dictionary:
+	if not CUSTOM_ACTIONS.has(id) or not at.is_finite():
+		return {"ok": false, "offsets": offsets}
+	var candidate := sanitize_profile(offsets)
+	var r := action_radius(area, multiplier, combat, mode)
+	for region in _default_buttons(area, multiplier, combat, mode):
+		if region["id"] != id:
+			continue
+		var original: Vector2 = region["at"]
+		var delta := (at - original) / r
+		if absf(delta.x) > OFFSET_LIMIT or absf(delta.y) > OFFSET_LIMIT:
+			return {"ok": false, "offsets": offsets}
+		if delta.length() < 0.0001:
+			candidate.erase(id)
+		else:
+			candidate[id] = [delta.x, delta.y]
+		if custom_fits(area, multiplier, combat, mode, candidate):
+			return {"ok": true, "offsets": candidate}
+		break
+	return {"ok": false, "offsets": offsets}
+
+
 static func stick_radius(area: Rect2, multiplier: float) -> float:
 	return maxf(8.0, minf(90.0 * clampf(multiplier, 0.65, 1.8), minf(area.size.y * 0.18, area.size.x * 0.125)))
 
@@ -75,12 +184,12 @@ static func stick_home(area: Rect2, multiplier: float) -> Vector2:
 	return Vector2(area.position.x + sr * 1.45, area.end.y - sr * 1.45)
 
 
-static func bottom_lane(area: Rect2, multiplier: float, combat: bool, mode: String = COMPACT) -> Rect2:
+static func bottom_lane(area: Rect2, multiplier: float, combat: bool, mode: String = COMPACT, offsets: Dictionary = {}) -> Rect2:
 	# Reserve the visible resting stick and the inflated hit areas of all
 	# right-hand actions. The radar and lower captions share this free lane.
 	var left := stick_home(area, multiplier).x + stick_radius(area, multiplier) + 12.0
 	var right := area.end.x
-	for region in buttons(area, multiplier, combat, mode):
+	for region in buttons(area, multiplier, combat, mode, offsets):
 		if region["id"] == "pause":
 			continue
 		var at: Vector2 = region["at"]

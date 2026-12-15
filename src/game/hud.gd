@@ -17,6 +17,7 @@ var touch_layout_enabled := false
 var touch_controls_active := false
 var touch_size_multiplier := 1.0
 var touch_layout_mode := MatchLayout.COMPACT
+var touch_button_offsets := {}
 var combat_layout := false
 var radar_fits := true
 var _radar_requested := true
@@ -84,6 +85,7 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 		_radar_requested = bool(Game.settings.get("radar_visible", true))
 		touch_size_multiplier = clampf(float(Game.settings.get("touch_size", 1.0)), 0.65, 1.8)
 		touch_layout_mode = MatchLayout.preset(str(Game.settings.get("touch_layout", "compact")))
+		touch_button_offsets = MatchLayout.offsets_for(Game.settings, touch_layout_mode)
 	root = Control.new()
 	root.theme = UiTheme.get_theme()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -319,7 +321,7 @@ func _layout_hud() -> void:
 	banner.add_theme_font_size_override("font_size", 26 if area.size.x < 920.0 else 32)
 	sub_banner.position = notice.position + Vector2(0, 40)
 	sub_banner.size = Vector2(notice.size.x, 24)
-	var lane := MatchLayout.bottom_lane(area, touch_size_multiplier, combat_layout, touch_layout_mode) if touch_controls_active else area
+	var lane := MatchLayout.bottom_lane(area, touch_size_multiplier, combat_layout, touch_layout_mode, touch_button_offsets) if touch_controls_active else area
 	var radar_extent := MatchLayout.radar_size(lane, MatchRadar.PANEL_SIZE)
 	radar_fits = radar_extent.x >= 100.0
 	if radar != null:

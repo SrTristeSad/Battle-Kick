@@ -68,6 +68,7 @@ func _ready() -> void:
 	content.add_child(perf_status)
 	content.add_child(Screen.section("Toque e movimento"))
 	content.add_child(Screen.cycler("Distribuição dos botões", ["Compacta", "Clássica"], 1 if st.get("touch_layout", "compact") == "classic" else 0, func(i): _setv("touch_layout", "classic" if i == 1 else "compact")))
+	content.add_child(UiTheme.button("Personalizar posição dos botões", func(): Game.show_menu(TouchLayoutEditor.new()), 0))
 	var ops := ["30%", "45%", "55%", "70%", "85%"]
 	var opv := [0.3, 0.45, 0.55, 0.7, 0.85]
 	content.add_child(Screen.cycler("Opacidade dos botões", ops, _nearest(opv, float(st.get("touch_opacity", 0.55))), func(i): _setv("touch_opacity", opv[i])))

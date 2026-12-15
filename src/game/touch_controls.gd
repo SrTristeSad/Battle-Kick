@@ -16,6 +16,7 @@ var scale_k := 1.0
 var tilt := false
 var fixed_stick := false
 var touch_preset := MatchLayout.COMPACT
+var button_offsets := {}
 var charge_percent := -1
 var energy_percent := -1
 var power_ready := false
@@ -31,6 +32,7 @@ var _regions_area := Rect2()
 var _regions_scale := -1.0
 var _regions_combat := false
 var _regions_preset := ""
+var _regions_offsets := {}
 
 
 func _ready() -> void:
@@ -41,6 +43,7 @@ func _ready() -> void:
 	opacity = float(Game.settings.get("touch_opacity", 0.55))
 	scale_k = clampf(float(Game.settings.get("touch_size", 1.0)), 0.65, 1.8)
 	touch_preset = MatchLayout.preset(str(Game.settings.get("touch_layout", "compact")))
+	button_offsets = MatchLayout.offsets_for(Game.settings, touch_preset)
 	tilt = Game.settings.get("steering", "stick") == "tilt"
 	fixed_stick = Game.settings.get("steering", "stick") == "fixed"
 	_font = ThemeDB.fallback_font
@@ -95,12 +98,13 @@ func _button_center(i: int) -> Vector2:
 
 func button_regions() -> Array[Dictionary]:
 	var area := _safe_area()
-	if _regions.is_empty() or area != _regions_area or scale_k != _regions_scale or street_combat != _regions_combat or touch_preset != _regions_preset:
+	if _regions.is_empty() or area != _regions_area or scale_k != _regions_scale or street_combat != _regions_combat or touch_preset != _regions_preset or button_offsets != _regions_offsets:
 		_regions_area = area
 		_regions_scale = scale_k
 		_regions_combat = street_combat
 		_regions_preset = touch_preset
-		_regions = MatchLayout.buttons(area, scale_k, street_combat, touch_preset)
+		_regions_offsets = button_offsets.duplicate(true)
+		_regions = MatchLayout.buttons(area, scale_k, street_combat, touch_preset, button_offsets)
 	return _regions
 
 

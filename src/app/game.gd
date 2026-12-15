@@ -27,6 +27,7 @@ const DEFAULT_SETTINGS := {
 	"touch_opacity": 0.55,
 	"touch_size": 1.0,
 	"touch_layout": "compact",
+	"touch_button_offsets": {},
 	"radar_visible": true,
 	"match_setup_profiles": {},
 	"guided_practice": true,

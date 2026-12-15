@@ -85,3 +85,55 @@ func test_hud_notices_and_captions_reserve_visible_hud_only() -> void:
 	var small_notice := MatchLayout.notice_rect(small, small.position.y + 104.0, 520.0, 64.0)
 	var caption := MatchLayout.caption_rect(small, narrow, 0.0, true, small_notice.end.y + 8.0)
 	runner.check(small.encloses(caption) and not small_notice.intersects(caption), "compact caption stays after event banner")
+
+
+func test_custom_touch_layout_moves_only_requested_action_and_reserves_hud_lane() -> void:
+	var area := MatchHud.safe_rect(Vector2(1600, 720))
+	var original := MatchLayout.buttons(area, 1.0, true)
+	var switch_at: Vector2 = original[4]["at"]
+	var r := MatchLayout.action_radius(area, 1.0, true)
+	var result := MatchLayout.move_button(area, 1.0, true, MatchLayout.COMPACT, {}, "switch", switch_at - Vector2(r, 0))
+	runner.check(result["ok"], "valid independent movement")
+	var offsets: Dictionary = result["offsets"]
+	var changed := MatchLayout.buttons(area, 1.0, true, MatchLayout.COMPACT, offsets)
+	runner.check((changed[4]["at"] as Vector2).is_equal_approx(switch_at - Vector2(r, 0)), "button moved by one radius")
+	runner.check(changed[0]["at"] == original[0]["at"] and changed[5]["at"] == original[5]["at"], "shoot and pause unchanged")
+	runner.check(MatchLayout.hit_action(area, changed, changed[4]["at"]) == "switch", "hit test follows new center")
+	var before := MatchLayout.bottom_lane(area, 1.0, true)
+	var after := MatchLayout.bottom_lane(area, 1.0, true, MatchLayout.COMPACT, offsets)
+	runner.check(after.size.x < before.size.x, "HUD lane follows custom button")
+
+
+func test_custom_touch_rejects_overlap_reserved_regions_and_pause_movement() -> void:
+	var area := MatchHud.safe_rect(Vector2(1600, 720))
+	var regions := MatchLayout.buttons(area, 1.0, true)
+	for point: Vector2 in [regions[1]["at"], area.position, area.get_center() - Vector2(120, 0)]:
+		var result := MatchLayout.move_button(area, 1.0, true, MatchLayout.COMPACT, {}, "switch", point)
+		runner.check(not result["ok"] and result["offsets"].is_empty(), "invalid destination rejected")
+	runner.check(not MatchLayout.move_button(area, 1.0, true, MatchLayout.COMPACT, {}, "pause", area.get_center())["ok"], "pause remains fixed")
+	var broken := {"shoot": [-2.2, 0.0]}
+	runner.check(not MatchLayout.custom_fits(area, 1.0, true, MatchLayout.COMPACT, broken), "overlapping stored positions rejected")
+	runner.check(MatchLayout.buttons(area, 1.0, true, MatchLayout.COMPACT, broken) == regions, "entire original preset restored for invalid geometry")
+
+
+func test_custom_touch_offsets_survive_json_and_invalid_screen_without_mutation() -> void:
+	var raw := {"compact": {"switch": [-1.0, 0.0], "pause": [1, 1], "shoot": [INF, 0], "unknown": [0, 1]}, "classic": {"lob": [0.1, -0.2]}}
+	var clean := MatchLayout.sanitize_offsets(raw)
+	runner.check(clean == {"compact": {"switch": [-1.0, 0.0]}, "classic": {"lob": [0.1, -0.2]}}, "only finite known independent preset positions")
+	var decoded: Variant = JSON.parse_string(JSON.stringify(clean))
+	runner.check(MatchLayout.sanitize_offsets(decoded) == clean, "JSON round trip")
+	var narrow := MatchHud.safe_rect(Vector2(720, 540))
+	var wide := MatchHud.safe_rect(Vector2(1600, 720))
+	var saved := {"switch": [-4.0, 0.0]}
+	var unchanged := saved.duplicate(true)
+	runner.check(not MatchLayout.custom_fits(narrow, 1.4, true, MatchLayout.COMPACT, saved), "narrow screen rejects incompatible location")
+	runner.check(MatchLayout.buttons(narrow, 1.4, true, MatchLayout.COMPACT, saved) == MatchLayout.buttons(narrow, 1.4, true), "safe fallback on narrow display")
+	runner.check(saved == unchanged and MatchLayout.custom_fits(wide, 0.8, true, MatchLayout.COMPACT, saved), "fallback preserves portable preference")
+	var pad := TouchControls.new()
+	pad.size = Vector2(1600, 720)
+	pad.street_combat = true
+	var before := pad.button_regions()
+	pad.button_offsets = clean["compact"]
+	var after := pad.button_regions()
+	runner.check(not is_same(before, after) and pad._hit(after[4]["at"]) == "switch", "custom geometry invalidates cache and shares hit test")
+	pad.free()

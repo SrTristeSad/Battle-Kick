@@ -7,6 +7,7 @@ signal replay_requested
 signal camera_requested
 signal quit_requested
 signal continue_requested
+signal interruption_requested
 
 var root: Control
 var scoreboard: PanelContainer
@@ -31,6 +32,10 @@ var pause_layer: ColorRect
 var pause_panel: PanelContainer
 var cam_btn: Button
 var ft_panel: PanelContainer
+var ft_layer: ColorRect
+var ft_scroll: ScrollContainer
+var ft_continue: Button
+var interruption_btn: Button
 var quit_text := "Sair da partida"
 var combat_bars: Array[ProgressBar] = []
 var combat_bg: StyleBoxFlat
@@ -142,6 +147,10 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	if sim.field_type == C.FIELD_STREET:
 		_build_traffic_panel()
 	_build_pause()
+	if touch_layout_enabled:
+		interruption_btn = UiTheme.button("Pausa", func(): interruption_requested.emit(), 170)
+		interruption_btn.hide()
+		root.add_child(interruption_btn)
 	root.resized.connect(_layout_hud)
 	_layout_hud.call_deferred()
 
@@ -194,9 +203,25 @@ func _layout_hud() -> void:
 	if radar != null:
 		radar.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		radar.position = Vector2(area.get_center().x - radar.size.x * 0.5, area.end.y - radar.size.y)
+	if interruption_btn != null:
+		interruption_btn.reset_size()
+		interruption_btn.position = Vector2(area.get_center().x - interruption_btn.size.x * 0.5, area.position.y)
 	if traffic_panel != null:
 		traffic_panel.reset_size()
 		traffic_panel.position = Vector2(area.get_center().x - traffic_panel.size.x * 0.5, area.position.y + 72)
+
+
+func update_interruption(replaying: bool, traffic: bool) -> void:
+	if interruption_btn == null:
+		return
+	var show_button := replaying or traffic
+	if show_button:
+		interruption_btn.text = "Pular reprise" if replaying else "Pausa"
+		if not interruption_btn.visible:
+			interruption_btn.show()
+			_layout_hud.call_deferred()
+	else:
+		interruption_btn.hide()
 
 
 func _build_traffic_panel() -> void:
@@ -400,7 +425,12 @@ func show_pause(on: bool, cam_name: String) -> void:
 	pause_layer.visible = on
 	cam_btn.text = "Câmera: " + cam_name
 	if on:
+		update_interruption(false, false)
 		(pause_panel.get_child(0).get_child(1) as Button).grab_focus()
+	else:
+		var focused := root.get_viewport().gui_get_focus_owner()
+		if focused != null and pause_layer.is_ancestor_of(focused):
+			focused.release_focus()
 
 
 func flash(text: String, sub: String = "", secs: float = 2.0) -> void:
@@ -443,47 +473,73 @@ func show_power(screen_pos: Vector2, v: float) -> void:
 
 
 func show_fulltime(sim: MatchSim, extra: String = "") -> void:
+	if ft_panel != null:
+		return
+	# Fixed header/footer and independently scrolling statistics keep Continue
+	# reachable even with a long goal log or a small landscape screen.
+	ft_layer = ColorRect.new()
+	ft_layer.color = Color(0, 0, 0, 0.72)
+	ft_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(ft_layer)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ft_layer.add_child(center)
 	ft_panel = PanelContainer.new()
-	ft_panel.set_anchors_preset(Control.PRESET_CENTER)
-	ft_panel.position = Vector2(-330, -300)
-	ft_panel.custom_minimum_size = Vector2(660, 0)
-	root.add_child(ft_panel)
+	center.add_child(ft_panel)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
+	vb.add_theme_constant_override("separation", 10)
 	ft_panel.add_child(vb)
 	var t0: TeamData = sim.teams[0]
 	var t1: TeamData = sim.teams[1]
 	var head := UiTheme.title("%s  %d - %d  %s" % [t0.short, sim.score[0], sim.score[1], t1.short])
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	head.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	vb.add_child(head)
-	var names := UiTheme.label("%s  vs  %s" % [t0.name, t1.name], 20, UiTheme.MUTED)
+	ft_scroll = ScrollContainer.new()
+	ft_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ft_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ft_scroll.follow_focus = true
+	vb.add_child(ft_scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 7)
+	ft_scroll.add_child(body)
+	var names := UiTheme.label("%s  x  %s" % [t0.name, t1.name], 18, UiTheme.MUTED)
 	names.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(names)
+	names.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(names)
 	var grid := GridContainer.new()
 	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 40)
-	vb.add_child(grid)
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 3)
+	body.add_child(grid)
 	var total_poss: float = maxf(1.0, sim.stats[0]["poss"] + sim.stats[1]["poss"])
 	var rows := [
 		["Chutes", sim.stats[0]["shots"], sim.stats[1]["shots"]],
 		["No alvo", sim.stats[0]["on_target"], sim.stats[1]["on_target"]],
 		["Posse de bola", "%d%%" % roundi(sim.stats[0]["poss"] * 100.0 / total_poss), "%d%%" % roundi(sim.stats[1]["poss"] * 100.0 / total_poss)],
 		["Desarmes", sim.stats[0]["tackles"], sim.stats[1]["tackles"]],
-		["Defesas", sim.stats[0]["saves"], sim.stats[1]["saves"]],
 		["Faltas", sim.stats[0]["fouls"], sim.stats[1]["fouls"]],
 		["Cartões (A/V)", "%d / %d" % [sim.stats[0]["yellow"], sim.stats[0]["red"]], "%d / %d" % [sim.stats[1]["yellow"], sim.stats[1]["red"]]],
 	]
+	if sim.field_type == C.FIELD_COURT:
+		rows.insert(4, ["Defesas", sim.stats[0]["saves"], sim.stats[1]["saves"]])
 	for r in rows:
-		var a := UiTheme.label(str(r[1]), 24)
+		var a := UiTheme.label(str(r[1]), 21)
 		a.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		a.custom_minimum_size = Vector2(120, 0)
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		a.custom_minimum_size.x = 54
 		grid.add_child(a)
-		var m := UiTheme.label(r[0], 22, UiTheme.MUTED)
+		var m := UiTheme.label(r[0], 18, UiTheme.MUTED)
 		m.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		m.custom_minimum_size = Vector2(200, 0)
+		m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(m)
-		grid.add_child(UiTheme.label(str(r[2]), 24))
-	var scorers := ""
+		var b := UiTheme.label(str(r[2]), 21)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.x = 54
+		grid.add_child(b)
+	if not sim.goals_log.is_empty():
+		body.add_child(Screen.section("Gols"))
 	for g in sim.goals_log:
 		var sc: int = g["scorer"]
 		var nm := "?"
@@ -491,13 +547,24 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 			nm = (sim.players[sc] as SimPlayer).data.name
 		var line := "%s  %s%s" % [(sim.teams[g["team"]] as TeamData).short, nm, " (contra)" if g["own"] else ""]
 		if g["assist"] >= 0:
-			line += "  — assist " + (sim.players[g["assist"]] as SimPlayer).data.name
-		scorers += line + "\n"
-	if scorers != "":
-		var sl := UiTheme.label(scorers.strip_edges(), 18, UiTheme.TEXT)
-		vb.add_child(sl)
+			line += " — assistência " + (sim.players[g["assist"]] as SimPlayer).data.name
+		var label := UiTheme.label(line, 17, UiTheme.TEXT)
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(label)
 	if extra != "":
-		vb.add_child(UiTheme.label(extra, 20, UiTheme.ACCENT2))
-	var b := UiTheme.button("Continuar", func(): continue_requested.emit())
-	vb.add_child(b)
-	b.grab_focus()
+		var note := UiTheme.label(extra, 18, UiTheme.ACCENT2)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(note)
+	ft_continue = UiTheme.primary(UiTheme.button("Continuar", func(): continue_requested.emit(), 0))
+	vb.add_child(ft_continue)
+	var fit := func():
+		var area := _safe_area()
+		center.position = area.position
+		center.size = area.size
+		center.set_anchors_preset(Control.PRESET_TOP_LEFT, true)
+		ft_panel.custom_minimum_size = Vector2(minf(620.0, area.size.x - 12.0), minf(590.0, area.size.y - 12.0))
+		ft_panel.reset_size()
+	root.resized.connect(fit)
+	fit.call()
+	fit.call_deferred()
+	ft_continue.grab_focus.call_deferred()

@@ -26,6 +26,8 @@ var career = null          # Career, when one is open
 var career_slot := 0
 var _world: Array = []
 var _current: Node = null
+var _loading_match := false
+var _pause_after_load := false
 
 
 var _frame := 0
@@ -134,6 +136,10 @@ func play_match(cfg: Dictionary, on_done: Callable) -> void:
 	## The calling screen is detached (not freed) so callbacks bound to it stay valid.
 	## A loading card is drawn first: building the match and, on a phone's first run,
 	## compiling its graphics pipelines can take a while, and a frozen menu looks like a hang.
+	if _loading_match:
+		return
+	_loading_match = true
+	_pause_after_load = false
 	var caller := _current
 	if caller and is_instance_valid(caller) and caller.is_inside_tree():
 		caller.get_parent().remove_child(caller)
@@ -152,7 +158,12 @@ func play_match(cfg: Dictionary, on_done: Callable) -> void:
 		on_done.call(result)
 		if caller and is_instance_valid(caller) and not caller.is_inside_tree():
 			caller.queue_free())
-	mv.first_frame.connect(func(): card.queue_free())
+	mv.first_frame.connect(func():
+		card.queue_free()
+		_loading_match = false
+		if _pause_after_load:
+			mv.pause_from_app()
+		_pause_after_load = false)
 	switch_to(mv)
 
 
@@ -232,13 +243,17 @@ func low_graphics() -> bool:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
-			# Android back button behaves like Esc / B
-			var ev := InputEventAction.new()
-			ev.action = "ui_cancel"
-			ev.pressed = true
-			Input.parse_input_event(ev)
-			if _current is MainMenu:
+			# Dispatch once, without synthesizing a permanently held ui_cancel.
+			if _loading_match:
+				_pause_after_load = true
+			elif _current is MatchView and _current.is_node_ready():
+				(_current as MatchView).handle_back_request()
+			elif _current is MainMenu:
 				get_tree().quit()
+			elif _current is Screen and _current.is_node_ready():
+				(_current as Screen).back()
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
-			if _current is MatchView and OS.has_feature("mobile"):
+			if _loading_match:
+				_pause_after_load = true
+			elif _current is MatchView and _current.is_node_ready():
 				(_current as MatchView).pause_from_app()

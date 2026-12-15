@@ -26,6 +26,7 @@ var replay_pos := 0.0
 var replay_pending := false
 var replay_cam_saved := 0
 var done := false
+var result_emitted := false
 
 var kits: Array = []          # per team [shirt, shorts, keeper shirt]
 var prev_ball := Vector3.ZERO
@@ -121,6 +122,7 @@ func _ready() -> void:
 	if cfg.has("quit_text"):
 		hud.set_quit_text(cfg["quit_text"])
 	hud.resume_requested.connect(_toggle_pause)
+	hud.interruption_requested.connect(handle_back_request)
 	hud.replay_requested.connect(_manual_replay)
 	hud.camera_requested.connect(_cycle_camera)
 	hud.quit_requested.connect(_quit)
@@ -456,6 +458,7 @@ func _process_body(dt: float) -> void:
 		touch.visible = not paused and not done and not in_replay and not traffic_now
 	if paused or done or in_replay or traffic_now:
 		router.discard_actions(devices)
+	hud.update_interruption(in_replay and not done, traffic_now and not paused and not done)
 	if traffic_car != null:
 		traffic_car.present(traffic_now, sim.traffic_car_x(), sim.traffic_direction)
 	if arena.neighborhood_near != null:
@@ -633,6 +636,8 @@ func _start_replay(frames: Array) -> void:
 	if frames.size() < 30:
 		return
 	_clear_gameplay_inputs()
+	if touch != null:
+		touch.hide()
 	replay_frames = frames
 	replay_pos = 0.0
 	in_replay = true
@@ -650,6 +655,7 @@ func _end_replay() -> void:
 	in_replay = false
 	hud.replay_lbl.visible = false
 	cam.mode = replay_cam_saved
+	hud.update_interruption(false, false)
 	if paused:
 		hud.show_pause(true, CameraRig.NAMES[cam.mode])
 
@@ -672,11 +678,14 @@ func _clear_gameplay_inputs() -> void:
 func _toggle_pause() -> void:
 	if done:
 		return
+	if in_replay:
+		_end_replay()
+		return
 	paused = not paused
 	_clear_gameplay_inputs()
+	if touch != null:
+		touch.visible = not paused and sim.phase != C.PH_TRAFFIC
 	hud.show_pause(paused, CameraRig.NAMES[cam.mode])
-	if not paused and in_replay:
-		_end_replay()
 
 
 func _cycle_camera() -> void:
@@ -692,13 +701,23 @@ func _cycle_camera() -> void:
 
 
 func _quit() -> void:
-	paused = false
-	done = true
-	finished.emit(_result(true))
+	_finish_once(true)
 
 
 func _continue() -> void:
-	finished.emit(_result(false))
+	_finish_once(false)
+
+
+func _finish_once(aborted: bool) -> void:
+	if result_emitted:
+		return
+	result_emitted = true
+	paused = false
+	done = true
+	_clear_gameplay_inputs()
+	if touch != null:
+		touch.hide()
+	finished.emit(_result(aborted))
 
 
 func _result(aborted: bool) -> Dictionary:
@@ -725,5 +744,26 @@ func _update_mouse_anchor() -> void:
 
 
 func pause_from_app() -> void:
-	if not paused and not done and not in_replay:
-		_toggle_pause()
+	# Both desktop focus loss and mobile backgrounding freeze gameplay.
+	# If a replay is running, stop it and remain paused on the real match.
+	if done or sim == null or hud == null:
+		return
+	if in_replay:
+		_end_replay()
+	_clear_gameplay_inputs()
+	paused = true
+	if touch != null:
+		touch.hide()
+	hud.update_interruption(false, false)
+	hud.show_pause(true, CameraRig.NAMES[cam.mode])
+
+
+func handle_back_request() -> void:
+	if done:
+		if hud.ft_panel != null and hud.ft_panel.is_visible_in_tree():
+			_continue()
+		return
+	if in_replay:
+		_end_replay()
+		return
+	_toggle_pause()

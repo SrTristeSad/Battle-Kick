@@ -223,6 +223,10 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 			_smoke_fail("touch controls did not accept button or stick input")
 			return
 		print("BK_SMOKE_TOUCH_OK")
+		if not await _verify_match_lifecycle(mv):
+			_smoke_fail("match pause/replay/results lifecycle failed")
+			return
+		print("BK_SMOKE_LIFECYCLE_OK")
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
@@ -338,3 +342,56 @@ func _verify_touch_controls(mv: MatchView) -> bool:
 	pad.reset_input()
 	mv.router.discard_actions(["touch"])
 	return true
+
+
+func _verify_match_lifecycle(mv: MatchView) -> bool:
+	var start_tick := mv.sim.tick_n
+	mv.pause_from_app()
+	if not mv.paused or not mv.hud.pause_layer.visible or mv.touch.visible:
+		return false
+	for i in 6:
+		await get_tree().physics_frame
+	if mv.sim.tick_n != start_tick:
+		return false
+	# Back resumes exactly once; the app never resumes automatically.
+	mv.handle_back_request()
+	if mv.paused or mv.hud.pause_layer.visible:
+		return false
+	mv.pause_from_app()
+	var frames := mv.sim.replay_frames(6.0)
+	if frames.size() < 30:
+		return false
+	mv._manual_replay()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not mv.in_replay or not mv.hud.interruption_btn.visible:
+		return false
+	mv.handle_back_request()
+	if mv.in_replay or not mv.paused or not mv.hud.pause_layer.visible:
+		return false
+	# A background notification while a replay is playing must stop it.
+	mv._manual_replay()
+	mv.pause_from_app()
+	if mv.in_replay or not mv.paused:
+		return false
+	# A long scorer list must scroll rather than push Continue off the screen.
+	var prior_goals := mv.sim.goals_log.duplicate(true)
+	for i in 25:
+		mv.sim.goals_log.append({"scorer": 1, "team": 0, "own": false, "assist": 2})
+	mv.hud.show_pause(false, "")
+	mv.hud.show_fulltime(mv.sim)
+	for i in 8:
+		await get_tree().process_frame
+	var area := mv.hud._safe_area()
+	if mv.hud.ft_continue == null or not area.encloses(mv.hud.ft_continue.get_global_rect()):
+		return false
+	if mv.hud.ft_scroll.get_v_scroll_bar().max_value <= mv.hud.ft_scroll.get_v_scroll_bar().page:
+		return false
+	mv.hud.ft_layer.queue_free()
+	mv.hud.ft_panel = null
+	mv.hud.ft_layer = null
+	mv.hud.ft_scroll = null
+	mv.hud.ft_continue = null
+	mv.sim.goals_log = prior_goals
+	mv.handle_back_request()
+	return not mv.paused and not mv.in_replay

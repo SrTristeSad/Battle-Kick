@@ -79,6 +79,40 @@ static func _valid_player(value: Variant) -> bool:
 	return true
 
 
+static func _valid_individual_prizes(value: Variant, user_team: int) -> bool:
+	if not value is Array or value.size() > CareerAwards.SEASON_PRIZES.size():
+		return false
+	var categories := {}
+	for prize in value:
+		if not prize is Dictionary or not prize.get("id") is String:
+			return false
+		var id := str(prize["id"])
+		if not CareerAwards.SEASON_PRIZES.has(id) or categories.has(id):
+			return false
+		categories[id] = true
+		if not _integer(prize.get("value"), 10 if id == "mvp" else 1, 100 if id == "mvp" else 1000000000):
+			return false
+		var winners: Variant = prize.get("winners")
+		if not winners is Array or winners.is_empty() or winners.size() > (6 if id == "mvp" else CLUBS * 6):
+			return false
+		var seen := {}
+		for row in winners:
+			if not row is Dictionary or not _integer(row.get("team_id"), 0, TOTAL - 1) or not _integer(row.get("slot"), 0, 5) or not _integer(row.get("number"), 0, 1000000):
+				return false
+			if id == "mvp" and int(row["team_id"]) != user_team:
+				return false
+			if id == "saves" and int(row["slot"]) != 0:
+				return false
+			for key in ["name", "club"]:
+				if not row.get(key) is String or str(row[key]).length() > 80:
+					return false
+			var identity := "%d:%d" % [int(row["team_id"]), int(row["slot"])]
+			if seen.has(identity):
+				return false
+			seen[identity] = true
+	return true
+
+
 static func valid(data: Variant) -> bool:
 	if not data is Dictionary or not _integer(data.get("version", 1), 1, 4):
 		return false
@@ -190,6 +224,8 @@ static func valid(data: Variant) -> bool:
 		if entry.has("next_div") and not _integer(entry["next_div"], 0, DIVS - 1):
 			return false
 		if entry.has("objectives") and not entry["objectives"] is Array:
+			return false
+		if entry.has("individual_prizes") and not _valid_individual_prizes(entry["individual_prizes"], int(data["user_team"])):
 			return false
 	var options: Dictionary = data.get("opts", {})
 	if options.has("devices") and not options["devices"] is Array:

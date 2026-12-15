@@ -104,6 +104,7 @@ func _fixture_panel(parent: Control) -> void:
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			l.custom_minimum_size = Vector2(370, 0)
 			vb.add_child(l)
+		vb.add_child(UiTheme.button("Premiações e histórico", func(): Game.show_menu(HistoryScreen.new()), 370))
 		vb.add_child(UiTheme.button("Iniciar temporada %d" % (c.season + 1), func():
 			c.next_season()
 			Game.save_career()

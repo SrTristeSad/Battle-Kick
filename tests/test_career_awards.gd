@@ -107,3 +107,57 @@ func test_pending_result_preserves_unlock_notification() -> void:
 	runner.check(restored.pending_summary and restored.last_summary["new_achievements"].has("first_win"), "postmatch unlock notice survives restart")
 	runner.check(restored.confirm_upgrades([]) and not restored.confirm_upgrades([]), "reward still consumed exactly once")
 	runner.check(restored.achievements.has("first_win") and CareerAwards.refresh(restored).is_empty(), "permanent trophy does not unlock twice")
+
+
+func _prize(prizes: Array, id: String) -> Dictionary:
+	for prize in prizes:
+		if prize["id"] == id:
+			return prize
+	return {}
+
+
+func test_individual_season_prizes_ties_and_rating_eligibility() -> void:
+	var c := Career.create(80)
+	var d := c.season_user_div()
+	var team := c.user()
+	var first: PlayerData = team.players[1]
+	var second: PlayerData = team.players[2]
+	first.count("goals", 4)
+	second.count("goals", 4)
+	var other: PlayerData = c.team(c.divisions[0][0]).players[1]
+	other.count("goals", 99)
+	var gk: PlayerData = team.players[0]
+	gk.count("saves", 3)
+	first.count("saves", 20)
+	for i in 5:
+		first.record_rating(8.0)
+		second.record_rating(8.0)
+	gk.record_rating(10.0)
+	var before := c.rng.state
+	var prizes := CareerAwards.season_prizes(c, d)
+	var scoring := _prize(prizes, "goals")
+	runner.check(scoring.get("value", 0) == 4 and scoring.get("winners", []).size() == 2, "shared scoring prize within original division")
+	runner.check(_prize(prizes, "saves").get("value", 0) == 3, "goalkeeper prize limited to goalkeepers")
+	runner.check(_prize(prizes, "mvp").get("winners", []).size() == 2, "minimum rated matches and shared MVP")
+	runner.check(_prize(prizes, "assists").is_empty() and before == c.rng.state, "no zero prize or RNG change")
+
+
+func test_individual_prizes_archived_and_saved() -> void:
+	var c := Career.create(81)
+	var pd: PlayerData = c.user().players[1]
+	pd.count("goals", 1000)
+	for i in 5:
+		pd.record_rating(9.0)
+	_finish(c, 3, 0)
+	var prizes: Array = c.history[0]["individual_prizes"]
+	runner.check(_prize(prizes, "goals").get("value", 0) == 1000 and c.history[0]["user_div"] == 3, "snapshot uses completed division before promotion")
+	runner.check(CareerStore.valid(c.to_dict()), "prize snapshot valid")
+	var restored := Career.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	restored.next_season()
+	runner.check(_prize(restored.history[0]["individual_prizes"], "mvp").get("value", 0) == 90, "prizes survive save and next season")
+	var old := restored.to_dict().duplicate(true)
+	old["history"][0].erase("individual_prizes")
+	runner.check(CareerStore.valid(old), "legacy saves without prizes remain valid")
+	var broken := restored.to_dict().duplicate(true)
+	broken["history"][0]["individual_prizes"].append({"id": "unknown", "value": 10, "winners": []})
+	runner.check(not CareerStore.valid(broken), "invalid prizes rejected")

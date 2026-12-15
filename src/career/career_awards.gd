@@ -3,6 +3,15 @@ extends RefCounted
 ## Objective medals are records of actual season results, not spendable
 ## currency. Trophies unlock once per career, independently of attributes.
 
+const SEASON_PRIZES := {
+	"goals": "Artilheiro da divisão",
+	"assists": "Mestre das assistências",
+	"tackles": "Líder de desarmes",
+	"saves": "Luvas de ouro (mais defesas)",
+	"mvp": "Melhor atleta do seu clube",
+}
+const MVP_MIN_MATCHES := 5
+
 const POINTS_TARGET := 18
 const CLEAN_TARGET := 4
 const TROPHIES := {
@@ -184,3 +193,75 @@ static func medal_total(c: Career) -> int:
 	if not archived_current:
 		count += completed_goals(c).size()
 	return count
+
+
+static func _prize_winner(team: TeamData, slot: int, team_id: int) -> Dictionary:
+	var pd: PlayerData = team.players[slot]
+	return {"team_id": team_id, "slot": slot, "number": pd.number,
+		"name": pd.name.substr(0, 80), "club": team.name.substr(0, 80)}
+
+
+static func season_prizes(c: Career, division: int) -> Array[Dictionary]:
+	# All league + playoff counters, using the completed season's membership.
+	# Simulated games have no ratings; only the user club is eligible for MVP.
+	var prizes: Array[Dictionary] = []
+	if division < 0 or division >= c.table.size():
+		return prizes
+	var ids: Array = c.table[division].keys()
+	ids.sort()
+	for key in ["goals", "assists", "tackles", "saves"]:
+		var best := 0
+		var winners: Array[Dictionary] = []
+		for id in ids:
+			var team: TeamData = c.team(int(id))
+			for i in 6:
+				if key == "saves" and team.role_of(i) != "GK":
+					continue
+				var pd: PlayerData = team.players[i]
+				var value := int(pd.season.get(key, 0))
+				if value <= 0 or value < best:
+					continue
+				if value > best:
+					best = value
+					winners.clear()
+				winners.append(_prize_winner(team, i, int(id)))
+		if not winners.is_empty():
+			prizes.append({"id": key, "value": best, "winners": winners})
+	var best_sum := 0
+	var best_games := 1
+	var mvp: Array[Dictionary] = []
+	var club := c.user()
+	for i in 6:
+		var pd: PlayerData = club.players[i]
+		var games := int(pd.season.get("rated_matches", 0))
+		var total := int(pd.season.get("rating_tenths", 0))
+		if games < MVP_MIN_MATCHES or total <= 0 or total * best_games < best_sum * games:
+			continue
+		if total * best_games > best_sum * games:
+			best_sum = total
+			best_games = games
+			mvp.clear()
+		mvp.append(_prize_winner(club, i, c.user_team))
+	if not mvp.is_empty():
+		prizes.append({"id": "mvp", "value": roundi(float(best_sum) / float(best_games)), "winners": mvp})
+	return prizes
+
+
+static func prize_text(prize: Dictionary) -> String:
+	var id := str(prize.get("id", ""))
+	var value := int(prize.get("value", 0))
+	var names: Array[String] = []
+	for winner in prize.get("winners", []):
+		names.append("%s (%s)" % [str(winner["name"]), str(winner["club"])])
+	var score := ("%.1f" % (float(value) / 10.0)) if id == "mvp" else str(value)
+	return "%s · %s — %s" % [str(SEASON_PRIZES.get(id, id)), score, ", ".join(names)]
+
+
+static func club_prize_count(prizes: Array, club_id: int) -> int:
+	var total := 0
+	for prize in prizes:
+		for winner in prize["winners"]:
+			if int(winner["team_id"]) == club_id:
+				total += 1
+				break
+	return total

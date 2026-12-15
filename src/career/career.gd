@@ -521,6 +521,7 @@ func _end_season() -> void:
 		"season": season, "champion": champion, "champion_name": teams[champion].name,
 		"user_div": ud, "user_pos": user_pos, "user_playoff": _user_playoff_text(ud),
 	}
+	entry["individual_prizes"] = CareerAwards.season_prizes(self, ud)
 	history.append(entry)
 	news.append("%s venceu a %s!" % [teams[champion].name, CUP_NAME])
 	if champion == user_team:
@@ -539,6 +540,9 @@ func _end_season() -> void:
 	entry["next_div"] = user_div()
 	CareerAwards.archive_season(self, entry)
 	news.append("Metas da temporada: %d/%d medalhas." % [int(entry["medals"]), entry["objectives"].size()])
+	var individual_count := CareerAwards.club_prize_count(entry["individual_prizes"], user_team)
+	if individual_count > 0:
+		news.append("Seu clube conquistou %d categorias de premiações individuais." % individual_count)
 	_ai_offseason()
 
 

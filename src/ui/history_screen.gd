@@ -19,6 +19,16 @@ func _ready() -> void:
 		var l := UiTheme.label(line, 20, UiTheme.ACCENT2 if int(h["champion"]) == c.user_team else UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		content.add_child(l)
+		if h.has("individual_prizes"):
+			content.add_child(Screen.section("Premiações · " + Career.div_name(int(h["user_div"]))))
+			if h["individual_prizes"].is_empty():
+				content.add_child(UiTheme.label("Sem premiações registradas.", 17, UiTheme.MUTED))
+			for prize in h["individual_prizes"]:
+				var award := UiTheme.label(CareerAwards.prize_text(prize), 18, UiTheme.ACCENT2 if CareerAwards.club_prize_count([prize], c.user_team) > 0 else UiTheme.TEXT)
+				award.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				content.add_child(award)
+		else:
+			content.add_child(UiTheme.label("Premiações individuais não registradas nesta temporada.", 17, UiTheme.MUTED))
 	footer.add_child(UiTheme.button("Voltar", back, 200))
 	focus_first()
 

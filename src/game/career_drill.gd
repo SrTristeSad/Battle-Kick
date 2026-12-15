@@ -1,21 +1,20 @@
 class_name CareerDrill
 extends RefCounted
 ## Timed, isolated career practice with actual simulation counters.
-## Goalkeepers remain AI controlled: keeper drills require saves plus manual support.
+## A fixed athlete, including the keeper, must perform the challenge.
 
 const DURATION := 90.0
-const TITLES := {"sht": "Chutes no alvo", "pas": "Passes certos", "tkl": "Desarmes", "kep": "Defesas coletivas", "spd": "Movimentação"}
+const TITLES := {"sht": "Chutes no alvo", "pas": "Passes certos", "tkl": "Desarmes", "kep": "Defesas do goleiro", "spd": "Movimentação"}
 const TARGETS := {"sht": 2, "pas": 4, "tkl": 2, "kep": 1, "spd": 12}
 const METRICS := {"sht": "released_on_target", "pas": "completed_passes", "tkl": "tackles"}
 
 var slot := -1
 var key := ""
 var progress := 0.0
-var support := 0
+var dive_saves := 0
 var actor := -1
 var previous_pos := Vector2.ZERO
 var previous_value := 0
-var previous_support := 0
 var playing := false
 
 
@@ -23,13 +22,8 @@ func configure(sim: MatchSim, options: Dictionary) -> bool:
 	slot = int(options.get("slot", -1))
 	key = str(options.get("key", ""))
 	progress = 0.0
-	support = 0
-	return slot >= 0 and slot < 6 and TARGETS.has(key) and not sim.practice and sim.field_type == C.FIELD_COURT and sim.humans.size() == 1 and int(sim.humans[0]["team"]) == 0
-
-
-func _support_count(sim: MatchSim, i: int) -> int:
-	var row: Dictionary = sim.pstats[i]
-	return int(row.get("completed_passes", 0)) + int(row.get("tackles", 0)) + int(row.get("released_shots", 0))
+	dive_saves = 0
+	return slot >= 0 and slot < 6 and TARGETS.has(key) and (key != "kep" or slot == 0) and not sim.practice and sim.field_type == C.FIELD_COURT and sim.humans.size() == 1 and sim.fixed_drill_controller(sim.humans[0]) and sim.drill_slot == slot
 
 
 func before_tick(sim: MatchSim) -> void:
@@ -40,7 +34,6 @@ func before_tick(sim: MatchSim) -> void:
 		return
 	var p := sim.players[actor] as SimPlayer
 	previous_pos = p.pos
-	previous_support = _support_count(sim, actor)
 	if METRICS.has(key):
 		previous_value = int(sim.pstats[actor].get(METRICS[key], 0))
 
@@ -49,11 +42,16 @@ func after_tick(sim: MatchSim) -> void:
 	if not playing or actor < 0 or actor >= 6 or completed():
 		return
 	var p := sim.players[actor] as SimPlayer
-	if key == "kep":
-		progress = float(sim.pstats[0].get("saves", 0))
-		support += maxi(0, _support_count(sim, actor) - previous_support)
+	if actor != slot:
 		return
-	if slot > 0 and actor != slot:
+	if key == "kep":
+		if not sim.manual_drill_keeper(p):
+			return
+		for event in sim.events:
+			if event.get("type") == "save" and int(event.get("by", -1)) == actor and int(event.get("attacking_team", -1)) == 1:
+				progress += 1.0
+				if bool(event.get("diving", false)):
+					dive_saves += 1
 		return
 	if key == "spd":
 		var distance := p.pos.distance_to(previous_pos)
@@ -64,7 +62,7 @@ func after_tick(sim: MatchSim) -> void:
 
 
 func completed() -> bool:
-	return TARGETS.has(key) and progress >= float(TARGETS[key]) and (key != "kep" or support > 0)
+	return TARGETS.has(key) and progress >= float(TARGETS[key])
 
 
 func heading() -> String:
@@ -75,18 +73,17 @@ func instruction() -> String:
 	if completed():
 		return "Objetivo atingido! Termine o desafio para receber a evolução."
 	if key == "kep":
-		return "Goleiro da IA: consiga uma defesa e participe de uma jogada. Apoio %d/1." % mini(support, 1)
-	if slot == 0:
-		return "Treino coletivo: cumpra o objetivo com os atletas de linha."
+		return "Posicione-se na área. Direção lateral + CHUTE: mergulho. Defenda um chute adversário."
+	if slot == 0 and key == "pas":
+		return "Ao segurar a bola, escolha a direção e use PASSE ou ALTO para repor."
 	return "Cumpra o objetivo controlando o atleta escolhido. Termine a partida."
 
 
 func result() -> Dictionary:
-	return {"slot": slot, "key": key, "progress": progress, "support": support, "completed": completed()}
+	return {"slot": slot, "key": key, "progress": progress, "dive_saves": dive_saves, "manual_keeper": slot == 0, "completed": completed()}
 
 
 static func passed(report: Dictionary) -> bool:
 	var k := str(report.get("key", ""))
 	var value: Variant = report.get("progress", -1)
-	var assisted: Variant = report.get("support", 0)
-	return TARGETS.has(k) and bool(report.get("completed", false)) and (value is int or value is float) and is_finite(float(value)) and float(value) >= float(TARGETS[k]) and (k != "kep" or ((assisted is int or assisted is float) and float(assisted) >= 1.0))
+	return TARGETS.has(k) and bool(report.get("completed", false)) and (value is int or value is float) and is_finite(float(value)) and float(value) >= float(TARGETS[k]) and (k != "kep" or (int(report.get("slot", -1)) == 0 and bool(report.get("manual_keeper", false))))

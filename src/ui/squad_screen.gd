@@ -130,7 +130,7 @@ func _start_drill(c: Career, key: String) -> void:
 			break
 	var cfg := {"teams": [c.user().clone(), c.team(opponent).clone()], "humans": [{"id": 0, "team": 0, "device": device}],
 		"length": CareerDrill.DURATION, "difficulty": [1, int(c.opts.get("difficulty", 1))], "field_type": C.FIELD_COURT,
-		"roleplay": slot > 0, "drill_slot": slot, "career_drill": {"slot": slot, "key": key},
+		"roleplay": true, "drill_slot": slot, "kickoff": 1 if key == "kep" else 0, "career_drill": {"slot": slot, "key": key},
 		"street_combat": false, "replays": false, "camera": Game.settings.get("camera_court", 0), "seed": randi(),
 		"title": "Desafio · " + str(CareerDrill.TITLES[key]), "quit_text": "Abandonar desafio"}
 	Game.play_match(cfg, func(result):

@@ -28,7 +28,7 @@ var ai_next_attack_tick := [0, 0]
 var ai_next_power_tick := [0, 0]
 var practice := false
 var roleplay := false
-var drill_slot := -1 # optional fixed outfield athlete for career drills
+var drill_slot := -1 # optional fixed athlete, including keeper, for career drills
 var auto_switch := true
 var fouls_on := true
 var street_combat := false
@@ -331,7 +331,7 @@ func _assign_humans_kickoff(kicker: SimPlayer) -> void:
 	for h in humans:
 		var team: int = h["team"]
 		var choice: SimPlayer = null
-		if drill_slot >= 1 and team == 0 and humans.size() == 1 and roleplay:
+		if fixed_drill_controller(h):
 			var selected := players[drill_slot] as SimPlayer
 			if selected.active:
 				choice = selected
@@ -360,10 +360,21 @@ func _nearest_free_outfield(team: int, at: Vector2) -> SimPlayer:
 	return best
 
 
+func fixed_drill_controller(h: Dictionary) -> bool:
+	return field_type == C.FIELD_COURT and drill_slot >= 0 and drill_slot < 6 and roleplay and humans.size() == 1 and int(h["team"]) == 0
+
+
+func manual_drill_keeper(p: SimPlayer) -> bool:
+	return drill_slot == 0 and p.index == 0 and p.human >= 0 and not humans.is_empty() and fixed_drill_controller(humans[0])
+
+
 func _give_control(h: Dictionary, p: SimPlayer) -> void:
 	# Never let two controllers drive the same athlete, even when a
 	# compulsory restart bypasses the ordinary switch-candidate filter.
-	if not p.active or p.is_gk() or p.team != int(h["team"]) or (p.human >= 0 and p.human != int(h["id"])):
+	if fixed_drill_controller(h) and p.index != drill_slot:
+		return
+	var allow_keeper := fixed_drill_controller(h) and drill_slot == 0 and p.index == 0
+	if not p.active or (p.is_gk() and not allow_keeper) or p.team != int(h["team"]) or (p.human >= 0 and p.human != int(h["id"])):
 		return
 	var cur: int = h["player"]
 	if cur == p.index:
@@ -616,7 +627,8 @@ func _play_tick(dt: float) -> void:
 			sp.vel = Vector2.ZERO
 			continue
 		if sp.is_gk():
-			_keeper_ai(sp, dt)
+			if not manual_drill_keeper(sp):
+				_keeper_ai(sp, dt)
 		elif sp.human < 0:
 			TeamAI.think(self, sp, dt)
 	for p in players:
@@ -1144,6 +1156,9 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	var p := players[idx] as SimPlayer
 	var inp: InputFrame = h["input"]
 	p.control_move = Vector2.ZERO
+	if manual_drill_keeper(p):
+		_manual_keeper_control(p, inp, dt)
+		return
 	if p.buf_action != C.ACT_NONE and not p.buffer_valid(touch_id, ball.owner):
 		p.clear_buffer()
 	# Switching is a controller command, not an athlete action.
@@ -1852,6 +1867,11 @@ func _clamp_player(p: SimPlayer) -> void:
 	p.pos.y = clampf(p.pos.y, -half_width() + r, half_width() - r)
 	if field_type == C.FIELD_STREET:
 		return
+	if manual_drill_keeper(p):
+		var g := own_goal(p.team)
+		var dir := attack_dir(p.team)
+		p.pos.x = g.x + dir * clampf((p.pos.x - g.x) * dir, r, C.BOX_DEPTH - r)
+		p.pos.y = clampf(p.pos.y, -C.BOX_HW + r, C.BOX_HW - r)
 	var cx := half_length() - C.CORNER_R
 	var cz := half_width() - C.CORNER_R
 	if absf(p.pos.x) > cx and absf(p.pos.y) > cz:
@@ -2964,6 +2984,44 @@ func keeper_should_claim(p: SimPlayer) -> bool:
 		if rival.can_act() and intercept_time(rival) + 0.12 < arrival:
 			return false
 	return true
+
+
+func _manual_keeper_control(p: SimPlayer, inp: InputFrame, dt: float) -> void:
+	var dir := attack_dir(p.team)
+	var move := inp.move.limit_length(1.0)
+	p.control_move = Vector2.ZERO
+	if p.state == C.ST_HOLD:
+		p.vel = Vector2.ZERO
+		p.facing = Vector2(dir, 0.0)
+		p.gk_hold_t -= dt
+		if inp.pass_pressed or inp.lob_pressed or inp.shoot_pressed or p.gk_hold_t <= 0.0:
+			var aim := move if move.length() > 0.15 else Vector2(dir, 0.0)
+			var receiver := choose_pass_target(p, aim)
+			if receiver < 0:
+				receiver = choose_pass_target(p, Vector2.ZERO)
+			if receiver >= 0:
+				var target := players[receiver] as SimPlayer
+				if inp.lob_pressed or inp.shoot_pressed:
+					lob_to(p, target.pos, receiver)
+				else:
+					pass_to(p, target)
+			else:
+				lob_to(p, p.pos + Vector2(dir * 12.0, 0.0), -1)
+		return
+	if p.state != C.ST_RUN:
+		return
+	p.control_move = move
+	# The player chooses when to dive. Existing recovery and save physics
+	# determine contact; there is no guaranteed save or teleport.
+	if inp.shoot_pressed and ball.owner != p.index and absf(move.y) > 0.15:
+		var side := 1 if move.y > 0.0 else -1
+		p.set_state(C.ST_DIVE, C.GK_DIVE_TIME, side)
+		p.vel = Vector2(0.0, float(side) * 9.0)
+		p.facing = Vector2(dir, 0.0)
+		return
+	p.steer_controlled(move * p.max_speed(), dt)
+	if move.length() <= 0.15:
+		p.facing = Vector2(dir, 0.0)
 
 
 func _keeper_ai(p: SimPlayer, dt: float) -> void:

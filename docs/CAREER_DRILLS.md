@@ -5,3 +5,7 @@ Treinamento mantém a opção de evolução direta da etapa 77 e oferece desafio
 Objetivos iniciais: dois chutes no alvo, quatro passes certos, dois desarmes, doze metros de movimento sob comando, ou uma defesa do goleiro acompanhada de participação humana. Para atletas de linha, o controle começa no atleta selecionado e permanece nele em cada saída de bola; ações de outros atletas não contam. Para goleiros, o treino é coletivo, pois o goleiro continua sob IA; o usuário controla atletas de linha. Não há controle manual de goleiro nesta etapa.
 
 Os exercícios usam as regras e física já existentes. As metas e duração ainda requerem testes jogáveis de equilíbrio e acessibilidade.
+
+## Etapa 79 — goleiro manual
+
+Nos desafios de carreira, o controle permanece no atleta escolhido, incluindo o goleiro. O goleiro pode mover-se dentro da área, mergulhar com direção lateral + comando CHUTE, e distribuir a bola retida com PASSE ou ALTO (CHUTE também lança). A reposição automática após o tempo normal de retenção evita travar o exercício. O mergulho usa a recuperação, alcance e física de defesa existentes; não garante sucesso. A defesa válida é um evento de defesa de chute adversário do goleiro controlado, não uma coleta de bola ou ação da IA. Os desafios do goleiro de passe e movimento também usam o próprio goleiro. O desafio de defesa começa com a posse adversária. O modo normal continua com goleiros controlados pela IA. Os exercícios ainda não têm lançador de chutes dedicado e precisam de teste visual e de dificuldade.

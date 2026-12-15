@@ -60,6 +60,9 @@ func test_full_season_flow() -> void:
 		runner.check(c.divisions[d].size() == 16, "division sizes stay 16")
 	c.next_season()
 	runner.check(c.phase == "league" and c.matchday == 0 and c.season == 2, "new season")
+	var pd: PlayerData = c.user().players[0]
+	runner.check(pd.season_records.size() == 1 and int(pd.season_records[0]["year"]) == 1, "finished player season archived")
+	runner.check(int(pd.season["apps"]) == 0 and int(pd.season_records[0]["apps"]) > 0, "new season resets current stats only")
 
 
 func test_losing_everything_keeps_user_in_div4() -> void:
@@ -144,3 +147,32 @@ func test_individual_rewards() -> void:
 		runner.check(restored.confirm_upgrades(["sht"]), "claim individual rewards")
 		runner.check((restored.user().players[0] as PlayerData).stat("sht") == mini(before + earned, C.STAT_MAX), "individual amount applied")
 		runner.check(not restored.confirm_upgrades(["sht"]), "no duplicate reward")
+
+
+func test_player_history_and_rating() -> void:
+	var c := _new()
+	var ps: Array = []
+	for i in 12:
+		ps.append({"play_ticks": 100, "goals": 1})
+	var fx := c.next_user_fixture()
+	var home: bool = fx[0] == c.user_team
+	c.record_user_match({"score": [3, 0] if home else [0, 3], "pstats": ps})
+	var pd: PlayerData = c.user().players[0]
+	runner.check(int(pd.season["rated_matches"]) == 1 and int(pd.career["best_rating"]) == 69, "actual rating recorded")
+	var prior := pd.stat("sht")
+	c.confirm_upgrades(["sht"])
+	runner.check(int(pd.career["upgrade_points"]) == pd.stat("sht") - prior, "only applied gains counted")
+	pd.archive_season(1, "GK")
+	pd.archive_season(1, "GK")
+	runner.check(pd.season_records.size() == 1, "season archive idempotent")
+	for year in range(2, 13):
+		pd.archive_season(year, "GK")
+	runner.check(pd.season_records.size() == 10 and int(pd.season_records[0]["year"]) == 3, "bounded season history")
+	var restored := PlayerData.from_dict(JSON.parse_string(JSON.stringify(pd.to_dict())))
+	runner.check(restored.season_records.size() == 10 and PlayerData.average_rating(restored.career) == "6.9", "history survives round trip")
+	var old := pd.to_dict()
+	old.erase("season_records")
+	old["career"].erase("rated_matches")
+	old["career"].erase("rating_tenths")
+	var legacy := PlayerData.from_dict(old)
+	runner.check(legacy.season_records.is_empty() and PlayerData.average_rating(legacy.career) == "—", "no invented legacy ratings")

@@ -65,6 +65,14 @@ static func _valid_player(value: Variant) -> bool:
 		for number in data.values():
 			if not _integer(number, 0, 1000000000):
 				return false
+	var records: Variant = value.get("season_records", [])
+	if not records is Array or records.size() > PlayerData.HISTORY_LIMIT:
+		return false
+	var last_year := 0
+	for row in records:
+		if not PlayerData.valid_season_record(row) or int(row["year"]) <= last_year:
+			return false
+		last_year = int(row["year"])
 	for key in ["number", "skin", "hair", "hair_color", "beard", "body_shape", "face_shape"]:
 		if value.has(key) and not _integer(value[key], 0, 1000000):
 			return false
@@ -195,6 +203,12 @@ static func valid(data: Variant) -> bool:
 		var summary: Dictionary = data.get("last_summary", {})
 		if not _integer(summary.get("home"), 0, TOTAL - 1) or not _integer(summary.get("away"), 0, TOTAL - 1) or not _integer(summary.get("level"), 0, 4) or not _array(summary.get("score"), 2):
 			return false
+		if summary.has("player_levels"):
+			if not _array(summary["player_levels"], 6):
+				return false
+			for level in summary["player_levels"]:
+				if not _integer(level, 0, 4):
+					return false
 		for score in summary["score"]:
 			if not _integer(score, 0, 1000000):
 				return false

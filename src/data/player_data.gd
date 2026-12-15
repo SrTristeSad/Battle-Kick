@@ -18,7 +18,10 @@ var face_shape: int = 1
 var season: Dictionary = {}
 var career: Dictionary = {}
 
-const COUNTERS := ["apps", "goals", "assists", "shots", "tackles", "saves"]
+const COUNTERS := ["apps", "goals", "assists", "shots", "tackles", "saves", "rated_matches", "rating_tenths", "best_rating", "upgrade_points"]
+const HISTORY_LIMIT := 10
+const RECORD_KEYS := ["year", "apps", "goals", "assists", "tackles", "saves", "rated_matches", "rating_tenths", "best_rating", "upgrade_points", "overall_tenths"]
+var season_records: Array[Dictionary] = []
 
 
 func _init() -> void:
@@ -71,12 +74,57 @@ func count(key: String, amount: int = 1) -> void:
 	career[key] = int(career.get(key, 0)) + amount
 
 
+func record_rating(note: float) -> void:
+	if not is_finite(note) or note < 1.0 or note > 10.0:
+		return
+	var tenths := roundi(note * 10.0)
+	count("rated_matches")
+	count("rating_tenths", tenths)
+	season["best_rating"] = maxi(int(season.get("best_rating", 0)), tenths)
+	career["best_rating"] = maxi(int(career.get("best_rating", 0)), tenths)
+
+
+static func average_rating(data: Dictionary) -> String:
+	var games := int(data.get("rated_matches", 0))
+	return "—" if games <= 0 else "%.1f" % (float(data.get("rating_tenths", 0)) / (10.0 * games))
+
+
+func archive_season(year: int, role: String) -> void:
+	if year <= 0 or (not season_records.is_empty() and int(season_records.back()["year"]) >= year):
+		return
+	var row := {"year": year, "overall_tenths": roundi(overall(role) * 10.0)}
+	for k in RECORD_KEYS:
+		if not row.has(k):
+			row[k] = int(season.get(k, 0))
+	season_records.append(row)
+	if season_records.size() > HISTORY_LIMIT:
+		season_records.pop_front()
+
+
+static func valid_season_record(value: Variant) -> bool:
+	if not value is Dictionary:
+		return false
+	for k in RECORD_KEYS:
+		var v: Variant = value.get(k)
+		var limit := 1000000000
+		if k == "year":
+			limit = 1000000
+		elif k == "best_rating":
+			limit = 100
+		elif k == "overall_tenths":
+			limit = 200
+		if not (v is int or v is float) or not is_finite(float(v)) or float(v) < 0.0 or float(v) > float(limit) or float(v) != floorf(float(v)):
+			return false
+	return int(value["year"]) > 0
+
+
 func to_dict() -> Dictionary:
 	return {
 		"name": name, "number": number, "stats": stats.duplicate(),
 		"skin": skin, "hair": hair, "hair_color": hair_color, "beard": beard,
 		"body_shape": body_shape, "face_shape": face_shape,
 		"season": season.duplicate(), "career": career.duplicate(),
+		"season_records": season_records.duplicate(true),
 	}
 
 
@@ -99,4 +147,11 @@ static func from_dict(d: Dictionary) -> PlayerData:
 	for k in COUNTERS:
 		p.season[k] = int(se.get(k, 0))
 		p.career[k] = int(ca.get(k, 0))
+	var records: Variant = d.get("season_records", [])
+	if records is Array:
+		var last_year := 0
+		for row in records.slice(-HISTORY_LIMIT):
+			if valid_season_record(row) and int(row["year"]) > last_year:
+				p.season_records.append(row.duplicate(true))
+				last_year = int(row["year"])
 	return p

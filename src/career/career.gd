@@ -397,6 +397,8 @@ func record_user_match(result: Dictionary, expected_token: String = "") -> Dicti
 				var st: Dictionary = ps[side * 6 + i]
 				for k in ["goals", "assists", "shots", "tackles", "saves"]:
 					pd.count(k, maxi(0, int(st.get(k, 0))))
+				if int(st.get("play_ticks", 0)) > 0:
+					pd.record_rating(MatchReport.rating(st))
 	var user_home := h == user_team
 	var gf := gh if user_home else ga
 	var gagainst := ga if user_home else gh
@@ -583,6 +585,9 @@ func next_season() -> void:
 	if phase != "offseason" or pending_summary:
 		return
 	CareerRivalries.archive_finished_season(self)
+	var roster := user()
+	for i in 6:
+		(roster.players[i] as PlayerData).archive_season(season, roster.role_of(i))
 	season += 1
 	last_summary.clear()
 	start_season()
@@ -659,7 +664,9 @@ func apply_upgrades(choices: Array, level: int, individual: bool = false) -> voi
 		var key := str(choices[i]) if i < choices.size() else ""
 		if not C.STAT_KEYS.has(key):
 			key = auto_stat(t.players[i], t.role_of(i))
-		(t.players[i] as PlayerData).add_stat(key, amount)
+		var pd: PlayerData = t.players[i]
+		var gained := pd.add_stat(key, amount)
+		pd.count("upgrade_points", gained)
 
 
 func confirm_upgrades(choices: Array = []) -> bool:

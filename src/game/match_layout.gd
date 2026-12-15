@@ -5,6 +5,7 @@ extends RefCounted
 
 const CLASSIC := "classic"
 const COMPACT := "compact"
+const HIT_PADDING := 1.12
 const ACTIONS := [
 	["shoot", "CHUTE", Vector2(-1.35, -1.25), Color("f06a63")],
 	["pass", "PASSE", Vector2(-3.55, -0.95), Color("65c68a")],
@@ -83,7 +84,7 @@ static func bottom_lane(area: Rect2, multiplier: float, combat: bool, mode: Stri
 		if region["id"] == "pause":
 			continue
 		var at: Vector2 = region["at"]
-		right = minf(right, at.x - float(region["radius"]) * 1.12 - 12.0)
+		right = minf(right, at.x - float(region["radius"]) * HIT_PADDING - 12.0)
 	left = clampf(left, area.position.x, area.end.x)
 	right = clampf(right, left, area.end.x)
 	return Rect2(Vector2(left, area.position.y), Vector2(right - left, area.size.y))
@@ -94,11 +95,41 @@ static func radar_size(lane: Rect2, preferred: Vector2) -> Vector2:
 	return Vector2(maxf(1.0, width), maxf(40.0, preferred.y * width / preferred.x))
 
 
-static func caption_rect(area: Rect2, lane: Rect2, radar_height: float, touch_active: bool) -> Rect2:
+static func hit_action(area: Rect2, regions: Array[Dictionary], pos: Vector2) -> String:
+	if not area.has_point(pos):
+		return ""
+	var best := ""
+	var nearest := INF
+	for region in regions:
+		var at: Vector2 = region["at"]
+		var distance := at.distance_to(pos)
+		if distance <= float(region["radius"]) * HIT_PADDING and distance < nearest:
+			best = str(region["id"])
+			nearest = distance
+	return best
+
+
+static func floating_visual_origin(area: Rect2, multiplier: float, origin: Vector2) -> Vector2:
+	# Clamp only the visual base. The analog vector remains the one calculated
+	# from the real finger and floating origin, even during an extreme drag.
+	var sr := stick_radius(area, multiplier)
+	var minimum := area.position + Vector2.ONE * sr
+	var maximum := Vector2(area.get_center().x - sr, area.end.y - sr)
+	return origin.clamp(minimum, maximum.max(minimum))
+
+
+static func notice_rect(area: Rect2, header_bottom: float, preferred_width: float, height: float, gap: float = 8.0) -> Rect2:
+	var width := minf(preferred_width, area.size.x * 0.84)
+	var h := minf(height, area.size.y)
+	var y := clampf(header_bottom + gap, area.position.y, area.end.y - h)
+	return Rect2(Vector2(area.get_center().x - width * 0.5, y), Vector2(width, h))
+
+
+static func caption_rect(area: Rect2, lane: Rect2, radar_height: float, touch_active: bool, fallback_top: float = -1.0) -> Rect2:
 	if touch_active and lane.size.x < 310.0:
-		# Very narrow middle lane: subtitles move below the event banners,
-		# instead of becoming a tall, unreadable column between the thumbs.
-		var width := minf(620.0, area.size.x * 0.82)
-		return Rect2(Vector2(area.get_center().x - width * 0.5, area.position.y + 140.0), Vector2(width, 56.0))
+		# Keep the upper subtitle below actual HUD cards and event messages.
+		var top := fallback_top if fallback_top >= 0.0 else area.position.y + 140.0
+		return notice_rect(area, top, 620.0, 56.0, 0.0)
 	var width := minf(620.0, minf(area.size.x * 0.56, lane.size.x))
-	return Rect2(Vector2(lane.get_center().x - width * 0.5, area.end.y - radar_height - 68.0), Vector2(width, 58.0))
+	var y := maxf(area.position.y, area.end.y - maxf(0.0, radar_height) - 68.0)
+	return Rect2(Vector2(lane.get_center().x - width * 0.5, y), Vector2(width, minf(58.0, area.size.y)))

@@ -19,6 +19,7 @@ var touch_size_multiplier := 1.0
 var touch_layout_mode := MatchLayout.COMPACT
 var combat_layout := false
 var radar_fits := true
+var _radar_requested := true
 var scoreboard_row: HBoxContainer
 var scoreboard_style: StyleBoxFlat
 var resistance_label: Label
@@ -80,6 +81,7 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	touch_controls_active = touch_layout
 	combat_layout = sim.street_combat
 	if Game:
+		_radar_requested = bool(Game.settings.get("radar_visible", true))
 		touch_size_multiplier = clampf(float(Game.settings.get("touch_size", 1.0)), 0.65, 1.8)
 		touch_layout_mode = MatchLayout.preset(str(Game.settings.get("touch_layout", "compact")))
 	root = Control.new()
@@ -304,15 +306,19 @@ func _layout_hud() -> void:
 	var area := _safe_area()
 	_layout_scoreboard(area)
 	match_title.position = area.position + Vector2(2, scoreboard.size.y + 3)
+	var header_bottom := maxf(area.position.y + 62.0, match_title.position.y + match_title.get_combined_minimum_size().y)
 	if ability_card != null:
 		ability_card.reset_size()
 		ability_card.position = Vector2(area.end.x - ability_card.size.x, area.position.y)
+		if ability_card.visible:
+			header_bottom = maxf(header_bottom, ability_card.position.y + ability_card.size.y)
 	replay_lbl.position = Vector2(area.end.x - 112, area.position.y)
-	var notice_width := minf(520, area.size.x * 0.58)
-	banner.position = Vector2(area.get_center().x - notice_width * 0.5, area.position.y + 70)
-	banner.size = Vector2(notice_width, 42)
-	sub_banner.position = banner.position + Vector2(0, 40)
-	sub_banner.size = Vector2(notice_width, 24)
+	var notice := MatchLayout.notice_rect(area, header_bottom, 520.0, 64.0)
+	banner.position = notice.position
+	banner.size = Vector2(notice.size.x, minf(42.0, notice.size.y))
+	banner.add_theme_font_size_override("font_size", 26 if area.size.x < 920.0 else 32)
+	sub_banner.position = notice.position + Vector2(0, 40)
+	sub_banner.size = Vector2(notice.size.x, 24)
 	var lane := MatchLayout.bottom_lane(area, touch_size_multiplier, combat_layout, touch_layout_mode) if touch_controls_active else area
 	var radar_extent := MatchLayout.radar_size(lane, MatchRadar.PANEL_SIZE)
 	radar_fits = radar_extent.x >= 100.0
@@ -322,22 +328,23 @@ func _layout_hud() -> void:
 		radar.position = Vector2(lane.get_center().x - radar_extent.x * 0.5, area.end.y - radar_extent.y)
 		if not radar_fits:
 			radar.hide()
-	var caption := MatchLayout.caption_rect(area, lane, radar_extent.y, touch_controls_active)
+	var reserved_radar_height := radar_extent.y if radar_fits and _radar_requested else 0.0
+	var caption := MatchLayout.caption_rect(area, lane, reserved_radar_height, touch_controls_active, notice.end.y + 8.0)
 	commentary_label.position = caption.position
 	commentary_label.size = caption.size
 	commentary_label.add_theme_font_size_override("font_size", 16 if area.size.x < 920.0 else 18)
 	if training_panel != null:
-		var width := minf(540.0, area.size.x * 0.68)
 		training_title.add_theme_font_size_override("font_size", 14 if area.size.x < 920.0 else 17)
 		training_text.add_theme_font_size_override("font_size", 15 if area.size.x < 920.0 else 17)
-		training_panel.position = Vector2(area.get_center().x - width * 0.5, area.position.y + 138.0)
-		training_panel.size = Vector2(width, 74.0)
+		var lesson := MatchLayout.notice_rect(area, notice.end.y, 600.0, 86.0)
+		training_panel.position = lesson.position
+		training_panel.size = lesson.size
 	if interruption_btn != null:
 		interruption_btn.reset_size()
 		interruption_btn.position = Vector2(area.get_center().x - interruption_btn.size.x * 0.5, area.position.y)
 	if traffic_panel != null:
 		traffic_panel.reset_size()
-		traffic_panel.position = Vector2(area.get_center().x - traffic_panel.size.x * 0.5, area.position.y + 72)
+		traffic_panel.position = Vector2(area.get_center().x - traffic_panel.size.x * 0.5, notice.position.y)
 
 
 func show_commentary(message: String) -> void:
@@ -390,7 +397,14 @@ func _build_traffic_panel() -> void:
 func update_traffic(sim: MatchSim, enabled: bool) -> void:
 	if traffic_panel == null:
 		return
-	traffic_panel.visible = enabled and sim.phase == C.PH_TRAFFIC
+	var active := enabled and sim.phase == C.PH_TRAFFIC
+	if traffic_panel.visible != active:
+		traffic_panel.visible = active
+		# The traffic card replaces the transient banner rather than drawing
+		# two messages in the same region. The timer still expires normally.
+		banner.visible = not active
+		sub_banner.visible = not active
+		_layout_hud.call_deferred()
 	if traffic_panel.visible:
 		var title := "CARROS PASSANDO" if sim.traffic_count == 2 else "CARRO PASSANDO"
 		if traffic_label.text != title:
@@ -515,11 +529,15 @@ func update_ability(sim: MatchSim, show_panel: bool) -> void:
 	if ability_card == null:
 		return
 	if not show_panel or sim.humans.is_empty():
-		ability_card.hide()
+		if ability_card.visible:
+			ability_card.hide()
+			_layout_hud.call_deferred()
 		return
 	var idx: int = sim.humans[0]["player"]
 	if idx < 0:
-		ability_card.hide()
+		if ability_card.visible:
+			ability_card.hide()
+			_layout_hud.call_deferred()
 		return
 	var p := sim.players[idx] as SimPlayer
 	var status := "PRONTO"

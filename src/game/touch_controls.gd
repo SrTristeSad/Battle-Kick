@@ -26,6 +26,11 @@ var stick_origin := Vector2.ZERO
 var stick_pos := Vector2.ZERO
 var fingers := {}                  # finger index -> action id
 var _font: Font
+var _regions: Array[Dictionary] = []
+var _regions_area := Rect2()
+var _regions_scale := -1.0
+var _regions_combat := false
+var _regions_preset := ""
 
 
 func _ready() -> void:
@@ -89,7 +94,14 @@ func _button_center(i: int) -> Vector2:
 
 
 func button_regions() -> Array[Dictionary]:
-	return MatchLayout.buttons(_safe_area(), scale_k, street_combat, touch_preset)
+	var area := _safe_area()
+	if _regions.is_empty() or area != _regions_area or scale_k != _regions_scale or street_combat != _regions_combat or touch_preset != _regions_preset:
+		_regions_area = area
+		_regions_scale = scale_k
+		_regions_combat = street_combat
+		_regions_preset = touch_preset
+		_regions = MatchLayout.buttons(area, scale_k, street_combat, touch_preset)
+	return _regions
 
 
 func set_feedback(charge: float, energy: float, ready: bool) -> void:
@@ -104,18 +116,8 @@ func set_feedback(charge: float, energy: float, ready: bool) -> void:
 
 
 func _hit(pos: Vector2) -> String:
-	var best := ""
-	var nearest := INF
-	# Pick the nearest centre rather than letting the larger shoot hit area
-	# mask a nearby combat button. Drawing and hit testing share positions.
-	for region in button_regions():
-		var at: Vector2 = region["at"]
-		var distance := at.distance_to(pos)
-		var rad := float(region["radius"])
-		if distance <= rad * 1.12 and distance < nearest:
-			best = str(region["id"])
-			nearest = distance
-	return best
+	var regions := button_regions()
+	return MatchLayout.hit_action(_regions_area, regions, pos)
 
 
 func _stick_radius() -> float:
@@ -209,9 +211,11 @@ func _draw() -> void:
 		_text(c + Vector2(0, r * 1.75), "INCLINAR", r * 0.3, Color(1, 1, 1, a))
 	elif stick_finger >= 0:
 		var sr := _stick_radius()
-		draw_circle(stick_origin, sr, Color(1, 1, 1, a * 0.18))
-		draw_arc(stick_origin, sr, 0, TAU, 48, Color(1, 1, 1, a * 0.5), 3.0, true)
-		draw_circle(stick_pos, sr * 0.45, Color(1, 1, 1, a * 0.7))
+		var origin := MatchLayout.floating_visual_origin(_safe_area(), scale_k, stick_origin)
+		var knob := origin + (stick_pos - stick_origin).limit_length(sr * 0.55)
+		draw_circle(origin, sr, Color(1, 1, 1, a * 0.18))
+		draw_arc(origin, sr, 0, TAU, 48, Color(1, 1, 1, a * 0.5), 3.0, true)
+		draw_circle(knob, sr * 0.45, Color(1, 1, 1, a * 0.7))
 	else:
 		var hint := _stick_home()
 		var sr := _stick_radius()

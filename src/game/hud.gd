@@ -9,6 +9,7 @@ signal quit_requested
 signal continue_requested
 signal interruption_requested
 signal device_requested
+signal training_reset_requested
 
 var root: Control
 var scoreboard: PanelContainer
@@ -41,6 +42,11 @@ var power: ProgressBar
 var hint: Label
 var pause_layer: ColorRect
 var pause_panel: PanelContainer
+var replay_btn: Button
+var training_panel: PanelContainer
+var training_title: Label
+var training_text: Label
+var _training_success := false
 var cam_btn: Button
 var device_btn: Button
 var ft_panel: PanelContainer
@@ -193,6 +199,51 @@ func build(sim: MatchSim, title: String, shirt: Array, touch_layout: bool = fals
 	_layout_hud.call_deferred()
 
 
+func configure_training() -> void:
+	if training_panel != null:
+		return
+	training_panel = PanelContainer.new()
+	training_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.025, 0.05, 0.08, 0.91)
+	style.border_color = Color("739fbd")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(8)
+	training_panel.add_theme_stylebox_override("panel", style)
+	var stack := VBoxContainer.new()
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_theme_constant_override("separation", 4)
+	training_panel.add_child(stack)
+	training_title = UiTheme.label("", 17, Color("b7e4f1"))
+	training_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	training_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(training_title)
+	training_text = UiTheme.label("", 17, Color.WHITE)
+	training_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	training_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	training_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(training_text)
+	root.add_child(training_panel)
+	training_panel.hide()
+	replay_btn.text = "Repor bola"
+	_layout_hud.call_deferred()
+
+
+func show_training(heading: String, message: String, active: bool, success: bool) -> void:
+	if training_panel == null:
+		return
+	if training_title.text != heading:
+		training_title.text = heading
+	if training_text.text != message:
+		training_text.text = message
+	if success != _training_success:
+		_training_success = success
+		training_title.add_theme_color_override("font_color", Color("86efac") if success else Color("b7e4f1"))
+	if training_panel.visible != active:
+		training_panel.visible = active
+
+
 func _build_street_radar(sim: MatchSim, shirt: Array, touch_layout: bool) -> void:
 	radar = MatchRadar.new()
 	radar.configure(sim.field_type, shirt, sim.goal_marker_types)
@@ -275,6 +326,12 @@ func _layout_hud() -> void:
 	commentary_label.position = caption.position
 	commentary_label.size = caption.size
 	commentary_label.add_theme_font_size_override("font_size", 16 if area.size.x < 920.0 else 18)
+	if training_panel != null:
+		var width := minf(540.0, area.size.x * 0.68)
+		training_title.add_theme_font_size_override("font_size", 14 if area.size.x < 920.0 else 17)
+		training_text.add_theme_font_size_override("font_size", 15 if area.size.x < 920.0 else 17)
+		training_panel.position = Vector2(area.get_center().x - width * 0.5, area.position.y + 138.0)
+		training_panel.size = Vector2(width, 74.0)
 	if interruption_btn != null:
 		interruption_btn.reset_size()
 		interruption_btn.position = Vector2(area.get_center().x - interruption_btn.size.x * 0.5, area.position.y)
@@ -523,7 +580,12 @@ func _build_pause() -> void:
 	pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(pt)
 	vb.add_child(UiTheme.button("Continuar", func(): resume_requested.emit()))
-	vb.add_child(UiTheme.button("Reprise", func(): replay_requested.emit()))
+	replay_btn = UiTheme.button("Reprise", func():
+		if training_panel != null:
+			training_reset_requested.emit()
+		else:
+			replay_requested.emit())
+	vb.add_child(replay_btn)
 	cam_btn = UiTheme.button("Câmera", func(): camera_requested.emit())
 	vb.add_child(cam_btn)
 	device_btn = UiTheme.button("Controle", func(): device_requested.emit(), 340)

@@ -27,6 +27,7 @@ var settings := {
 	"touch_layout": "compact",
 	"radar_visible": true,
 	"match_setup_profiles": {},
+	"guided_practice": true,
 	"steering": "stick",      # touch screen: "stick" or "tilt"
 	"pad_tilt": false,        # gamepads with motion sensors steer by tilting
 	"pad_deadzone": 0.20,     # radial analog-stick deadzone

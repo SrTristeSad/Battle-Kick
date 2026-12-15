@@ -17,6 +17,7 @@ var cam: CameraRig
 var hud: MatchHud
 var sfx: Sfx
 var commentary: MatchCommentary
+var practice_coach: PracticeCoach
 var _commentary_started := false
 var router := InputRouter.new()
 var rumble := PadRumble.new()
@@ -100,6 +101,11 @@ func _ready() -> void:
 	if cfg.has("marker_layout"):
 		sim_options["marker_layout"] = cfg["marker_layout"]
 	sim.setup(cfg["teams"][0], cfg["teams"][1], sim_options)
+	if bool(cfg.get("guided_practice", false)):
+		var coach := PracticeCoach.new()
+		if coach.configure(sim):
+			practice_coach = coach
+			sim.roleplay = false
 	for p in sim.players:
 		_rumble_player_teams[p.index] = p.team
 	for h in sim.humans:
@@ -184,6 +190,9 @@ func _ready() -> void:
 	hud.device_requested.connect(_cycle_device)
 	hud.interruption_requested.connect(handle_back_request)
 	hud.replay_requested.connect(_manual_replay)
+	if practice_coach != null:
+		hud.configure_training()
+		hud.training_reset_requested.connect(_request_training_ball)
 	hud.camera_requested.connect(_cycle_camera)
 	hud.quit_requested.connect(_quit)
 	hud.continue_requested.connect(_continue)
@@ -210,6 +219,10 @@ func _ready() -> void:
 	sfx.set_volume(float(audio_settings.get("volume", 0.8)), float(audio_settings.get("effects_volume", 1.0)), float(audio_settings.get("crowd_volume", 1.0)), float(audio_settings.get("ambience_volume", 0.8)))
 	commentary = MatchCommentary.new()
 	commentary.configure(sim.field_type, int(cfg.get("seed", 12345)), audio_settings)
+	if practice_coach != null:
+		# Keep the lesson text clear of commentary, without changing the
+		# user's global narration preference or regular free practice.
+		commentary.director.enabled = false
 	add_child(commentary)
 	prev_ball = sim.ball.pos
 	t0 = _mark("load_rest", t0)
@@ -284,6 +297,8 @@ func _physics_process(_delta: float) -> void:
 
 
 func _physics_body() -> void:
+	if practice_coach != null and practice_coach.take_reset_request():
+		_reset_training_ball()
 	prev_ball = sim.ball.pos
 	for i in sim.players.size():
 		var p := sim.players[i] as SimPlayer
@@ -316,7 +331,11 @@ func _physics_body() -> void:
 				owners[h["player"]] = h["id"]
 			if PadRumble.joy_id(str(human_device.get(h["id"], ""))) >= 0:
 				has_pad = true
+	if practice_coach != null:
+		practice_coach.before_tick(sim, inputs)
 	sim.tick(inputs)
+	if practice_coach != null:
+		practice_coach.after_tick(sim)
 	if not _commentary_started and before_phase == C.PH_KICKOFF and sim.phase == C.PH_PLAY:
 		_commentary_started = true
 		commentary.offer("start")
@@ -429,7 +448,7 @@ func _handle_events() -> void:
 				hud.flash("GOL!", "%s — %s" % [who, (sim.teams[team] as TeamData).name], 2.6)
 				arena.cheer(1.0)
 				cam.shake = 1.0
-				replay_pending = bool(cfg.get("replays", true))
+				replay_pending = practice_coach == null and bool(cfg.get("replays", true))
 			"fulltime":
 				rumble.stop_all()
 				hud.flash("FIM DE JOGO", "", 1.5)
@@ -652,6 +671,10 @@ func _process_body(dt: float) -> void:
 		sfx.set_commentary_duck(commentary.speaking(), dt)
 	sfx.update_environment(sim, dt, paused, in_replay, done)
 	hud.update_hud(sim, dt)
+	if practice_coach != null:
+		var dev := str(human_device.get(practice_coach.human_id, ""))
+		var show_lesson := not paused and not done and not in_replay and (not practice_coach.completed() or practice_coach.completion_time > 0.0)
+		hud.show_training(practice_coach.heading(), practice_coach.instruction(sim, dev, Game.settings), show_lesson, practice_coach.completed() or practice_coach.success_time > 0.0)
 	hud.update_traffic(sim, not paused and not done and not in_replay)
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
@@ -934,6 +957,26 @@ func _manual_replay() -> void:
 		return
 	hud.show_pause(false, "")
 	_start_replay(frames)
+
+
+func _request_training_ball() -> void:
+	if practice_coach == null or done or not paused:
+		return
+	practice_coach.request_ball_reset()
+	_toggle_pause()
+
+
+func _reset_training_ball() -> void:
+	# Only guided practice requests this reset. Use the original kickoff
+	# pipeline to return possession to the practicing team. No resource
+	# refill, score change, teleport command in a normal match, or RNG roll.
+	_clear_gameplay_inputs()
+	sim.start_kickoff(0)
+	replay_pending = false
+	fire_touch = -1
+	_reset_replay_presentation()
+	hud.flash("REPOSIÇÃO", "", 0.9)
+	cam.snap_to(sim.ball.pos)
 
 
 func _clear_gameplay_inputs() -> void:

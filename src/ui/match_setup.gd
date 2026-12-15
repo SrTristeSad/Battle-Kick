@@ -3,6 +3,8 @@ extends Screen
 ## Exhibition / practice setup: teams, who controls which side, length, difficulty, camera.
 
 var practice := false
+var guided_practice := true
+var roleplay_row: Control
 var teams: Array = []
 var home_i := 0
 var away_i := 1
@@ -48,6 +50,9 @@ func _ready() -> void:
 	var stored: Variant = repeat_profile if restore_repeat else profiles.get(MatchSetupProfile.key(field_i, practice), {})
 	if practice and selected_field < 0 and stored is Dictionary:
 		field_i = C.normalize_field(int(stored.get("field", field_i)))
+	guided_practice = bool(Game.settings.get("guided_practice", true))
+	if restore_repeat:
+		guided_practice = bool(repeat_profile.get("guided_practice", guided_practice))
 	var choices := MatchSetupProfile.read(teams, stored, Game.settings)
 	home_i = int(choices["home_i"])
 	away_i = int(choices["away_i"])
@@ -132,7 +137,12 @@ func _ready() -> void:
 	camera_picker = _picker(CameraRig.NAMES, cam_i, func(i): cam_i = i)
 	camera_row.add_child(camera_picker)
 	content.add_child(camera_row)
-	content.add_child(Screen.cycler("Modo", ["Equipe", "Individual"], 1 if roleplay else 0, func(i): roleplay = i == 1))
+	if practice:
+		content.add_child(Screen.cycler("Tipo de treino", ["Guiado", "Livre"], 0 if guided_practice else 1, func(i):
+			guided_practice = i == 0
+			_refresh()))
+	roleplay_row = Screen.cycler("Modo", ["Equipe", "Individual"], 1 if roleplay else 0, func(i): roleplay = i == 1)
+	content.add_child(roleplay_row)
 	play_button = UiTheme.primary(UiTheme.button("Jogar", _start, 200))
 	footer.add_child(play_button)
 	footer.add_child(UiTheme.button("Voltar", back, 160))
@@ -180,12 +190,20 @@ func _refresh_assignment_summary() -> void:
 	var counts := MatchSetupProfile.assignment_counts(assign)
 	var home_count := counts.x
 	var away_count := counts.y
-	var allowed := MatchSetupProfile.assignments_fit(assign, field_i, practice)
+	var capacity_ok := MatchSetupProfile.assignments_fit(assign, field_i, practice)
+	var guided_ok := not (practice and guided_practice) or (home_count == 1 and away_count == 0)
+	var allowed := capacity_ok and guided_ok
 	if play_button != null:
 		play_button.disabled = not allowed
 	assignment_summary.add_theme_color_override("font_color", UiTheme.MUTED if allowed else Color("fca5a5"))
-	if not allowed:
+	if not capacity_ok:
 		assignment_summary.text = "Há controles demais para a equipe. Máximo: %d jogador(es) por lado." % MatchSetupProfile.assignment_limit(field_i)
+		return
+	if not guided_ok:
+		assignment_summary.text = "O treino guiado precisa de exatamente um controle na equipe Casa. Para outros casos, escolha Treino livre."
+		return
+	if practice and guided_practice:
+		assignment_summary.text = "7 exercícios com reposição de bola · controle da equipe"
 		return
 	if practice:
 		assignment_summary.text = "Treino automático" if home_count == 0 else "%d jogador(es) no treino" % home_count
@@ -252,11 +270,13 @@ func _refresh() -> void:
 		away_picker.select(away_i)
 		away_chip.color = a.color1
 		away_info.text = "%s  %s  %s" % [UiTheme.stars_text(a.stars()), "3 x 3" if field_i == C.FIELD_STREET else a.formation, "nível %.1f" % a.rating()]
+	if roleplay_row != null:
+		roleplay_row.visible = not (practice and guided_practice)
 	_refresh_assignment_summary()
 
 
 func _start() -> void:
-	if not MatchSetupProfile.assignments_fit(assign, field_i, practice):
+	if not MatchSetupProfile.assignments_fit(assign, field_i, practice) or (practice and guided_practice and MatchSetupProfile.assignment_counts(assign) != Vector2i(1, 0)):
 		_refresh_assignment_summary()
 		return
 	var humans: Array = []
@@ -274,6 +294,8 @@ func _start() -> void:
 	var profiles: Dictionary = stored.duplicate(true) if stored is Dictionary else {}
 	profiles[MatchSetupProfile.key(field_i, practice)] = MatchSetupProfile.capture(teams[home_i], teams[away_i], length_i, diff_i, roleplay, surface_i, field_i)
 	Game.settings["match_setup_profiles"] = profiles
+	if practice:
+		Game.settings["guided_practice"] = guided_practice
 	if not practice:
 		Game.settings["length"] = LENGTHS[length_i]
 		Game.settings["difficulty"] = diff_i
@@ -287,8 +309,9 @@ func _start() -> void:
 		d[h["team"]] = 1   # human teams get normal-level team-mates
 	var cfg := {
 		"teams": [home, away], "humans": humans, "length": 0.0 if practice else LENGTHS[length_i],
-		"difficulty": d, "practice": practice, "roleplay": roleplay, "camera": cam_i, "seed": randi(),
-		"replays": Game.settings.get("replays", true), "title": "Treino" if practice else C.FIELD_NAMES[field_i],
+		"difficulty": d, "practice": practice, "guided_practice": practice and guided_practice,
+		"roleplay": roleplay and not (practice and guided_practice), "camera": cam_i, "seed": randi(),
+		"replays": bool(Game.settings.get("replays", true)) and not (practice and guided_practice), "title": "Treino" if practice else C.FIELD_NAMES[field_i],
 		"field_type": field_i, "street_combat": true,
 	}
 	MatchSetupProfile.apply_surface(cfg, field_i, surface_i)
@@ -302,5 +325,6 @@ func _repeat_screen() -> MatchSetup:
 	s.selected_field = selected_field
 	s.restore_repeat = true
 	s.repeat_profile = MatchSetupProfile.capture(teams[home_i], teams[away_i], length_i, diff_i, roleplay, surface_i, field_i)
+	s.repeat_profile["guided_practice"] = guided_practice
 	s.repeat_assign = assign.duplicate()
 	return s

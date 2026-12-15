@@ -19,6 +19,10 @@ Versão em preparação: **0.1.1-alpha.1**. Os pacotes para teste são gerados e
 
 Combate, energia e três poderes iniciais estão implementados, com testes automatizados.
 
+## Treino
+
+O menu Treino oferece prática guiada com sete exercícios (movimento, passe, passe alto, chute, finta, defesa e poder) ou treino livre. O guiado usa os comandos reais de cada dispositivo e não altera os custos dos poderes. Veja [treino guiado](docs/GUIDED_PRACTICE.md).
+
 ## Modos selecionáveis
 
 - **Fut Fight:** quadra esportiva com traves, redes, rebotes e goleiros (6 contra 6).

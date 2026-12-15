@@ -321,6 +321,30 @@ func _run_menu_smoke() -> void:
 		if menu == null:
 			_smoke_fail("back navigation failed")
 			return
+	menu._open_practice()
+	for i in 8:
+		await get_tree().process_frame
+	var training := Game._current as MatchSetup
+	if training == null or not training.practice or training.roleplay_row == null:
+		_smoke_fail("practice setup missing")
+		return
+	training.guided_practice = true
+	training.assign = {}
+	training._refresh()
+	if not training.play_button.disabled or training.roleplay_row.visible:
+		_smoke_fail("guided practice accepted zero human controllers")
+		return
+	training.assign = {"kb1": 1}
+	training._refresh()
+	if training.play_button.disabled:
+		_smoke_fail("guided practice rejected one human controller")
+		return
+	training.guided_practice = false
+	training.assign = {}
+	training._refresh()
+	if training.play_button.disabled or not training.roleplay_row.visible:
+		_smoke_fail("free practice no longer supports CPU-only")
+		return
 	print("BK_SMOKE_COMPACT_MENU_OK")
 	get_tree().quit(0)
 

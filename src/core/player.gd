@@ -26,6 +26,9 @@ var combat_cd := 0.0
 var combat_regen_t := 0.0
 var combat_guard_t := 0.0
 var blocking := false
+var skill_t := 0.0
+var skill_cd := 0.0
+var skill_dir := Vector2.ZERO
 var power_kind := C.POWER_STRENGTH
 var power_energy := C.POWER_START
 var power_cd := 0.0
@@ -43,11 +46,13 @@ func gain_power(amount: float) -> void:
 
 
 func combat_tick(dt: float) -> void:
+	skill_t = maxf(0.0, skill_t - dt)
+	skill_cd = maxf(0.0, skill_cd - dt)
 	combat_cd = maxf(0.0, combat_cd - dt)
 	combat_regen_t = maxf(0.0, combat_regen_t - dt)
 	if state != C.ST_DOWN:
 		combat_guard_t = maxf(0.0, combat_guard_t - dt)
-	if combat_regen_t <= 0.0 and state == C.ST_RUN and not blocking:
+	if combat_regen_t <= 0.0 and state == C.ST_RUN and not blocking and skill_t <= 0.0:
 		resistance = minf(C.COMBAT_MAX, resistance + C.COMBAT_REGEN * dt)
 	if state != C.ST_RUN:
 		blocking = false
@@ -109,6 +114,8 @@ func can_touch() -> bool:
 
 
 func set_state(s: int, t: float, sub: int = 0) -> void:
+	if s != C.ST_RUN:
+		skill_t = 0.0
 	if s != C.ST_KICK:
 		kick_t = 0.0
 	state = s

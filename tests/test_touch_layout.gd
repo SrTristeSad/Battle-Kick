@@ -16,7 +16,7 @@ func test_touch_button_centres_and_bounds_for_landscape_sizes() -> void:
 		pad.scale_k = 1.8
 		var safe := pad._safe_area()
 		var buttons := pad.button_regions()
-		runner.check(buttons.size() == 9, "all nine buttons retained")
+		runner.check(buttons.size() == 10, "all ten buttons retained")
 		for region in buttons:
 			var at: Vector2 = region["at"]
 			var radius: float = region["radius"]

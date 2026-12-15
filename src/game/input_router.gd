@@ -10,7 +10,7 @@ const DEVICE_NAMES := {"kb1": "Teclado (WASD)", "kb2": "Teclado (setas)", "joy0"
 
 const KB := {
 	"kb1": {"up": KEY_W, "down": KEY_S, "left": KEY_A, "right": KEY_D,
-		"pass": [KEY_J], "shoot": [KEY_K, KEY_SPACE], "lob": [KEY_L], "aerial": [KEY_I], "switch": [KEY_Q, KEY_U]},
+		"pass": [KEY_E, KEY_J], "shoot": [KEY_K, KEY_SPACE], "lob": [KEY_X, KEY_L], "aerial": [KEY_V, KEY_I], "switch": [KEY_Q, KEY_U]},
 	"kb2": {"up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT,
 		"pass": [KEY_COMMA, KEY_KP_1], "shoot": [KEY_PERIOD, KEY_KP_2], "lob": [KEY_SLASH, KEY_KP_3], "aerial": [KEY_SEMICOLON, KEY_KP_5], "switch": [KEY_APOSTROPHE, KEY_KP_0]},
 }
@@ -18,7 +18,7 @@ const KB := {
 var _prev := {}     # device -> {button: bool}
 var _pending := {}  # device -> edges accumulated since the last consume
 var _blocked := {}  # action buttons held across a pause, until physically released
-const ACTION_BUTTONS := ["pass", "shoot", "lob", "aerial", "switch", "attack", "block", "power"]
+const ACTION_BUTTONS := ["pass", "shoot", "lob", "aerial", "switch", "attack", "block", "power", "skill"]
 
 
 static func connected_devices() -> Array:
@@ -57,7 +57,7 @@ static func device_label(dev: String) -> String:
 
 
 func _held(dev: String) -> Dictionary:
-	var h := {"pass": false, "shoot": false, "lob": false, "aerial": false, "switch": false, "pause": false, "attack": false, "block": false, "power": false}
+	var h := {"pass": false, "shoot": false, "lob": false, "aerial": false, "switch": false, "pause": false, "attack": false, "block": false, "power": false, "skill": false}
 	var mv := Vector2.ZERO
 	if KB.has(dev):
 		var k: Dictionary = KB[dev]
@@ -77,6 +77,7 @@ func _held(dev: String) -> Dictionary:
 		h["attack"] = Input.is_physical_key_pressed(KEY_F if dev == "kb1" else KEY_KP_4)
 		h["block"] = Input.is_physical_key_pressed(KEY_G if dev == "kb1" else KEY_KP_6)
 		h["power"] = Input.is_physical_key_pressed(KEY_R if dev == "kb1" else KEY_KP_7)
+		h["skill"] = Input.is_physical_key_pressed(KEY_SHIFT if dev == "kb1" else KEY_KP_8)
 	elif dev == "touch" or dev.begins_with("remote"):
 		var pad := VirtualPads.get_pad(dev)
 		mv = pad["move"]
@@ -85,6 +86,7 @@ func _held(dev: String) -> Dictionary:
 		h["attack"] = pad.get("attack", false)
 		h["block"] = pad.get("block", false)
 		h["power"] = pad.get("power", false)
+		h["skill"] = pad.get("skill", false)
 	elif dev == "mouse":
 		# run towards the cursor; LMB pass, RMB shoot (hold for power), wheel click lob,
 		# side buttons volley / switch
@@ -103,6 +105,7 @@ func _held(dev: String) -> Dictionary:
 		h["attack"] = Input.is_physical_key_pressed(KEY_F)
 		h["block"] = Input.is_physical_key_pressed(KEY_G)
 		h["power"] = Input.is_physical_key_pressed(KEY_R)
+		h["skill"] = Input.is_physical_key_pressed(KEY_E)
 	elif dev.begins_with("joy"):
 		var id := int(dev.substr(3))
 		mv = Vector2(Input.get_joy_axis(id, JOY_AXIS_LEFT_X), Input.get_joy_axis(id, JOY_AXIS_LEFT_Y))
@@ -120,7 +123,8 @@ func _held(dev: String) -> Dictionary:
 		h["shoot"] = Input.is_joy_button_pressed(id, JOY_BUTTON_B) or Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.5
 		h["aerial"] = Input.is_joy_button_pressed(id, JOY_BUTTON_X)
 		h["lob"] = Input.is_joy_button_pressed(id, JOY_BUTTON_Y)
-		h["switch"] = Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_SHOULDER) or Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_SHOULDER) \
+		h["skill"] = Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_SHOULDER)
+		h["switch"] = Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_SHOULDER) \
 			or Input.is_joy_button_pressed(id, JOY_BUTTON_TOUCHPAD)
 		h["pause"] = Input.is_joy_button_pressed(id, JOY_BUTTON_START)
 		h["attack"] = Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_STICK)
@@ -151,7 +155,7 @@ func poll(devices: Array) -> void:
 				pend.erase(b + "_p")
 				pend.erase(b + "_r")
 		_blocked[dev] = blocked
-		for b in ["pass", "shoot", "lob", "aerial", "switch", "pause", "attack", "block", "power"]:
+		for b in ["pass", "shoot", "lob", "aerial", "switch", "pause", "attack", "block", "power", "skill"]:
 			if h[b] and not prev.get(b, false):
 				pend[b + "_p"] = true
 			if not h[b] and prev.get(b, false):
@@ -200,6 +204,7 @@ func consume(dev: String, to_world: Callable) -> InputFrame:
 	f.switch_pressed = pend.get("switch_p", false)
 	f.shoot_released = pend.get("shoot_r", false)
 	f.attack_pressed = pend.get("attack_p", false)
+	f.skill_pressed = pend.get("skill_p", false)
 	f.power_pressed = pend.get("power_p", false)
 	f.block_held = h.get("block", false)
 	f.any_pressed = f.pass_pressed or f.shoot_pressed or f.lob_pressed or f.aerial_pressed

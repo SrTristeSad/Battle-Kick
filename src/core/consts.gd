@@ -134,6 +134,14 @@ const HEADER_MIN_Y := 1.45
 const AERIAL_TIME := 0.6
 
 # Street combat (only active in street mode)
+# Original directional skill burst. Resistance is shared with combat so the
+# player cannot spam dribbles, attacks and guard at full effectiveness.
+const SKILL_COST := 9.0
+const SKILL_TIME := 0.25
+const SKILL_COOLDOWN := 0.85
+const SKILL_SPEED_MUL := 1.35
+const STREET_SKILL_SPEED_MUL := 1.20
+const SKILL_STEAL_MUL := 0.40
 const COMBAT_MAX := 100.0
 const COMBAT_HIT := 34.0
 const COMBAT_BLOCK_MUL := 0.25

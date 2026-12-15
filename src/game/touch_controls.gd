@@ -100,6 +100,7 @@ func _small_buttons() -> Array:
 		buttons.append(["attack", "GOLPE", corner + Vector2(-5.6, -2.8) * r])
 		buttons.append(["block", "DEFESA", corner + Vector2(-5.6, -4.4) * r])
 		buttons.append(["power", "PODER", corner + Vector2(-3.35, -5.55) * r])
+		buttons.append(["skill", "FINTA", corner + Vector2(-1.15, -5.55) * r])
 	return buttons
 
 

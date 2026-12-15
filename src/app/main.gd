@@ -302,7 +302,7 @@ func _verify_touch_controls(mv: MatchView) -> bool:
 	var pad := mv.touch
 	var safe := pad._safe_area()
 	var regions := pad.button_regions()
-	if regions.size() != 9:
+	if regions.size() != 10:
 		return false
 	for region in regions:
 		var at: Vector2 = region["at"]

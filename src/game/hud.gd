@@ -294,6 +294,7 @@ func _build_combat_bars(count: int) -> void:
 
 
 func update_combat(sim: MatchSim, camera: Camera3D, views: Array, show_bars: bool) -> void:
+	var area := _safe_area()
 	for i in combat_bars.size():
 		var bar := combat_bars[i]
 		var p := sim.players[i] as SimPlayer
@@ -304,11 +305,12 @@ func update_combat(sim: MatchSim, camera: Camera3D, views: Array, show_bars: boo
 			continue
 		bar.value = p.resistance
 		bar.position = camera.unproject_position(world_pos) + Vector2(-27, -4)
-		if not _safe_area().encloses(bar.get_rect()):
+		if not area.encloses(bar.get_rect()):
 			bar.hide()
 			continue
 		var fill := combat_block if p.blocking else (combat_low if p.resistance < 35.0 else combat_fill)
-		bar.add_theme_stylebox_override("fill", fill)
+		if bar.get_theme_stylebox("fill") != fill:
+			bar.add_theme_stylebox_override("fill", fill)
 
 
 var resistance_bar: ProgressBar

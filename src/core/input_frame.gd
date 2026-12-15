@@ -15,6 +15,7 @@ var aerial_pressed := false
 var switch_pressed := false
 var shoot_released := false
 var attack_pressed := false
+var skill_pressed := false
 var power_pressed := false
 var block_held := false
 var any_pressed := false
@@ -23,6 +24,7 @@ var any_pressed := false
 func clear_edges() -> void:
 	power_pressed = false
 	attack_pressed = false
+	skill_pressed = false
 	pass_pressed = false
 	shoot_pressed = false
 	lob_pressed = false

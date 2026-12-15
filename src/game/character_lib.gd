@@ -243,7 +243,7 @@ static func body_mesh(src: ArrayMesh) -> ArrayMesh:
 	return out
 
 
-static func body_material(shirt: Color, shorts: Color, socks: Color, skin: Color, gloves: bool, street_style: int = -1, accent: Color = Color.WHITE) -> ShaderMaterial:
+static func body_material(shirt: Color, shorts: Color, socks: Color, skin: Color, gloves: bool, street_style: int = -1, accent: Color = Color.WHITE, low_detail: bool = false) -> ShaderMaterial:
 	if _body_shader == null:
 		_body_shader = Shader.new()
 		_body_shader.code = """
@@ -259,6 +259,7 @@ uniform float gloves = 0.0;
 uniform int street_style = -1;
 uniform vec3 ability_accent : source_color = vec3(1.0);
 uniform float ability_active = 0.0;
+uniform bool low_detail = false;
 varying vec2 bind;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void vertex() { bind = UV2; }
@@ -278,9 +279,14 @@ void fragment() {
 	float shade = clamp(lum / 0.28, 0.6, 1.35);
 	vec3 c = skin_tone * shade;
 	float accent_mask = 0.0;
-	float rough = texture(rough_tex, UV).r;
-	vec3 nm = texture(normal_tex, UV).rgb;
-	float weave = 0.94 + 0.06 * hash(floor(UV * 900.0));
+	float rough = 0.82;
+	vec3 nm = vec3(0.5, 0.5, 1.0);
+	float weave = 1.0;
+	if (!low_detail) {
+		rough = texture(rough_tex, UV).r;
+		nm = texture(normal_tex, UV).rgb;
+		weave = 0.97 + 0.03 * hash(floor(UV * 360.0));
+	}
 	if (region == 1) { c = shirt * weave; rough = 0.82; nm = mix(nm, vec3(0.5, 0.5, 1.0), 0.6); }
 	else if (region == 2) { c = shorts * weave; rough = 0.8; nm = mix(nm, vec3(0.5, 0.5, 1.0), 0.6); }
 	else if (region == 3) { c = socks * weave; rough = 0.85; nm = mix(nm, vec3(0.5, 0.5, 1.0), 0.7); }
@@ -293,8 +299,10 @@ void fragment() {
 		// Street sneakers, short socks and longer shorts.
 		if (region == 3 && y > 0.19) {
 			c = skin_tone * shade;
-			rough = texture(rough_tex, UV).r;
-			nm = texture(normal_tex, UV).rgb;
+			if (!low_detail) {
+				rough = texture(rough_tex, UV).r;
+				nm = texture(normal_tex, UV).rgb;
+			}
 		} else if (region == 4) {
 			c = mix(vec3(0.055), ability_accent, step(0.038, y) * 0.75);
 			accent_mask = step(0.038, y);
@@ -326,6 +334,21 @@ void fragment() {
 			accent_mask = 1.0;
 		}
 	}
+	// Original kit details rather than painted solid blocks: contrasting
+	// sleeve cuffs, hem, shorts stripes and sneaker soles, no real brands.
+	float y = bind.x;
+	float ax = bind.y;
+	if (region == 1) {
+		float cuff = step(0.416, ax) * (1.0 - step(0.468, ax));
+		float hem = step(0.98, y) * (1.0 - step(1.015, y));
+		c = mix(c, shorts * 0.82, max(cuff, hem) * 0.82);
+	}
+	if (region == 2 && ax > 0.245) {
+		c = mix(c, shirt, smoothstep(0.245, 0.275, ax) * 0.8);
+	}
+	if (region == 4 && y < 0.025) {
+		c = vec3(0.78, 0.79, 0.77);
+	}
 	ALBEDO = c;
 	EMISSION = ability_accent * accent_mask * ability_active * 0.72;
 	ROUGHNESS = rough;
@@ -346,4 +369,5 @@ void fragment() {
 	m.set_shader_parameter("street_style", street_style if not gloves else -1)
 	m.set_shader_parameter("ability_accent", accent)
 	m.set_shader_parameter("ability_active", 0.0)
+	m.set_shader_parameter("low_detail", low_detail)
 	return m

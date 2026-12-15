@@ -43,17 +43,18 @@ func _ready() -> void:
 	var rows := [
 		["", "Teclado 1", "Teclado 2", "Controle"],
 		["Mover", "W A S D", "Setas", "Analógico esquerdo"],
-		["Passe", "J", ",", "A"],
+		["Passe", "E / J", ",", "A"],
 		["Chute / carrinho", "K, Espaço", ".", "B"],
-		["Passe alto", "L", "/", "Y"],
-		["Voleio / bicicleta", "I", ";", "X"],
-		["Trocar jogador", "Q", "'", "LB / RB"],
+		["Passe alto", "X / L", "/", "Y"],
+		["Voleio / bicicleta", "V / I", ";", "X"],
+		["Trocar jogador", "Q", "'", "RB"],
+		["Finta / arrancada", "Shift", "Num 8", "LB"],
 		["Golpe", "F", "Num 4", "R3"],
 		["Defesa", "G", "Num 6", "LT"],
 		["Poder", "R", "Num 7", "L3"],
 		["Pausa / câmera", "Esc · C", "", "Start / Back"],
 	]
-	var extra := UiTheme.label("Mouse: apontar para mover; clique esquerdo: passe; direito: chute; roda: passe alto; Shift: voleio; Tab: troca.\nCelular: direcional à esquerda, ações à direita.", 17, UiTheme.MUTED)
+	var extra := UiTheme.label("Mouse: apontar para mover; clique esquerdo: passe; direito: chute; roda: passe alto; Shift: voleio; Tab: troca; E: finta.\nCelular: direcional à esquerda, ações à direita.", 17, UiTheme.MUTED)
 	for r: int in rows.size():
 		for col: int in 4:
 			var cl := UiTheme.label(rows[r][col], 18, UiTheme.MUTED if r == 0 or col == 0 else UiTheme.TEXT)

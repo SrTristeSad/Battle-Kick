@@ -31,6 +31,10 @@ const GUARD_RECOIL_TIME := 0.18
 var street_style := -1
 var kit_materials: Array[ShaderMaterial] = []
 var ability_glowing := false
+var skill_visual := 0.0
+var _controller_key := -999
+var _controller_tint := Color.TRANSPARENT
+var _controller_markers := false
 var ability_fx: AbilityFx
 const COMBAT_SWING_TIME := 0.32
 
@@ -42,6 +46,8 @@ const SPRINT_SPEED := 6.0
 
 
 func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0, 0, 0), style_index: int = -1) -> void:
+	var game := get_node_or_null("/root/Game") if is_inside_tree() else null
+	var low_detail: bool = game != null and game.low_graphics()
 	var is_gk := gk_kit.a > 0.0
 	street_style = -1 if is_gk else style_index
 	var shirt := gk_kit if is_gk else kit1
@@ -58,7 +64,7 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 			var mi := c as MeshInstance3D
 			if mi.name.begins_with("SuperHero"):
 				mi.mesh = CharacterLib.body_mesh(mi.mesh)
-				var kit := CharacterLib.body_material(shirt, shorts, socks, skin, is_gk, street_style, Looks.power_color(street_style))
+				var kit := CharacterLib.body_material(shirt, shorts, socks, skin, is_gk, street_style, Looks.power_color(street_style), low_detail)
 				mi.material_override = kit
 				kit_materials.append(kit)
 			elif mi.name.begins_with("Eyebrows"):
@@ -89,8 +95,7 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 	number_label.outline_size = 6
 	number_label.outline_modulate = shirt.darkened(0.6)
 	add_child(number_label)
-	var game := get_node_or_null("/root/Game") if is_inside_tree() else null
-	if game and game.low_graphics():
+	if low_detail:
 		add_child(_blob_shadow())
 	ring = MeshInstance3D.new()
 	var tm := TorusMesh.new()
@@ -183,6 +188,12 @@ func set_controller(human_slot: int) -> void:
 		tint = tint.lerp(Color.WHITE, 0.40)
 	if last_state in [C.ST_DOWN, C.ST_STAGGER, C.ST_RECOVER]:
 		tint = tint.lerp(Color("777777"), 0.7)
+	# Looks already caches the materials; also avoid redundant resource writes.
+	if _controller_key == human_slot and _controller_tint == tint and _controller_markers == team_marker:
+		return
+	_controller_key = human_slot
+	_controller_tint = tint
+	_controller_markers = team_marker
 	team_ring.visible = team_marker or human_slot >= 0
 	team_ring.material_override = Looks.unshaded(tint)
 	if human_slot < 0:
@@ -306,6 +317,10 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			var recoil := combat_guard_recoil / GUARD_RECOIL_TIME
 			rots.append([b["spine_03"], X, -0.24 * recoil])
 		want_w = 1.0
+	if state == C.ST_RUN and skill_visual > 0.0 and not combat_blocking and combat_swing_t <= 0.0:
+		var bend := sin(PI * clampf(skill_visual / C.SKILL_TIME, 0.0, 1.0))
+		rots = [[b["spine_02"], X, 0.20 * bend], [b["spine_03"], Vector3.BACK, -0.14 * bend], [b["upperarm_l"], Vector3.BACK, -0.15 * bend], [b["upperarm_r"], Vector3.BACK, 0.15 * bend]]
+		want_w = 0.8
 	combat_guard_recoil = maxf(0.0, combat_guard_recoil - dt) if state == C.ST_RUN and combat_blocking else 0.0
 	if state != C.ST_RUN:
 		combat_swing_t = 0.0

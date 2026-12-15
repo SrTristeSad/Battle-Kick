@@ -251,6 +251,8 @@ func start_kickoff(team: int) -> void:
 		sp.charge_t = -1.0
 		sp.touch_cd = 0.0
 		sp.blocking = false
+		sp.skill_t = 0.0
+		sp.skill_cd = 0.0
 		sp.combat_guard_t = 0.0
 		sp.power_t = 0.0
 		sp.pos = formation_spot(sp, true)
@@ -312,6 +314,7 @@ func _give_control(h: Dictionary, p: SimPlayer) -> void:
 		previous.human = -1
 		previous.charge_t = -1.0
 		previous.blocking = false
+		previous.skill_t = 0.0
 		previous.buf_action = C.ACT_NONE
 		previous.buf_t = 0.0
 	h["player"] = p.index
@@ -328,6 +331,7 @@ func clear_human_commands() -> void:
 			var p := players[idx] as SimPlayer
 			p.charge_t = -1.0
 			p.blocking = false
+			p.skill_t = 0.0
 			p.buf_action = C.ACT_NONE
 			p.buf_t = 0.0
 
@@ -427,7 +431,7 @@ func _can_start_traffic() -> bool:
 	if not traffic_enabled or phase != C.PH_PLAY or penalty_lock or ball.owner < 0:
 		return false
 	var carrier := players[ball.owner] as SimPlayer
-	return carrier.active and carrier.state == C.ST_RUN and carrier.charge_t < 0.0
+	return carrier.active and carrier.state == C.ST_RUN and carrier.charge_t < 0.0 and carrier.skill_t <= 0.0
 
 
 func _begin_traffic() -> void:
@@ -712,7 +716,18 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	var mv := inp.move.limit_length(1.0)
 	var mul := C.CARRY_SPEED_MUL if has_ball else 1.0
 	if street_combat and p.blocking:
+		p.skill_t = 0.0
 		mul *= 0.55
+	if inp.skill_pressed:
+		try_skill(p, mv)
+	if p.skill_t > 0.0:
+		if not (inp.pass_pressed or inp.shoot_pressed or inp.lob_pressed or inp.aerial_pressed or inp.attack_pressed or inp.power_pressed):
+			# Change direction immediately but stay on the physical pitch and
+			# preserve collisions. No teleport, stun or invulnerability.
+			var burst := C.STREET_SKILL_SPEED_MUL if field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
+			p.steer(p.skill_dir * p.max_speed() * burst * mul, dt, burst)
+			return
+		p.skill_t = 0.0
 	p.steer(mv * p.max_speed() * mul, dt)
 	var dir := human_pass_direction(p, mv)
 	if has_ball:
@@ -1273,6 +1288,9 @@ func _keep_ball_with_owner() -> void:
 		ball.vel = Vector3.ZERO
 		return
 	var target := _street_dribble_target(p) if field_type == C.FIELD_STREET else p.pos + p.facing * C.DRIBBLE_OFFSET
+	if p.skill_t > 0.0:
+		# Close ball control during the feint; retain the ordinary ball clamp.
+		target = p.pos + p.skill_dir * 0.43
 	# A guarded foot or interrupted kick must not score by merely touching the end.
 	var can_roll_goal := field_type == C.FIELD_COURT or (phase == C.PH_PLAY and p.state == C.ST_RUN and not is_shielding(p) and p.facing.x * signf(target.x) > 0.25)
 	# dribbling into the goal mouth releases the ball so it can roll in
@@ -1412,6 +1430,8 @@ func _steals(dt: float) -> void:
 		var rate := C.STEAL_RATE * mult * att / dfn
 		if field_type == C.FIELD_STREET:
 			rate *= _street_steal_multiplier(c, o, bf)
+		if c.skill_t > 0.0:
+			rate *= C.SKILL_STEAL_MUL
 		if rng.randf() < 1.0 - exp(-rate * dt):
 			c.touch_cd = 0.4
 			_gain(o)
@@ -1447,6 +1467,33 @@ func try_power(p: SimPlayer, aim: Vector2 = Vector2.ZERO) -> bool:
 	return true
 
 
+func try_skill(p: SimPlayer, movement: Vector2) -> bool:
+	if not street_combat or phase != C.PH_PLAY or penalty_lock:
+		return false
+	if not p.active or p.is_gk() or p.state != C.ST_RUN or p.blocking or p.charge_t >= 0.0:
+		return false
+	if p.skill_cd > 0.0 or p.resistance < C.SKILL_COST:
+		return false
+	var direction := movement.normalized() if movement.length() > 0.2 else p.facing
+	if direction.length_squared() < 0.01:
+		return false
+	# Don't spend the resource on a dash that would immediately hit a wall.
+	var ahead := p.pos + direction * 0.65
+	if absf(ahead.x) > half_length() - C.PLAYER_R or absf(ahead.y) > half_width() - C.PLAYER_R:
+		return false
+	p.skill_cd = C.SKILL_COOLDOWN
+	p.skill_t = C.SKILL_TIME
+	p.skill_dir = direction
+	p.resistance -= C.SKILL_COST
+	p.combat_regen_t = C.COMBAT_REGEN_DELAY
+	p.facing = direction
+	var has_ball := ball.owner == p.index
+	var speed := C.STREET_SKILL_SPEED_MUL if field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
+	p.vel = direction * p.max_speed() * speed * (C.CARRY_SPEED_MUL if has_ball else 1.0)
+	events.append({"type": "skill", "by": p.index, "dribble": has_ball})
+	return true
+
+
 func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 	if not street_combat or phase != C.PH_PLAY or penalty_lock:
 		return false
@@ -1454,6 +1501,7 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 		return false
 	if attacker.combat_cd > 0.0 or attacker.resistance < C.COMBAT_COST:
 		return false
+	attacker.skill_t = 0.0
 	attacker.combat_cd = C.COMBAT_COOLDOWN
 	attacker.resistance -= C.COMBAT_COST
 	attacker.combat_regen_t = C.COMBAT_REGEN_DELAY

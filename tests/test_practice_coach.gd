@@ -23,11 +23,11 @@ func test_training_only_runs_in_single_human_practice() -> void:
 	for field in [C.FIELD_STREET, C.FIELD_COURT]:
 		var sim := _sim(field)
 		var coach := _coach(sim)
-		runner.check(coach.steps.size() == 7 and coach.human_id == 7, "all football and combat lessons")
+		runner.check(coach.steps.size() == 9 and coach.human_id == 7, "all football and combat lessons")
 		runner.check(not coach.configure(_sim(field, false)), "regular match unaffected")
 		runner.check(not coach.configure(_sim(field, true, true, 0)), "CPU-only practice stays free")
 		runner.check(not coach.configure(_sim(field, true, true, 2)), "group practice stays free")
-		runner.check(coach.configure(_sim(field, true, false)) and coach.steps.size() == 4, "noncombat variant only football")
+		runner.check(coach.configure(_sim(field, true, false)) and coach.steps.size() == 6, "noncombat variant only football")
 
 
 func test_training_counts_actual_controlled_movement_not_input_or_teleport() -> void:
@@ -88,7 +88,7 @@ func test_training_ignores_cpu_events_and_tracks_kick_release() -> void:
 func test_training_guard_requires_real_continuous_guard() -> void:
 	var sim := _sim(C.FIELD_COURT)
 	var coach := _coach(sim)
-	coach.step_index = 5
+	coach.step_index = coach.steps.find("block")
 	var player := sim.players[coach.active_player(sim)] as SimPlayer
 	var frame := InputFrame.new()
 	frame.block_held = true
@@ -114,7 +114,7 @@ func test_training_guard_requires_real_continuous_guard() -> void:
 func test_training_power_uses_real_cost_and_cooldown() -> void:
 	var sim := _sim(C.FIELD_STREET)
 	var coach := _coach(sim)
-	coach.step_index = 6
+	coach.step_index = coach.steps.find("power")
 	var player := sim.players[coach.active_player(sim)] as SimPlayer
 	player.power_kind = C.POWER_SPEED
 	player.power_energy = C.POWER_COST - 1.0
@@ -148,3 +148,60 @@ func test_training_remapped_hints_and_manual_ball_reset() -> void:
 	sim.events = [{"type": "kick", "kind": "lob", "by": coach.active_player(sim)}]
 	coach.after_tick(sim)
 	runner.check(coach.current() == "lob", "kickoff never advances exercise")
+
+
+func test_training_manual_switch_only_counts_real_controller_transfer() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	var coach := _coach(sim)
+	coach.step_index = coach.steps.find("switch")
+	var actor := coach.active_player(sim)
+	var other: SimPlayer
+	for obj in sim.team_players(0, true):
+		var p := obj as SimPlayer
+		if p.index != actor:
+			other = p
+			break
+	runner.check(other != null, "teammate exists")
+	coach.before_tick(sim, {})
+	sim.events = [{"type": "switch", "human": coach.human_id, "from": actor, "to": other.index, "reason": "pass"}]
+	coach.after_tick(sim)
+	runner.check(coach.current() == "switch", "automatic transfer does not teach manual switching")
+	coach.before_tick(sim, {})
+	sim.events = [{"type": "switch", "human": coach.human_id, "from": actor, "to": other.index, "reason": "manual"}]
+	coach.after_tick(sim)
+	runner.check(coach.current() == "switch", "event without actual transfer does not count")
+	coach.before_tick(sim, {})
+	sim.events.clear()
+	sim._assign_switch(sim.humans[0], other, "manual", 0.45)
+	coach.after_tick(sim)
+	runner.check(coach.current() == "flick", "actual intentional controller transfer counts")
+
+
+func test_training_flick_requires_real_ball_release() -> void:
+	var sim := _sim(C.FIELD_COURT)
+	var coach := _coach(sim)
+	coach.step_index = coach.steps.find("flick")
+	var actor := coach.active_player(sim)
+	coach.before_tick(sim, {})
+	sim.events = [{"type": "aerial", "by": actor}]
+	coach.after_tick(sim)
+	runner.check(coach.current() == "flick", "aerial animation alone does not count as lifting the ball")
+	coach.before_tick(sim, {})
+	sim.events.clear()
+	sim._release_kick(sim.players[actor], Vector3(1.6, 5.2, 0), "flick")
+	coach.after_tick(sim)
+	runner.check(coach.current() == "skill", "actual lifted ball advances lesson")
+	var bindings := InputRouter.remap_pad({}, "aerial", JOY_BUTTON_Y)
+	runner.check(coach.control_name("flick", "joy0", {"pad_buttons": bindings}) == InputRouter.BUTTON_NAMES[JOY_BUTTON_Y], "aerial lesson respects button remap")
+
+
+func test_training_completion_records_separate_field_revisions() -> void:
+	var settings := {}
+	runner.check(not PracticeCoach.course_completed(settings, C.FIELD_COURT), "new player has no completion")
+	runner.check(PracticeCoach.mark_course_completed(settings, C.FIELD_COURT), "first completion recorded")
+	runner.check(PracticeCoach.course_completed(settings, C.FIELD_COURT) and not PracticeCoach.course_completed(settings, C.FIELD_STREET), "field completion independent")
+	runner.check(not PracticeCoach.mark_course_completed(settings, C.FIELD_COURT), "no repeated write")
+	settings["training_progress"]["street"] = 1
+	runner.check(not PracticeCoach.course_completed(settings, C.FIELD_STREET), "old curriculum not marked current")
+	runner.check(PracticeCoach.mark_course_completed(settings, C.FIELD_STREET), "updated course recorded")
+	runner.check(PracticeCoach.course_completed(settings, C.FIELD_COURT) and PracticeCoach.course_completed(settings, C.FIELD_STREET), "both fields retain completion")

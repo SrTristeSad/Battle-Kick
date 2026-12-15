@@ -62,9 +62,7 @@ func open_mode(field: int) -> void:
 
 
 func _open_practice() -> void:
-	var s := MatchSetup.new()
-	s.practice = true
-	Game.show_menu(s)
+	Game.show_menu(TrainingMenu.new())
 
 
 func back() -> void:

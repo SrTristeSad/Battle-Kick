@@ -30,6 +30,7 @@ const DEFAULT_SETTINGS := {
 	"radar_visible": true,
 	"match_setup_profiles": {},
 	"guided_practice": true,
+	"training_progress": {}, # completed course revisions per field
 	"steering": "stick",      # touch screen: "stick" or "tilt"
 	"pad_tilt": false,        # gamepads with motion sensors steer by tilting
 	"pad_deadzone": 0.20,     # radial analog-stick deadzone
@@ -138,6 +139,11 @@ func save_settings() -> bool:
 	else:
 		settings_status = "ok"
 	return not settings_save_error
+
+
+func record_training_completion(field: int) -> void:
+	if PracticeCoach.mark_course_completed(settings, field):
+		save_settings()
 
 
 func _apply_window() -> void:

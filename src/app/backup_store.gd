@@ -131,7 +131,7 @@ static func _archive_raw(path: String, folder: String) -> String:
 	var archive := _new_path(folder, "arquivos-antes-restaurar", "")
 	if DirAccess.make_dir_recursive_absolute(archive) != OK:
 		return ""
-	for suffix in ["", ".tmp", ".bak"]:
+	for suffix: String in ["", ".tmp", ".bak"]:
 		var source := path + suffix
 		if FileAccess.file_exists(source):
 			var destination := archive.path_join(source.get_file())

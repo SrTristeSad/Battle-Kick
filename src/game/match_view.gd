@@ -428,7 +428,10 @@ func _physics_body() -> void:
 		practice_coach.before_tick(sim, inputs)
 	sim.tick(inputs)
 	if practice_coach != null:
+		var was_completed := practice_coach.completed()
 		practice_coach.after_tick(sim)
+		if not was_completed and practice_coach.completed() and sim.street_combat:
+			Game.record_training_completion(sim.field_type)
 	if not _commentary_started and before_phase == C.PH_KICKOFF and sim.phase == C.PH_PLAY:
 		_commentary_started = true
 		commentary.offer("start")

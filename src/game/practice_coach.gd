@@ -7,19 +7,20 @@ const MOVEMENT_METRES := 3.0
 const GUARD_SECONDS := 0.65
 const SUCCESS_SECONDS := 1.15
 const COMPLETE_SECONDS := 5.0
-const FOOTBALL_STEPS := ["move", "pass", "lob", "shoot"]
+const COURSE_REVISION := 2
+const FOOTBALL_STEPS := ["move", "pass", "lob", "shoot", "switch", "flick"]
 const COMBAT_STEPS := ["skill", "block", "power"]
 const TITLES := {"move": "Movimentação", "pass": "Passe rasteiro",
-	"lob": "Passe alto", "shoot": "Finalização", "skill": "Finta",
+	"lob": "Passe alto", "shoot": "Finalização", "switch": "Troca de atleta", "flick": "Elevação da bola", "skill": "Finta",
 	"block": "Guarda defensiva", "power": "Poder especial"}
 const TOUCH_NAMES := {"move": "Direcional", "pass": "PASSE", "lob": "ALTO",
-	"shoot": "CHUTE", "skill": "FINTA", "block": "DEFESA", "power": "PODER"}
+	"shoot": "CHUTE", "switch": "TROCA", "flick": "VOLEIO", "skill": "FINTA", "block": "DEFESA", "power": "PODER"}
 const KB1_NAMES := {"move": "WASD", "pass": "E ou J", "lob": "X ou L",
-	"shoot": "Espaço ou K", "skill": "Shift", "block": "G", "power": "R"}
+	"shoot": "Espaço ou K", "switch": "Q ou U", "flick": "V ou I", "skill": "Shift", "block": "G", "power": "R"}
 const KB2_NAMES := {"move": "Setas", "pass": "Num 1 ou vírgula", "lob": "Num 3 ou /",
-	"shoot": "Num 2 ou ponto", "skill": "Num 8", "block": "Num 6", "power": "Num 7"}
+	"shoot": "Num 2 ou ponto", "switch": "Num 0 ou apóstrofo", "flick": "Num 5 ou ;", "skill": "Num 8", "block": "Num 6", "power": "Num 7"}
 const MOUSE_NAMES := {"move": "Mouse", "pass": "Botão esquerdo", "lob": "Botão do meio",
-	"shoot": "Botão direito", "skill": "E", "block": "G", "power": "R"}
+	"shoot": "Botão direito", "switch": "Tab ou botão lateral 2", "flick": "Shift ou botão lateral 1", "skill": "E", "block": "G", "power": "R"}
 
 var steps: Array[String] = []
 var step_index := 0
@@ -34,6 +35,32 @@ var _previous_pos := Vector2.ZERO
 var _move := Vector2.ZERO
 var _guard := false
 var _was_playing := false
+
+
+static func lesson_count(combat: bool = true) -> int:
+	return FOOTBALL_STEPS.size() + (COMBAT_STEPS.size() if combat else 0)
+
+
+static func progress_key(field: int) -> String:
+	return "street" if field == C.FIELD_STREET else "court"
+
+
+static func course_completed(settings: Dictionary, field: int) -> bool:
+	var progress: Variant = settings.get("training_progress", {})
+	if not progress is Dictionary:
+		return false
+	var revision: Variant = progress.get(progress_key(field), 0)
+	return (revision is int or revision is float) and float(revision) >= COURSE_REVISION
+
+
+static func mark_course_completed(settings: Dictionary, field: int) -> bool:
+	if course_completed(settings, field):
+		return false
+	var stored: Variant = settings.get("training_progress", {})
+	var progress: Dictionary = stored.duplicate(true) if stored is Dictionary else {}
+	progress[progress_key(field)] = COURSE_REVISION
+	settings["training_progress"] = progress
+	return true
 
 
 func configure(sim: MatchSim) -> bool:
@@ -155,6 +182,13 @@ func after_tick(sim: MatchSim, dt: float = C.TICK) -> void:
 			guarding = 0.0
 		return
 	for event in sim.events:
+		# Switching has a controller ID and two player indices, not a
+		# "by" athlete. Only an intentional manual transfer counts.
+		if step == "switch":
+			if event.get("type") == "switch" and int(event.get("human", -1)) == human_id and int(event.get("from", -1)) == _actor and int(event.get("to", -1)) == active_player(sim) and int(event.get("to", -1)) != _actor and str(event.get("reason", "")) in ["manual", "manual_receive"]:
+				_advance()
+				return
+			continue
 		if int(event.get("by", -1)) != _actor:
 			continue
 		var kind := str(event.get("type", ""))
@@ -164,6 +198,8 @@ func after_tick(sim: MatchSim, dt: float = C.TICK) -> void:
 				success = kind == "kick" and str(event.get("kind", "")) == step
 			"shoot":
 				success = kind == "kick" and str(event.get("kind", "")) == "shot"
+			"flick":
+				success = kind == "kick" and str(event.get("kind", "")) == "flick"
 			"skill":
 				success = kind == "skill"
 			"power":
@@ -186,7 +222,8 @@ func control_name(step: String, device: String, settings: Dictionary = {}) -> St
 		if step == "block":
 			return "LT / L2"
 		var bindings := InputRouter.pad_bindings(settings.get("pad_buttons", {}))
-		var label := str(InputRouter.BUTTON_NAMES.get(bindings.get(step, -1), "Botão configurado"))
+		var action := "aerial" if step == "flick" else step
+		var label := str(InputRouter.BUTTON_NAMES.get(bindings.get(action, -1), "Botão configurado"))
 		return label + " ou RT / R2" if step == "shoot" else label
 	if device == "touch" and step == "move" and str(settings.get("steering", "stick")) == "tilt":
 		return "Inclinação do aparelho"
@@ -206,7 +243,7 @@ func instruction(sim: MatchSim, device: String, settings: Dictionary = {}) -> St
 	var control := control_name(step, device, settings)
 	var index := active_player(sim)
 	var player := sim.players[index] as SimPlayer if index >= 0 else null
-	if step in ["pass", "lob", "shoot"] and (player == null or sim.ball.owner != index):
+	if step in ["pass", "lob", "shoot", "flick"] and (player == null or sim.ball.owner != index):
 		return "Recupere a bola ou use Pausa > Repor bola."
 	match step:
 		"move":
@@ -217,6 +254,12 @@ func instruction(sim: MatchSim, device: String, settings: Dictionary = {}) -> St
 			return "Aponte para um companheiro e pressione %s para levantar a bola." % control
 		"shoot":
 			return "Aponte para o gol, segure %s para carregar e solte para chutar." % control
+		"switch":
+			if sim.ball.owner == index:
+				return "Faça um passe ou chute para soltar a bola. Sem a posse, pressione %s para trocar de atleta." % control
+			return "Sem a bola, pressione %s para selecionar outro companheiro." % control
+		"flick":
+			return "Com a bola dominada, pressione %s para levantá-la. Use novamente perto da bola no ar para tentar um voleio." % control
 		"skill":
 			return "Com a bola, use %s: para frente, lateral, para trás ou sem direção (pedalada)." % control
 		"block":

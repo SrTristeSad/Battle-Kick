@@ -4,6 +4,7 @@ extends Screen
 
 var practice := false
 var guided_practice := true
+var requested_training := -1 # -1 saved choice, 0 free, 1 guided
 var roleplay_row: Control
 var teams: Array = []
 var home_i := 0
@@ -53,6 +54,8 @@ func _ready() -> void:
 	guided_practice = bool(Game.settings.get("guided_practice", true))
 	if restore_repeat:
 		guided_practice = bool(repeat_profile.get("guided_practice", guided_practice))
+	elif practice and requested_training >= 0:
+		guided_practice = requested_training == 1
 	var choices := MatchSetupProfile.read(teams, stored, Game.settings)
 	home_i = int(choices["home_i"])
 	away_i = int(choices["away_i"])
@@ -203,7 +206,7 @@ func _refresh_assignment_summary() -> void:
 		assignment_summary.text = "O treino guiado precisa de exatamente um controle na equipe Casa. Para outros casos, escolha Treino livre."
 		return
 	if practice and guided_practice:
-		assignment_summary.text = "7 exercícios com reposição de bola · controle da equipe"
+		assignment_summary.text = "%d exercícios com reposição de bola · controle da equipe" % PracticeCoach.lesson_count()
 		return
 	if practice:
 		assignment_summary.text = "Treino automático" if home_count == 0 else "%d jogador(es) no treino" % home_count

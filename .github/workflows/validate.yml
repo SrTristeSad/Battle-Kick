@@ -55,6 +55,13 @@ jobs:
           godot --headless --script res://tools/run_match_soak.gd -- res://match-balance.json 60 balance 2>&1 | tee match-balance.log
           grep -Eq '^SOAK SUMMARY: 8 cases, 0 failures' match-balance.log
           if grep -E 'SCRIPT ERROR|Parse Error' match-balance.log; then exit 1; fi
+      - name: Run career tactical profile and live switch matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --script res://tools/run_match_soak.gd -- res://match-tactics.json 45 tactics 2>&1 | tee match-tactics.log
+          grep -Eq '^SOAK SUMMARY: 40 cases, 0 failures' match-tactics.log
+          if grep -E 'SCRIPT ERROR|Parse Error' match-tactics.log; then exit 1; fi
       - name: Upload extended match report
         if: always()
         uses: actions/upload-artifact@v4
@@ -67,4 +74,6 @@ jobs:
             match-soak.log
             match-balance.json
             match-balance.log
+            match-tactics.json
+            match-tactics.log
           if-no-files-found: ignore

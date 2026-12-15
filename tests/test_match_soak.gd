@@ -104,3 +104,36 @@ func test_balance_matrix_swaps_rosters_difficulties_and_controller_timing() -> v
 	runner.check(assigned_ticks + metrics["ai_possession_ticks"][0] + metrics["ai_possession_ticks"][1] + metrics["loose_play_ticks"] > 0, "possession accounting recorded")
 	for team in 2:
 		runner.check(metrics["open_central_lane_samples"][team] <= metrics["near_goal_samples"][team] and metrics["no_goal_side_samples"][team] <= metrics["near_goal_samples"][team], "exposure samples bounded")
+
+
+func test_tactical_matrix_covers_profiles_sides_and_live_switches() -> void:
+	var cases := MatchSoak.tactics_scenarios(10.0)
+	runner.check(cases.size() == 40, "32 starting pairs and eight live switches")
+	var combinations := {}
+	var live := {}
+	for config in cases:
+		var key := "%d:%d:%d" % [int(config["career_user_style"]), int(config["opponent_style"]), int(config["human_team"])]
+		var roster := MatchSoak.controller_roster(config)
+		runner.check(roster.size() == 1 and int(roster[0]["team"]) == int(config["human_team"]) and int(config["career_opponent"]) == 1 - int(config["human_team"]), "proper controlled and opponent sides")
+		runner.check(config["difficulty"] == [1, 1] and config["seed"] == 1301 and not config["street_combat"], "matched difficulty and roster seed")
+		if config.has("switch_style"):
+			live[key] = true
+			runner.check(config["switch_style"] != config["career_user_style"], "distinct replacement")
+		else:
+			combinations[key] = true
+	runner.check(combinations.size() == 32 and live.size() == 8, "every required combination occurs exactly once")
+
+
+func test_tactical_matrix_executes_short_mirrored_live_matches() -> void:
+	var cases := MatchSoak.tactics_scenarios(6.0)
+	for index in [32, 33]:
+		var result := MatchSoak.run_case(cases[index])
+		runner.check(result["passed"], "tactical live match: " + str(result["error"]))
+		var metrics: Dictionary = result["tactics"]
+		runner.check(int(metrics["user_changes"]) == 1, "single requested change")
+		runner.check(int(metrics["user_ticks"][0]) > 0 and int(metrics["user_ticks"][1]) > 0, "both actual strategies observed")
+		var count := 0
+		for entry in metrics["trace"]:
+			if int(entry["team"]) == int(cases[index]["human_team"]):
+				count += 1
+		runner.check(count == 1, "record exactly one manual tactical instruction")

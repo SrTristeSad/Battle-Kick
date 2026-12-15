@@ -52,12 +52,38 @@ static func balance_scenarios(duration: float = 60.0) -> Array[Dictionary]:
 	return cases
 
 
+# All 16 starting-profile combinations, in both home/away assignments,
+# plus eight mid-match instructions. Keep the same roster seed and
+# difficulty across each mirrored pair to avoid confounding the profiles.
+static func tactics_scenarios(duration: float = 45.0) -> Array[Dictionary]:
+	var cases: Array[Dictionary] = []
+	for own in 4:
+		for opponent in 4:
+			for home in [true, false]:
+				cases.append({"seed": 1301, "length": duration, "field_type": C.FIELD_COURT,
+					"surface_type": C.SURFACE_ASPHALT, "street_combat": false, "traffic": false,
+					"fouls": true, "difficulty": [1, 1], "controlled": true, "controller_mode": "solo",
+					"human_team": 0 if home else 1, "career_opponent": 1 if home else 0,
+					"career_user_style": own, "opponent_style": opponent,
+					"mirror_roster": not home, "kickoff": 0 if home else 1})
+	for own in 4:
+		for home in [true, false]:
+			cases.append({"seed": 1301, "length": duration, "field_type": C.FIELD_COURT,
+				"surface_type": C.SURFACE_ASPHALT, "street_combat": false, "traffic": false,
+				"fouls": true, "difficulty": [1, 1], "controlled": true, "controller_mode": "solo",
+				"human_team": 0 if home else 1, "career_opponent": 1 if home else 0,
+				"career_user_style": own, "opponent_style": ClubTactics.POSSESSION,
+				"mirror_roster": not home, "kickoff": 0 if home else 1,
+				"switch_style": (own + 1) % 4})
+	return cases
+
+
 static func controller_roster(config: Dictionary) -> Array:
 	var mode := str(config.get("controller_mode", "solo" if bool(config.get("controlled", false)) else "cpu"))
 	match mode:
 		"coop": return [{"id": 0, "team": 0}, {"id": 1, "team": 0}]
 		"versus": return [{"id": 0, "team": 0}, {"id": 1, "team": 1}]
-		"solo": return [{"id": 0, "team": 0}]
+		"solo": return [{"id": 0, "team": int(config.get("human_team", 0))}]
 	return []
 
 
@@ -205,6 +231,10 @@ static func run_case(config: Dictionary) -> Dictionary:
 	var pair := TeamFactory.quick_pair(seed)
 	if bool(config.get("mirror_roster", false)):
 		pair.reverse()
+	var tactic_case := config.has("opponent_style") and int(config.get("career_opponent", -1)) in [0, 1]
+	var opponent_side := int(config.get("career_opponent", -1))
+	if tactic_case:
+		(pair[opponent_side] as TeamData).id = 20 + int(config["opponent_style"])
 	var sim := MatchSim.new()
 	var opts := config.duplicate(true)
 	opts["humans"] = roster
@@ -236,6 +266,10 @@ static func run_case(config: Dictionary) -> Dictionary:
 	var replay_peak := 0
 	var error := ""
 	var traffic_entries := 0
+	var switched := false
+	var own_style_ticks := [0, 0, 0, 0]
+	var opponent_style_ticks := [0, 0, 0, 0]
+	var tactic_trace: Array[Dictionary] = []
 	var tick_limit := ceili((duration * 3.0 + 90.0) / C.TICK)
 	for i in tick_limit:
 		var prior_phase := sim.phase
@@ -245,6 +279,36 @@ static func run_case(config: Dictionary) -> Dictionary:
 		var owner := sim.ball.owner
 		var replay_size := sim.replay_buf.size()
 		var inputs := {}
+		var expected_opponent := -1
+		if tactic_case:
+			if sim.career_opponent != opponent_side:
+				error = "career opponent not configured"
+				break
+			if not switched and config.has("switch_style") and prior_phase == C.PH_PLAY and sim.time_played >= duration * 0.5:
+				var previous_style := sim.career_user_style
+				var old_rng := sim.rng.state
+				var old_score := sim.score.duplicate()
+				var positions: Array[Vector2] = []
+				for obj in sim.players:
+					positions.append((obj as SimPlayer).pos)
+				if not sim.change_career_tactic(config["switch_style"]):
+					error = "live tactic switch rejected"
+					break
+				if sim.ball.pos != ball_at or sim.ball.owner != owner or sim.clock != clock or sim.rng.state != old_rng or sim.score != old_score:
+					error = "live tactic switch changed physical match state"
+					break
+				for j in sim.players.size():
+					if (sim.players[j] as SimPlayer).pos != positions[j]:
+						error = "live tactic switch moved athlete"
+						break
+				if error != "":
+					break
+				switched = true
+				tactic_trace.append({"tick": sim.tick_n, "team": 1 - opponent_side, "from": previous_style, "to": sim.career_user_style, "clock": clock, "score": sim.score.duplicate()})
+			expected_opponent = sim.career_opponent_style
+			if prior_phase == C.PH_PLAY and not sim.penalty_lock:
+				expected_opponent = ClubTactics.adaptive_style(int(config["opponent_style"]), int(sim.score[opponent_side]) - int(sim.score[1 - opponent_side]), clock, duration, sim.overtime)
+		var old_opponent_style := sim.career_opponent_style
 		if prior_phase == C.PH_PLAY:
 			if owner < 0:
 				loose_play_ticks += 1
@@ -270,6 +334,16 @@ static func run_case(config: Dictionary) -> Dictionary:
 					command_counts[name] = int(command_counts.get(name, 0)) + 1
 					edges[name] = int(edges.get(name, 0)) + 1
 		sim.tick(inputs)
+		if tactic_case:
+			var expected_user := int(config["switch_style"]) if switched else int(config["career_user_style"])
+			if sim.club_style(1 - opponent_side) != expected_user or sim.club_style(opponent_side) != expected_opponent:
+				error = "unexpected effective tactical profile"
+				break
+			if prior_phase == C.PH_PLAY:
+				own_style_ticks[expected_user] += 1
+				opponent_style_ticks[expected_opponent] += 1
+			if old_opponent_style != sim.career_opponent_style:
+				tactic_trace.append({"tick": sim.tick_n, "team": opponent_side, "from": old_opponent_style, "to": sim.career_opponent_style, "clock": clock, "score": sim.score.duplicate()})
 		var phase_key := str(sim.phase)
 		phase_ticks[phase_key] = int(phase_ticks.get(phase_key, 0)) + 1
 		replay_peak = maxi(replay_peak, sim.replay_buf.size())
@@ -353,6 +427,8 @@ static func run_case(config: Dictionary) -> Dictionary:
 				if int(team["combat_hits"]) > 0 or int(team["powers"]) > 0 or int(team["skills"]) > 0 or int(team["guards"]) > 0:
 					error = "combat statistics with combat disabled"
 					break
+	if error == "" and tactic_case and (sim.career_tactic_changes != int(config.has("switch_style")) or (config.has("switch_style") and not switched)):
+		error = "expected live switch count not observed"
 	var warnings := []
 	if longest_stuck >= STALL_SECONDS:
 		warnings.append("AI movement with little displacement: inspect athlete %d" % longest_stuck_player)
@@ -384,5 +460,6 @@ static func run_case(config: Dictionary) -> Dictionary:
 		"replay_peak": replay_peak, "boundary_samples": boundary_samples,
 		"longest_suspect_ai_seconds": longest_stuck, "suspect_ai_player": longest_stuck_player,
 		"longest_ball_idle_seconds": longest_ball_idle, "warnings": warnings,
+		"tactics": {"user_ticks": own_style_ticks, "opponent_ticks": opponent_style_ticks, "user_changes": sim.career_tactic_changes, "opponent_changes": sim.career_opponent_changes, "trace": tactic_trace} if tactic_case else {},
 		"recent_events": recent, "execution_ms": Time.get_ticks_msec() - started,
 	}

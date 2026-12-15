@@ -85,7 +85,7 @@ def validate(root, executable, quick=False):
         run_step("python-tests", [sys.executable, "-m", "unittest", "discover", "-s", "tests/tools", "-p", "test_*.py", "-v"], project, env, logs)
         run_step("regression", godot + ["--script", "res://tests/run_tests.gd"], project, env, logs, REGRESSION_OK, SCRIPT_ERRORS)
         if not quick:
-            for name, duration, mode, count in [("match-soak", "120", "stability", 12), ("match-balance", "60", "balance", 8)]:
+            for name, duration, mode, count in [("match-soak", "120", "stability", 12), ("match-balance", "60", "balance", 8), ("match-tactics", "45", "tactics", 40)]:
                 run_step(name, godot + ["--script", "res://tools/run_match_soak.gd", "--", str(logs / (name + ".json")), duration, mode],
                          project, env, logs, f"^SOAK SUMMARY: {count} cases, 0 failures\\b", SCRIPT_ERRORS)
     print("PASS: local test suite (no platform export performed).", flush=True)
@@ -95,7 +95,7 @@ def validate(root, executable, quick=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", default=os.environ.get("GODOT_EXE", "godot"), help="Path to the pinned Godot editor executable")
-    parser.add_argument("--quick", action="store_true", help="Skip extended stability and balance matrices")
+    parser.add_argument("--quick", action="store_true", help="Skip extended stability, balance and tactics matrices")
     args = parser.parse_args(argv)
     try:
         validate(ROOT, resolve_godot(args.godot), args.quick)

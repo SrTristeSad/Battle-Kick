@@ -25,6 +25,7 @@ var oneshot_t := 0.0
 var oneshot_min := 0.0
 var tilt := 0.0                 # sideways body tilt (keeper dive), reset every frame
 var combat_swing_t := 0.0
+var combat_contact := false
 var combat_blocking := false
 var combat_guard_recoil := 0.0
 const GUARD_RECOIL_TIME := 0.18
@@ -32,6 +33,15 @@ var street_style := -1
 var kit_materials: Array[ShaderMaterial] = []
 var ability_glowing := false
 var skill_visual := 0.0
+var feint_side := 1.0
+var feint_dribble := false
+const RECEIVE_FOOT_TIME := 0.24
+const RECEIVE_CHEST_TIME := 0.32
+var receive_t := 0.0
+var receive_duration := RECEIVE_FOOT_TIME
+var receive_chest := false
+var receive_side := 1.0
+var receive_strength := 0.0
 var _controller_key := -999
 var _controller_tint := Color.TRANSPARENT
 var _controller_markers := false
@@ -247,8 +257,51 @@ func begin_guard_recoil() -> void:
 	combat_guard_recoil = GUARD_RECOIL_TIME
 
 
-func begin_combat_swing() -> void:
+func begin_combat_swing(contact: bool = false) -> void:
 	combat_swing_t = COMBAT_SWING_TIME
+	combat_contact = contact
+	receive_t = 0.0
+
+
+static func reaction_side(value: float, fallback: float = 1.0) -> float:
+	return signf(value) if absf(value) > 0.05 else fallback
+
+
+static func reception_profile(height: float, speed: float, side: float, fallback: float = 1.0) -> Dictionary:
+	var chest := height > 0.85
+	return {"chest": chest, "duration": RECEIVE_CHEST_TIME if chest else RECEIVE_FOOT_TIME,
+		"strength": clampf(speed / 14.0, 0.35, 1.0), "side": reaction_side(side, fallback)}
+
+
+static func strike_amount(remaining: float, contact: bool) -> float:
+	var left := clampf(remaining / COMBAT_SWING_TIME, 0.0, 1.0)
+	# Successful hits reach contact at the actual damage event. Misses keep a
+	# visible anticipatory swing, without changing simulation or cooldowns.
+	return smoothstep(0.0, 0.78, left) if contact else sin((1.0 - left) * PI)
+
+
+func begin_receive(height: float, speed: float, side: float) -> void:
+	var profile := reception_profile(height, speed, side, -1.0 if shot_clip == "Kick_Shot2" else 1.0)
+	receive_chest = profile["chest"]
+	receive_duration = profile["duration"]
+	receive_t = receive_duration
+	receive_side = profile["side"]
+	receive_strength = profile["strength"]
+
+
+func begin_feint(side: float, dribble: bool) -> void:
+	feint_side = reaction_side(side, -1.0 if shot_clip == "Kick_Shot2" else 1.0)
+	feint_dribble = dribble
+	receive_t = 0.0
+
+
+func clear_transient_pose() -> void:
+	receive_t = 0.0
+	skill_visual = 0.0
+	combat_swing_t = 0.0
+	combat_contact = false
+	combat_guard_recoil = 0.0
+	combat_blocking = false
 
 
 ## Applies a pose. state/anim/state_t come from SimPlayer (or a replay snapshot).
@@ -324,10 +377,7 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 		anim.advance(maxf(dt, 0.0))
 	# Procedural boxing overlay; uses the same rig as the football animations.
 	if state == C.ST_RUN and (combat_swing_t > 0.0 or combat_blocking):
-		var strike := 0.0
-		if combat_swing_t > 0.0:
-			var progress := 1.0 - combat_swing_t / COMBAT_SWING_TIME
-			strike = sin(clampf(progress, 0.0, 1.0) * PI)
+		var strike := strike_amount(combat_swing_t, combat_contact) if combat_swing_t > 0.0 else 0.0
 		# Bring both arms down from the T pose and forward into a guard.
 		var right: float = arm_side["upperarm_r"]
 		var left: float = arm_side["upperarm_l"]
@@ -337,22 +387,66 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			[b["upperarm_l"], Vector3.UP, -left * 0.45],
 			[b["lowerarm_r"], Vector3.RIGHT, -0.65 * (1.0 - strike)],
 			[b["lowerarm_l"], Vector3.RIGHT, -0.95],
-			[b["spine_03"], Vector3.UP, -right * strike * 0.22]]
+			[b["spine_03"], Vector3.UP, -right * strike * 0.32],
+			[b["spine_02"], Vector3.RIGHT, 0.12 * strike],
+			[b["pelvis"], Vector3.UP, -right * strike * 0.11]]
 		if combat_blocking and combat_guard_recoil > 0.0:
 			var recoil := combat_guard_recoil / GUARD_RECOIL_TIME
 			rots.append([b["spine_03"], X, -0.24 * recoil])
 		want_w = 1.0
-	if state == C.ST_RUN and skill_visual > 0.0 and not combat_blocking and combat_swing_t <= 0.0:
+		if combat_contact and combat_swing_t >= COMBAT_SWING_TIME - 0.06:
+			ov_w = maxf(ov_w, 0.85)
+	elif state == C.ST_RUN and skill_visual > 0.0:
 		var bend := sin(PI * clampf(skill_visual / C.SKILL_TIME, 0.0, 1.0))
-		rots = [[b["spine_02"], X, 0.20 * bend], [b["spine_03"], Vector3.BACK, -0.14 * bend], [b["upperarm_l"], Vector3.BACK, -0.15 * bend], [b["upperarm_r"], Vector3.BACK, 0.15 * bend]]
-		want_w = 0.8
+		var side := feint_side
+		var leg: String = "r" if side > 0.0 else "l"
+		# Distinguish a ball cut from an off-ball burst, with a planted step,
+		# counter-rotation of the upper body and balancing arms.
+		rots = [[b["pelvis"], Vector3.BACK, -0.12 * side * bend],
+			[b["spine_02"], X, 0.20 * bend],
+			[b["spine_03"], Vector3.BACK, -0.22 * side * bend],
+			[b["spine_03"], Vector3.UP, 0.14 * side * bend],
+			[b["upperarm_l"], Vector3.BACK, -0.23 * bend],
+			[b["upperarm_r"], Vector3.BACK, 0.23 * bend]]
+		if feint_dribble:
+			rots.append([b["thigh_" + leg], X, -0.32 * bend])
+			rots.append([b["calf_" + leg], X, 0.24 * bend])
+		want_w = 0.9
+	elif state == C.ST_RUN and receive_t > 0.0:
+		var left := clampf(receive_t / maxf(receive_duration, 0.001), 0.0, 1.0)
+		var amount := receive_strength * smoothstep(0.0, 0.85, left)
+		var side := receive_side
+		if receive_chest:
+			rots = [[b["spine_02"], X, -0.28 * amount],
+				[b["spine_03"], X, -0.20 * amount],
+				[b["upperarm_l"], Vector3.BACK, -0.28 * amount],
+				[b["upperarm_r"], Vector3.BACK, 0.28 * amount],
+				[b["neck_01"], X, 0.12 * amount]]
+		else:
+			var leg: String = "r" if side > 0.0 else "l"
+			rots = [[b["spine_02"], X, 0.12 * amount],
+				[b["spine_03"], Vector3.BACK, -0.12 * side * amount],
+				[b["thigh_" + leg], X, -0.30 * amount],
+				[b["calf_" + leg], X, 0.24 * amount]]
+		want_w = 1.0
+	if state != C.ST_RUN:
+		receive_t = 0.0
+		# No leftover trap or feint overlay can distort the actual kick clip.
+		if state == C.ST_KICK:
+			ov_w = 0.0
+			overlay.set_rot([], 0.0)
+	else:
+		receive_t = maxf(0.0, receive_t - maxf(dt, 0.0))
 	combat_guard_recoil = maxf(0.0, combat_guard_recoil - dt) if state == C.ST_RUN and combat_blocking else 0.0
 	if state != C.ST_RUN:
 		combat_swing_t = 0.0
 	else:
 		combat_swing_t = maxf(0.0, combat_swing_t - dt)
+	if combat_swing_t <= 0.0:
+		combat_contact = false
 	rotation.y = yaw
-	ov_w = move_toward(ov_w, want_w, dt * 10.0) if dt > 0.0 else want_w
+	if dt > 0.0:
+		ov_w = move_toward(ov_w, want_w, dt * 10.0)
 	overlay.set_rot(rots if not rots.is_empty() else overlay.rotations, ov_w)
 	model.rotation.z = tilt
 	tilt = 0.0

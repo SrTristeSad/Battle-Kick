@@ -322,12 +322,15 @@ func _handle_events() -> void:
 			"fire_shot":
 				fire_touch = int(e["touch_id"])
 				cam.shake = maxf(cam.shake, 0.20)
+			"receive":
+				(views[e["by"]] as PlayerView).begin_receive(float(e["height"]), float(e["speed"]), float(e["side"]))
 			"skill":
 				var p := sim.players[e["by"]] as SimPlayer
+				(views[p.index] as PlayerView).begin_feint(float(e.get("side", 0.0)), bool(e["dribble"]))
 				if p.human >= 0 and bool(e["dribble"]):
 					_combat_popup(p.pos, "FINTA", Color("a5e9f3"))
 			"combat_attack":
-				(views[e["by"]] as PlayerView).begin_combat_swing()
+				(views[e["by"]] as PlayerView).begin_combat_swing(bool(e.get("contact", false)))
 			"combat_hit":
 				var victim := sim.players[e["victim"]] as SimPlayer
 				var blocked: bool = e["blocked"]
@@ -634,8 +637,10 @@ func _pose_from_sim(f: float, dt: float) -> void:
 		if not p.active:
 			continue
 		var pos: Vector2 = (prev_pos[i] as Vector2).lerp(p.pos, f)
-		v.combat_blocking = sim.street_combat and p.blocking
-		v.skill_visual = p.skill_t
+		if sim.phase != C.PH_PLAY:
+			v.clear_transient_pose()
+		v.combat_blocking = sim.phase == C.PH_PLAY and sim.street_combat and p.blocking
+		v.skill_visual = p.skill_t if sim.phase == C.PH_PLAY else 0.0
 		var winding_fire := p.power_kind == C.POWER_FIRE and p.state == C.ST_KICK and p.kick_t > 0.0 and p.pending_kind == "fire_shot" and sim.ball.owner == p.index
 		var ability_on := p.power_t > 0.0 or winding_fire
 		var before: Vector4 = prev_pose[i]
@@ -671,10 +676,7 @@ func _pose_traffic(dt: float) -> void:
 		var side := -1.0 if p.pos.y < 0.0 else 1.0
 		var walking := (moving_aside or coming_back) and absf(p.pos.y) < C.TRAFFIC_CLEAR_RADIUS
 		var face := Vector2(0.0, -side if coming_back else side).angle() if walking else p.facing.angle()
-		v.combat_blocking = false
-		v.skill_visual = 0.0
-		v.combat_swing_t = 0.0
-		v.combat_guard_recoil = 0.0
+		v.clear_transient_pose()
 		v.set_power_visual(false)
 		v.pose(display_pos, face, C.ST_RUN, 0, 2.5 if walking else 0.0, 0.0, 0.0 if paused else dt)
 		v.set_controller(_human_slot(p.human) if p.human >= 0 else -1)
@@ -701,11 +703,8 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 			if not v.visible:
 				i += 7
 				continue
-		v.combat_blocking = false
-		v.combat_swing_t = 0.0
-		v.combat_guard_recoil = 0.0
+		v.clear_transient_pose()
 		v.set_power_visual(false)
-		v.skill_visual = 0.0
 		v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt * 0.6)
 		v.set_controller(-1)
 		i += 7

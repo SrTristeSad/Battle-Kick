@@ -1443,7 +1443,11 @@ func _acquire() -> void:
 	var rel := (Vector2(ball.vel.x, ball.vel.z) - p.vel).length()
 	var limit := 15.0 + p.data.stat("pas") * 0.4
 	if rel < limit:
+		var height := ball.pos.y
+		var side := p.facing.orthogonal().dot(bf - p.pos)
 		_gain(p)
+		# Presentation-only metadata; possession and physics are unchanged.
+		events.append({"type": "receive", "by": p.index, "height": height, "speed": rel, "side": side})
 	else:
 		# too hot to trap: bounces off the player
 		var n := (bf - p.pos).normalized()
@@ -1576,13 +1580,14 @@ func try_skill(p: SimPlayer, movement: Vector2) -> bool:
 	p.skill_cd = C.SKILL_COOLDOWN
 	p.skill_t = C.SKILL_TIME
 	p.skill_dir = direction
+	var cut_side := p.facing.orthogonal().dot(direction)
 	p.resistance -= C.SKILL_COST
 	p.combat_regen_t = C.COMBAT_REGEN_DELAY
 	p.facing = direction
 	var has_ball := ball.owner == p.index
 	var speed := C.STREET_SKILL_SPEED_MUL if field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
 	p.vel = direction * p.max_speed() * speed * (C.CARRY_SPEED_MUL if has_ball else 1.0)
-	events.append({"type": "skill", "by": p.index, "dribble": has_ball})
+	events.append({"type": "skill", "by": p.index, "dribble": has_ball, "side": cut_side})
 	return true
 
 
@@ -1611,7 +1616,7 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 			continue
 		target = victim
 		best = dist
-	events.append({"type": "combat_attack", "by": attacker.index})
+	events.append({"type": "combat_attack", "by": attacker.index, "contact": target != null})
 	if target == null:
 		return true
 	var guarded := target.blocking and target.facing.dot((attacker.pos - target.pos).normalized()) > 0.0

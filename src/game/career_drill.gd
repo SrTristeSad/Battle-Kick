@@ -4,7 +4,7 @@ extends RefCounted
 ## A fixed athlete, including the keeper, must perform the challenge.
 
 const DURATION := 90.0
-const TITLES := {"sht": "Chutes no alvo", "pas": "Passes certos", "tkl": "Desarmes", "kep": "Defesas do goleiro", "spd": "Movimentação"}
+const TITLES := {"sht": "Chutes no alvo", "pas": "Passes certos", "tkl": "Desarmes", "kep": "Defesas do goleiro", "spd": "Circuito de agilidade"}
 const TARGETS := {"sht": 2, "pas": 4, "tkl": 2, "kep": 1, "spd": 12}
 const METRICS := {"sht": "released_on_target", "pas": "completed_passes", "tkl": "tackles"}
 const SERIES_SIZE := 5
@@ -21,6 +21,12 @@ const PASS_FLIGHT_TIME := 4.0
 const DEFENSE_REQUIRED := [2, 3, 3, 4]
 const DEFENSE_TIME := 8.0
 const DEFENSE_ESCAPE_X := -13.0
+const AGILITY_GATES := 5
+const AGILITY_CONE_R := 0.28
+const AGILITY_PENALTY_TICKS := 90
+const AGILITY_FIELD_TIME := [18, 15, 13, 11]
+const AGILITY_KEEPER_TIME := [14, 12, 10, 9]
+const AGILITY_RADIUS := [1.1, 0.95, 0.8, 0.7]
 
 var slot := -1
 var key := ""
@@ -32,6 +38,11 @@ var previous_value := 0
 var playing := false
 var sequence := false
 var precision := false
+var agility := false
+var agility_ticks := 0
+var agility_contacts: Array[int] = []
+var agility_done := false
+var agility_reason := ""
 var defending := false
 var defense_pass_touch := -1
 var passing := false
@@ -54,6 +65,11 @@ func configure(sim: MatchSim, options: Dictionary) -> bool:
 	dive_saves = 0
 	sequence = false
 	precision = false
+	agility = false
+	agility_ticks = 0
+	agility_contacts.clear()
+	agility_done = false
+	agility_reason = ""
 	defending = false
 	defense_pass_touch = -1
 	passing = false
@@ -84,6 +100,10 @@ func configure(sim: MatchSim, options: Dictionary) -> bool:
 		difficulty = clampi(int(options.get("difficulty", 1)), 0, 3)
 		sim.defense_drill = true
 		sim.fouls_on = true
+	if valid and key == "spd" and bool(options.get("agility_course", false)):
+		agility = true
+		difficulty = clampi(int(options.get("difficulty", 1)), 0, 3)
+		sim.agility_drill = true
 	return valid
 
 
@@ -257,7 +277,82 @@ func _observe_defense(sim: MatchSim) -> void:
 		_resolve_trial(sim, "miss")
 
 
+static func agility_start(keeper: bool) -> Vector2:
+	return Vector2(-C.HX + 1.2, 0.0) if keeper else Vector2(-12.0, 0.0)
+
+
+static func agility_gates(keeper: bool) -> PackedVector2Array:
+	if keeper:
+		return PackedVector2Array([Vector2(-C.HX + 2.0, 3.0), Vector2(-C.HX + 4.5, 3.0), Vector2(-C.HX + 5.0, -3.0), Vector2(-C.HX + 2.0, -3.0), Vector2(-C.HX + 1.6, 0.0)])
+	return PackedVector2Array([Vector2(-8.0, 2.8), Vector2(-4.0, -2.8), Vector2(0.0, 2.8), Vector2(4.0, -2.8), Vector2(8.0, 0.0)])
+
+
+static func agility_cones(keeper: bool) -> PackedVector2Array:
+	if keeper:
+		return PackedVector2Array([Vector2(-C.HX + 3.4, -1.4), Vector2(-C.HX + 3.4, 0.0), Vector2(-C.HX + 3.4, 1.4)])
+	return PackedVector2Array([Vector2(-8.0, 0.0), Vector2(-4.0, 0.0), Vector2(0.0, 0.0), Vector2(4.0, 0.0)])
+
+
+static func agility_limit_ticks(level: int, keeper: bool) -> int:
+	var seconds: int = (AGILITY_KEEPER_TIME if keeper else AGILITY_FIELD_TIME)[clampi(level, 0, 3)]
+	return roundi(float(seconds) / C.TICK)
+
+
+static func agility_radius(level: int) -> float:
+	return float(AGILITY_RADIUS[clampi(level, 0, 3)])
+
+
+func agility_total_ticks() -> int:
+	return agility_ticks + agility_contacts.size() * AGILITY_PENALTY_TICKS
+
+
+func _prepare_agility(sim: MatchSim) -> void:
+	if prepared or agility_done or sim.phase != C.PH_PLAY:
+		return
+	if sim.prepare_agility_trial(agility_start(slot == 0), slot > 0):
+		prepared = true
+
+
+func _finish_agility(sim: MatchSim, reason: String) -> void:
+	if agility_done:
+		return
+	agility_done = true
+	agility_reason = reason
+	prepared = false
+	if sim.phase != C.PH_FULLTIME:
+		sim.clock = 0.0
+		sim._full_time()
+
+
+func _observe_agility(sim: MatchSim) -> void:
+	if not prepared or agility_done:
+		return
+	agility_ticks += 1
+	if slot > 0 and sim.ball.owner != slot:
+		_finish_agility(sim, "lost")
+		return
+	var p := sim.players[slot] as SimPlayer
+	if playing and actor == slot and p.state == C.ST_RUN and p.control_move.length() > 0.15 and p.pos.distance_to(previous_pos) <= 0.5:
+		var cones := agility_cones(slot == 0)
+		for i in cones.size():
+			if p.pos.distance_to(cones[i]) <= C.PLAYER_R + AGILITY_CONE_R and not agility_contacts.has(i):
+				agility_contacts.append(i)
+		var gates := agility_gates(slot == 0)
+		var next := int(progress)
+		# Only the current checkpoint may advance; no credit for a
+		# later checkpoint, passive sliding, or a discontinuous teleport.
+		if next < gates.size() and p.pos.distance_to(gates[next]) <= agility_radius(difficulty):
+			progress += 1.0
+	if progress >= AGILITY_GATES and agility_total_ticks() <= agility_limit_ticks(difficulty, slot == 0):
+		_finish_agility(sim, "complete")
+	elif agility_total_ticks() >= agility_limit_ticks(difficulty, slot == 0):
+		_finish_agility(sim, "timeout")
+
+
 func prepare_tick(sim: MatchSim) -> void:
+	if agility:
+		_prepare_agility(sim)
+		return
 	if defending:
 		_prepare_defense(sim)
 		return
@@ -352,6 +447,9 @@ func before_tick(sim: MatchSim) -> void:
 
 
 func after_tick(sim: MatchSim) -> void:
+	if agility:
+		_observe_agility(sim)
+		return
 	if defending:
 		_observe_defense(sim)
 		return
@@ -387,6 +485,8 @@ func after_tick(sim: MatchSim) -> void:
 
 
 func completed() -> bool:
+	if agility:
+		return agility_done and agility_reason == "complete" and int(progress) == AGILITY_GATES and agility_total_ticks() <= agility_limit_ticks(difficulty, slot == 0)
 	if defending:
 		return outcomes.size() == SERIES_SIZE and progress >= int(DEFENSE_REQUIRED[difficulty])
 	if passing:
@@ -399,6 +499,9 @@ func completed() -> bool:
 
 
 func heading() -> String:
+	if agility:
+		var remaining := maxi(0, agility_limit_ticks(difficulty, slot == 0) - agility_total_ticks())
+		return "AGILIDADE %d/%d · %.1f s · %s" % [int(progress), AGILITY_GATES, float(remaining) * C.TICK, SERIES_NAMES[difficulty]]
 	if defending:
 		return "DEFESA %d/%d · TENTATIVA %d/%d · %s" % [int(progress), int(DEFENSE_REQUIRED[difficulty]), mini(outcomes.size() + 1, SERIES_SIZE), SERIES_SIZE, SERIES_NAMES[difficulty]]
 	if passing:
@@ -425,6 +528,9 @@ func outcome_text() -> String:
 
 
 func instruction(sim: MatchSim = null) -> String:
+	if agility:
+		var cue := "Movimente o goleiro dentro da área" if slot == 0 else "Conduza a bola pelo circuito"
+		return "%s | Passe pelo próximo círculo amarelo.\nCones tocados: %d · +%.1f s de penalidade" % [cue, agility_contacts.size(), float(agility_contacts.size() * AGILITY_PENALTY_TICKS) * C.TICK]
 	if defending:
 		var pass_trial := bool(defense_profile(outcomes.size())["pass"])
 		var cue := "Antecipe o passe" if pass_trial else "Feche o caminho do atacante"
@@ -464,6 +570,9 @@ func instruction(sim: MatchSim = null) -> String:
 
 
 func summary_text() -> String:
+	if agility:
+		var reason := str({"complete": "Concluído", "timeout": "Tempo esgotado", "lost": "Posse perdida"}.get(agility_reason, "Incompleto"))
+		return ("%s · %d/%d pontos de passagem\nTempo: %.2f s + %.1f s de penalidade = %.2f s (limite %.0f s)" % [reason, int(progress), AGILITY_GATES, float(agility_ticks) * C.TICK, float(agility_contacts.size() * AGILITY_PENALTY_TICKS) * C.TICK, float(agility_total_ticks()) * C.TICK, float(agility_limit_ticks(difficulty, slot == 0)) * C.TICK])
 	if defending:
 		return ("Defesa: %d/%d acertos · %d desarmes · %d interceptações · %d faltas · %d fugas" % [int(progress), SERIES_SIZE, outcomes.count("tackle"), outcomes.count("intercept"), outcomes.count("foul"), outcomes.count("escaped")]) + "\n" + outcome_text()
 	if passing:
@@ -481,6 +590,12 @@ func summary_text() -> String:
 
 func result() -> Dictionary:
 	var report := {"slot": slot, "key": key, "progress": progress, "dive_saves": dive_saves, "manual_keeper": slot == 0, "completed": completed()}
+	if agility:
+		report["agility"] = true
+		report["difficulty"] = difficulty
+		report["elapsed_ticks"] = agility_ticks
+		report["cone_contacts"] = agility_contacts.size()
+		report["reason"] = agility_reason
 	if defending:
 		report["defending"] = true
 		report["difficulty"] = difficulty
@@ -503,6 +618,19 @@ func result() -> Dictionary:
 static func passed(report: Dictionary) -> bool:
 	var k := str(report.get("key", ""))
 	var value: Variant = report.get("progress", -1)
+	if bool(report.get("agility", false)):
+		var slot_id := int(report.get("slot", -1))
+		var level: Variant = report.get("difficulty", -1)
+		var elapsed: Variant = report.get("elapsed_ticks", -1)
+		var contacts: Variant = report.get("cone_contacts", -1)
+		if k != "spd" or slot_id < 0 or slot_id > 5 or report.get("reason") != "complete" or not bool(report.get("completed", false)):
+			return false
+		for number in [level, elapsed, contacts, value]:
+			if not (number is int or number is float) or not is_finite(float(number)) or float(number) < 0.0 or float(number) != floorf(float(number)):
+				return false
+		if float(level) > 3.0 or float(elapsed) < 1.0 or float(elapsed) > float(agility_limit_ticks(int(level), slot_id == 0)) or float(contacts) > float(agility_cones(slot_id == 0).size()) or float(value) != float(AGILITY_GATES):
+			return false
+		return int(elapsed) + int(contacts) * AGILITY_PENALTY_TICKS <= agility_limit_ticks(int(level), slot_id == 0)
 	if bool(report.get("defending", false)):
 		var rows: Variant = report.get("outcomes", [])
 		var level: Variant = report.get("difficulty", -1)

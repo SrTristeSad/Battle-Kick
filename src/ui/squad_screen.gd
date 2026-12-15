@@ -130,7 +130,7 @@ func _start_drill(c: Career, key: String) -> void:
 			break
 	var cfg := {"teams": [c.user().clone(), c.team(opponent).clone()], "humans": [{"id": 0, "team": 0, "device": device}],
 		"length": CareerDrill.DURATION, "difficulty": [1, int(c.opts.get("difficulty", 1))], "field_type": C.FIELD_COURT,
-		"roleplay": true, "drill_slot": slot, "kickoff": 1 if key == "kep" else 0, "career_drill": {"slot": slot, "key": key, "keeper_sequence": key == "kep", "finishing_sequence": key == "sht", "passing_sequence": key == "pas", "defense_sequence": key == "tkl", "difficulty": int(c.opts.get("difficulty", 1))},
+		"roleplay": true, "drill_slot": slot, "kickoff": 1 if key == "kep" else 0, "career_drill": {"slot": slot, "key": key, "keeper_sequence": key == "kep", "finishing_sequence": key == "sht", "passing_sequence": key == "pas", "defense_sequence": key == "tkl", "agility_course": key == "spd", "difficulty": int(c.opts.get("difficulty", 1))},
 		"street_combat": false, "replays": false, "camera": Game.settings.get("camera_court", 0), "seed": randi(),
 		"title": "Desafio · " + str(CareerDrill.TITLES[key]), "quit_text": "Abandonar desafio"}
 	Game.play_match(cfg, func(result):
@@ -152,6 +152,10 @@ func _start_drill(c: Career, key: String) -> void:
 			var defense_report: Dictionary = result.get("drill", {})
 			if bool(defense_report.get("defending", false)):
 				message += " Ações defensivas: %d/%d." % [int(defense_report.get("progress", 0)), CareerDrill.SERIES_SIZE]
+		if key == "spd":
+			var agility_report: Dictionary = result.get("drill", {})
+			if bool(agility_report.get("agility", false)):
+				message += " Circuito: %d/%d pontos." % [int(agility_report.get("progress", 0)), CareerDrill.AGILITY_GATES]
 		if awarded and not Game.save_career():
 			message += " Gravação não confirmada."
 		_open_training(slot, message))

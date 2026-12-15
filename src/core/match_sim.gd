@@ -32,6 +32,8 @@ var drill_slot := -1 # optional fixed athlete, including keeper, for career dril
 var keeper_shot_drill := false
 var finishing_drill := false
 var finishing_aim_z := 0.0
+var agility_drill := false
+var agility_carry := false
 var defense_drill := false
 var defense_carrier := 11
 var defense_receiver := 9
@@ -144,6 +146,8 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	keeper_shot_drill = false
 	finishing_drill = false
 	finishing_aim_z = 0.0
+	agility_drill = false
+	agility_carry = false
 	defense_drill = false
 	defense_elapsed = 0.0
 	defense_pass_sent = false
@@ -659,6 +663,9 @@ func _play_tick(dt: float) -> void:
 	for p in players:
 		var sp := p as SimPlayer
 		if not sp.active:
+			continue
+		if agility_drill and sp.index != drill_slot:
+			sp.vel = Vector2.ZERO
 			continue
 		if defense_drill and sp.index != drill_slot:
 			_defense_partner_motion(sp, dt)
@@ -1202,6 +1209,9 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	var p := players[idx] as SimPlayer
 	var inp: InputFrame = h["input"]
 	p.control_move = Vector2.ZERO
+	if agility_drill and p.index == drill_slot:
+		_agility_control(p, inp, dt)
+		return
 	if passing_drill and p.index == drill_slot:
 		_passing_control(p, inp, dt)
 		return
@@ -3036,6 +3046,44 @@ func keeper_should_claim(p: SimPlayer) -> bool:
 		if rival.can_act() and intercept_time(rival) + 0.12 < arrival:
 			return false
 	return true
+
+
+func prepare_agility_trial(origin: Vector2, carry: bool) -> bool:
+	if not agility_drill or humans.size() != 1 or not fixed_drill_controller(humans[0]) or carry != (drill_slot > 0):
+		return false
+	start_kickoff(0)
+	phase = C.PH_PLAY
+	phase_t = 0.0
+	penalty_lock = false
+	agility_carry = carry
+	for obj in players:
+		var athlete := obj as SimPlayer
+		athlete.pos = Vector2(12.0 + float(athlete.slot) * 1.7, -11.0 if athlete.team == 0 else 11.0)
+		athlete.vel = Vector2.ZERO
+		athlete.steal_guard = 0.0
+	var runner := players[drill_slot] as SimPlayer
+	runner.pos = origin
+	runner.facing = Vector2.RIGHT
+	runner.vel = Vector2.ZERO
+	# For the keeper's footwork course, park the ball with a stationary
+	# outfield athlete far from the exercise instead of moving it artificially.
+	var carrier := runner if carry else players[11] as SimPlayer
+	carrier.steal_guard = 90.0
+	ball.reset(carrier.pos)
+	ball.owner = carrier.index
+	ball.last_touch = carrier.index
+	_keep_ball_with_owner()
+	return true
+
+
+func _agility_control(p: SimPlayer, inp: InputFrame, dt: float) -> void:
+	# A pure movement exercise. Ordinary acceleration, turning, carry
+	# speed and controlled dribble physics remain in effect.
+	if p.state != C.ST_RUN:
+		return
+	p.control_move = inp.move.limit_length(1.0)
+	var mul := C.CARRY_SPEED_MUL if agility_carry and ball.owner == p.index else 1.0
+	p.steer_controlled(p.control_move * p.max_speed() * mul, dt)
 
 
 func prepare_defense_trial(pass_trial: bool, side: float, difficulty: int) -> bool:

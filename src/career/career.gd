@@ -751,6 +751,8 @@ func finish_training_drill(i: int, key: String, token: String, result: Dictionar
 		return false
 	if key == "tkl" and (not bool(report.get("defending", false)) or int(report.get("difficulty", -1)) != clampi(int(opts.get("difficulty", 1)), 0, 3)):
 		return false
+	if key == "spd" and (not bool(report.get("agility", false)) or int(report.get("difficulty", -1)) != clampi(int(opts.get("difficulty", 1)), 0, 3)):
+		return false
 	if not CareerDrill.passed(report):
 		return false
 	return train_player(i, key)

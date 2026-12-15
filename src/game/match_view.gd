@@ -26,6 +26,9 @@ var precision_cursor: MeshInstance3D
 var passing_marker: MeshInstance3D
 var passing_cursor: MeshInstance3D
 var defense_marker: MeshInstance3D
+var agility_gate_meshes: Array[MeshInstance3D] = []
+var agility_cone_meshes: Array[MeshInstance3D] = []
+var agility_marker_step := -1
 var match_intro: MatchIntro
 var _intro_offsets := {}
 var match_finale: MatchFinale
@@ -145,6 +148,8 @@ func _ready() -> void:
 		passing_cursor = _make_pass_marker(Color("67e8f9"), 0.14)
 	if career_drill != null and career_drill.defending:
 		defense_marker = _make_pass_marker(Color("fb923c"), 0.20)
+	if career_drill != null and career_drill.agility:
+		_build_agility_course()
 	if sim.traffic_enabled:
 		traffic_car = TrafficCar.new()
 		add_child(traffic_car)
@@ -271,7 +276,7 @@ func _ready() -> void:
 		var bot := InputBot.new()
 		bot.view = self
 		add_child(bot)
-	if not cam.keeper_view and not (career_drill != null and career_drill.defending) and MatchIntroPlan.enabled(sim, Game.settings, cfg):
+	if not cam.keeper_view and not (career_drill != null and (career_drill.defending or career_drill.agility)) and MatchIntroPlan.enabled(sim, Game.settings, cfg):
 		_begin_match_intro()
 	else:
 		hud.flash("INÍCIO", "", 1.2)
@@ -629,7 +634,7 @@ func _show_fulltime() -> void:
 	_clear_gameplay_inputs()
 	if touch != null:
 		touch.hide()
-	if (career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing or career_drill.defending)) or not MatchCelebration.finale_enabled(sim, Game.settings, cfg):
+	if (career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing or career_drill.defending or career_drill.agility)) or not MatchCelebration.finale_enabled(sim, Game.settings, cfg):
 		_finish_fulltime_presentation()
 		return
 	match_finale = MatchFinale.new()
@@ -715,7 +720,7 @@ func _finish_fulltime_presentation() -> void:
 	hud.banner.text = ""
 	hud.sub_banner.text = ""
 	var note := str(cfg.get("fulltime_note", ""))
-	if career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing or career_drill.defending):
+	if career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing or career_drill.defending or career_drill.agility):
 		note = career_drill.summary_text()
 	if MatchCelebration.champion(sim, cfg):
 		var team := sim.teams[sim.winner()] as TeamData
@@ -973,6 +978,8 @@ func _process_body(dt: float) -> void:
 			_update_pass_markers()
 		if career_drill.defending:
 			_update_defense_marker()
+		if career_drill.agility:
+			_update_agility_course()
 	hud.update_traffic(sim, not paused and not done and not in_replay)
 	_update_power()
 	hud.update_combat(sim, cam, views, not in_replay and not paused and not done and not traffic_now)
@@ -1200,7 +1207,65 @@ func _update_defense_marker() -> void:
 		defense_marker.position = (views[target] as PlayerView).position + Vector3.UP * 2.6
 
 
+func _agility_mesh(at: Vector2, radius: float, height: float, top: float, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = radius
+	mesh.top_radius = top
+	mesh.height = height
+	mesh.radial_segments = 20
+	node.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = color
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	node.position = C.v3(at, 0.025 + height * 0.5)
+	node.hide()
+	return node
+
+
+func _build_agility_course() -> void:
+	var keeper := career_drill.slot == 0
+	var radius := CareerDrill.agility_radius(career_drill.difficulty)
+	for gate in CareerDrill.agility_gates(keeper):
+		agility_gate_meshes.append(_agility_mesh(gate, radius, 0.025, radius, Color("67e8f9")))
+	for cone in CareerDrill.agility_cones(keeper):
+		agility_cone_meshes.append(_agility_mesh(cone, CareerDrill.AGILITY_CONE_R, 0.65, 0.04, Color("fb923c")))
+
+
+func _update_agility_course() -> void:
+	var active := career_drill.prepared and not paused and not done
+	var step := int(career_drill.progress)
+	for i in agility_gate_meshes.size():
+		var node := agility_gate_meshes[i]
+		node.visible = active
+		if agility_marker_step != step:
+			var material := node.material_override as StandardMaterial3D
+			material.albedo_color = Color("86efac") if i < step else (Color("facc15") if i == step else Color("67e8f9"))
+	agility_marker_step = step
+	for i in agility_cone_meshes.size():
+		var node := agility_cone_meshes[i]
+		node.visible = active
+		var material := node.material_override as StandardMaterial3D
+		var color := Color("b91c1c") if career_drill.agility_contacts.has(i) else Color("fb923c")
+		if material.albedo_color != color:
+			material.albedo_color = color
+
+
 func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
+	if career_drill != null and career_drill.agility and career_drill.prepared and not in_replay:
+		var keeper := career_drill.slot == 0
+		var runner := sim.players[career_drill.slot] as SimPlayer
+		var points := PackedVector3Array([C.v3(runner.pos, 0.0), C.v3(runner.pos, 2.4)])
+		for gate in CareerDrill.agility_gates(keeper):
+			points.append(C.v3(gate + Vector2(-1.2, -1.2), 0.0))
+			points.append(C.v3(gate + Vector2(1.2, 1.2), 1.8))
+		points.append(C.v3(CareerDrill.agility_start(keeper), 0.0))
+		if not keeper:
+			points.append(bp)
+		return points
 	if career_drill != null and career_drill.defending and career_drill.prepared and not in_replay and cam.mode != CameraRig.CAM_TOP:
 		var points := PackedVector3Array([bp])
 		var actors := [career_drill.slot, sim.defense_carrier]

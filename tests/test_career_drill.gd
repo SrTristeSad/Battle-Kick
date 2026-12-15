@@ -30,7 +30,7 @@ func test_career_drill_award_and_no_fixture_progress() -> void:
 		pd.record_rating(7.0)
 	var token := c.fixture_token()
 	var key := "spd"
-	var report := {"slot": 1, "key": key, "progress": 20.0, "support": 1, "completed": true}
+	var report := {"slot": 1, "key": key, "agility": true, "difficulty": int(c.opts.get("difficulty", 1)), "progress": 5.0, "elapsed_ticks": 300, "cone_contacts": 0, "reason": "complete", "completed": true}
 	var result := {"aborted": false, "drill": report}
 	var before := pd.stat(key)
 	runner.check(not c.finish_training_drill(1, key, token, {"aborted": true, "drill": report}), "abandoned challenge cannot reward")
@@ -448,3 +448,87 @@ func test_defense_drill_full_session_and_report_validation() -> void:
 	runner.check(CareerDrill.passed(report), "four expert defensive successes qualify")
 	report["outcomes"] = ["intercept", "intercept", "foul", "intercept", "tackle"]
 	runner.check(not CareerDrill.passed(report), "interception cannot be credited in dribbling attempt")
+
+
+func test_agility_course_physical_controls_both_positions() -> void:
+	for slot_id in [0, 2]:
+		var pair := TeamFactory.quick_pair(434)
+		var sim := MatchSim.new()
+		sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": slot_id, "length": CareerDrill.DURATION, "street_combat": false})
+		var drill := CareerDrill.new()
+		runner.check(drill.configure(sim, {"slot": slot_id, "key": "spd", "agility_course": true, "difficulty": 0}), "agility configured")
+		sim.phase = C.PH_PLAY
+		drill.prepare_tick(sim)
+		var athlete := sim.players[slot_id] as SimPlayer
+		var gates := CareerDrill.agility_gates(slot_id == 0)
+		for i in 1200:
+			if drill.agility_done:
+				break
+			var input := InputFrame.new()
+			input.move = (gates[mini(int(drill.progress), gates.size() - 1)] - athlete.pos).normalized()
+			drill.before_tick(sim)
+			sim.tick({0: input})
+			drill.after_tick(sim)
+		runner.check(drill.completed() and sim.phase == C.PH_FULLTIME and CareerDrill.passed(drill.result()), "actual movement completes ordered course")
+		if slot_id == 0:
+			runner.check(athlete.pos.x <= -C.HX + C.BOX_DEPTH and sim.ball.owner != 0, "keeper course stays in area without possession")
+		else:
+			runner.check(sim.ball.owner == slot_id, "outfield athlete maintains real ball possession")
+
+
+func test_agility_gate_order_cones_and_timeout() -> void:
+	var pair := TeamFactory.quick_pair(435)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 2, "street_combat": false})
+	var drill := CareerDrill.new()
+	drill.configure(sim, {"slot": 2, "key": "spd", "agility_course": true, "difficulty": 3})
+	sim.phase = C.PH_PLAY
+	drill.prepare_tick(sim)
+	var p := sim.players[2] as SimPlayer
+	var gates := CareerDrill.agility_gates(false)
+	p.pos = gates[3]
+	p.control_move = Vector2.RIGHT
+	drill.before_tick(sim)
+	drill.after_tick(sim)
+	runner.check(drill.progress == 0.0, "later gate cannot advance")
+	drill.before_tick(sim)
+	p.pos = gates[0]
+	drill.after_tick(sim)
+	runner.check(drill.progress == 0.0, "discontinuous jump cannot advance")
+	p.pos = CareerDrill.agility_cones(false)[0]
+	for i in 2:
+		drill.before_tick(sim)
+		p.pos.x += 0.01
+		drill.after_tick(sim)
+	runner.check(drill.agility_contacts.size() == 1 and drill.agility_total_ticks() == drill.agility_ticks + 90, "one penalty per cone")
+	drill.agility_ticks = CareerDrill.agility_limit_ticks(3, false)
+	drill.before_tick(sim)
+	drill.after_tick(sim)
+	runner.check(drill.agility_done and not drill.completed() and drill.agility_reason == "timeout", "timeout ends run without reward")
+
+
+func test_agility_reports_validate_penalty_and_all_checkpoints() -> void:
+	var report := {"slot": 2, "key": "spd", "agility": true, "difficulty": 3, "progress": 5, "elapsed_ticks": 550, "cone_contacts": 1, "reason": "complete", "completed": true}
+	runner.check(CareerDrill.passed(report), "complete circuit within budget")
+	report["cone_contacts"] = 2
+	runner.check(not CareerDrill.passed(report), "penalty pushes result beyond budget")
+	report["cone_contacts"] = 0
+	report["progress"] = 4
+	runner.check(not CareerDrill.passed(report), "all five checkpoints required")
+	report["progress"] = 5
+	report["elapsed_ticks"] = 0
+	runner.check(not CareerDrill.passed(report), "zero-time report rejected")
+
+
+func test_agility_lost_ball_no_reward() -> void:
+	var pair := TeamFactory.quick_pair(436)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 2, "street_combat": false})
+	var drill := CareerDrill.new()
+	drill.configure(sim, {"slot": 2, "key": "spd", "agility_course": true, "difficulty": 0})
+	sim.phase = C.PH_PLAY
+	drill.prepare_tick(sim)
+	sim.ball.owner = -1
+	drill.before_tick(sim)
+	drill.after_tick(sim)
+	runner.check(drill.agility_done and drill.agility_reason == "lost" and not CareerDrill.passed(drill.result()), "possession loss ends outfield course")

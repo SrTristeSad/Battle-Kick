@@ -1818,6 +1818,20 @@ static func controlled_ball_step(current: Vector2, target: Vector2, carrier: Vec
 	return carrier + (next - carrier).limit_length(C.CONTROL_BALL_MAX_REACH)
 
 
+func _pressure_foot_target(p: SimPlayer, ordinary: Vector2) -> Vector2:
+	var desired := Vector2.ZERO
+	if p.control_move.length_squared() >= 0.04:
+		for obj in players:
+			var rival := obj as SimPlayer
+			if rival.team == p.team or p.pos.distance_squared_to(rival.pos) >= DribbleControl.PRESSURE_RANGE * DribbleControl.PRESSURE_RANGE:
+				continue
+			var bias := DribbleControl.pressure_offset(p, ordinary, rival)
+			if bias.length_squared() > desired.length_squared():
+				desired = bias
+	p.pressure_bias = DribbleControl.pressure_step(p.pressure_bias, desired, C.TICK)
+	return DribbleControl.pressure_target(p, ordinary)
+
+
 func _keep_ball_with_owner() -> void:
 	if ball.owner < 0:
 		chest_control_owner = -1
@@ -1838,6 +1852,12 @@ func _keep_ball_with_owner() -> void:
 		target = _court_control_target(p)
 	if footwork:
 		target = DribbleControl.target(p, field_type)
+		if not chest_control:
+			target = _pressure_foot_target(p, target)
+		else:
+			p.pressure_bias = Vector2.ZERO
+	else:
+		p.pressure_bias = Vector2.ZERO
 	if p.skill_t > 0.0:
 		# Directional techniques change the path of the close touch,
 		# not the ownership or maximum reach of the ball.
@@ -1927,8 +1947,13 @@ func _acquire() -> void:
 		if ball.pos.y > max_y:
 			continue
 		var d := p.pos.distance_to(bf)
-		if d < C.CONTROL_DIST and d < bd:
-			bd = d
+		if d >= C.CONTROL_DIST:
+			continue
+		var cost := d
+		if interactive and not shot_live and ball.pos.y <= C.CONTROL_MAX_Y:
+			cost = TackleContact.reception_cost(p, bf, Vector2(ball.vel.x, ball.vel.z))
+		if cost < bd:
+			bd = cost
 			best = p
 	if best == null:
 		# Ordinary interception always takes precedence over the small assist.
@@ -1967,7 +1992,7 @@ func _acquire() -> void:
 		elif verified:
 			p.dribble_phase = DribbleControl.reception_phase(side)
 		# Record the actual contact for presentation; never credit a deflection.
-		events.append({"type": "receive", "by": p.index, "height": height, "speed": rel, "side": side, "completed_pass_team": completed_pass_team})
+		events.append({"type": "receive", "by": p.index, "height": height, "speed": rel, "side": side, "chest": chest, "completed_pass_team": completed_pass_team})
 	else:
 		# too hot to trap: bounces off the player
 		var n := (bf - p.pos).normalized()
@@ -2030,6 +2055,7 @@ func _gain(p: SimPlayer) -> void:
 	var prev := possession_team()
 	if ball.owner >= 0 and ball.owner != p.index:
 		var former := players[ball.owner] as SimPlayer
+		former.pressure_bias = Vector2.ZERO
 		if former.human >= 0 and former.skill_dribble:
 			former.cancel_skill()
 	var completed_from := verified_pass_from(p)
@@ -2040,6 +2066,7 @@ func _gain(p: SimPlayer) -> void:
 		p.gain_power(C.POWER_PASS_GAIN * 0.5)
 	ball.owner = p.index
 	p.dribble_phase = 0.0
+	p.pressure_bias = Vector2.ZERO
 	if ball.last_touch >= 0 and (players[ball.last_touch] as SimPlayer).team != p.team:
 		pass_from = -1
 	ball.last_touch = p.index
@@ -2115,8 +2142,11 @@ func _steals(dt: float) -> void:
 	if interactive and candidates.size() > 1:
 		# Test the best exposed-foot opportunity first, not array order.
 		candidates.sort_custom(func(a, b):
-			var left := TackleContact.access(a, bf)
-			var right := TackleContact.access(b, bf)
+			var left := TackleContact.standing_quality(a, c, bf)
+			var right := TackleContact.standing_quality(b, c, bf)
+			if field_type == C.FIELD_STREET:
+				left *= _street_steal_multiplier(c, a, bf)
+				right *= _street_steal_multiplier(c, b, bf)
 			return a.index < b.index if is_equal_approx(left, right) else left > right)
 	for o in candidates:
 		var mult: float = 1.0 if o.human >= 0 else float(level(o.team)["steal"])
@@ -2126,8 +2156,7 @@ func _steals(dt: float) -> void:
 		if field_type == C.FIELD_STREET:
 			rate *= _street_steal_multiplier(c, o, bf)
 		if interactive:
-			rate *= TackleContact.access(o, bf)
-			rate *= TackleContact.approach_factor(o, c, bf)
+			rate *= TackleContact.standing_quality(o, c, bf)
 		if c.skill_t > 0.0:
 			rate *= C.SKILL_STEAL_MUL
 		if rng.randf() < 1.0 - exp(-rate * dt):

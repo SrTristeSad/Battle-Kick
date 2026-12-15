@@ -99,3 +99,62 @@ func test_shield_and_windup_keep_original_follow() -> void:
 			sim.ball.pos = C.v3(start, C.BALL_R)
 			sim._keep_ball_with_owner()
 			runner.check(sim.ball_flat().is_equal_approx(start.lerp(target, 0.55)), "shield retains original geometry")
+
+
+func test_pressure_touch_requires_deliberate_escape_and_preserves_reach() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var rival := sim.players[7] as SimPlayer
+		p.human = 0
+		p.pos = Vector2.ZERO
+		p.facing = Vector2.RIGHT
+		p.vel = Vector2.ZERO
+		rival.pos = Vector2(0.9, 0.0)
+		rival.set_state(C.ST_RUN, 0.0)
+		var ordinary := DribbleControl.target(p, field)
+		p.control_move = Vector2.ZERO
+		runner.check(DribbleControl.pressure_offset(p, ordinary, rival) == Vector2.ZERO, "no automatic dodge at rest")
+		p.control_move = Vector2.RIGHT
+		runner.check(DribbleControl.pressure_offset(p, ordinary, rival) == Vector2.ZERO, "approaching defender gets no escape assist")
+		p.control_move = Vector2.LEFT
+		var bias := DribbleControl.pressure_offset(p, ordinary, rival)
+		runner.check(bias.x < 0.0 and bias.length() <= DribbleControl.PRESSURE_BIAS_MAX + 0.0001, "deliberate cut shortens exposed touch")
+		p.pressure_bias = DribbleControl.pressure_step(Vector2.ZERO, bias, C.TICK)
+		runner.check(p.pressure_bias.length() < bias.length(), "bias applied gradually")
+		var target := DribbleControl.pressure_target(p, ordinary)
+		runner.check(target.distance_to(p.pos) <= ordinary.length() + 0.0001 and target.distance_to(rival.pos) > ordinary.distance_to(rival.pos), "closer foot and more clearance without increased reach")
+		rival.pos = Vector2(3, 0)
+		runner.check(DribbleControl.pressure_offset(p, ordinary, rival) == Vector2.ZERO, "far defender ignored")
+		for i in 10:
+			p.pressure_bias = DribbleControl.pressure_step(p.pressure_bias, Vector2.ZERO, C.TICK)
+		runner.check(p.pressure_bias == Vector2.ZERO and DribbleControl.pressure_target(p, ordinary).is_equal_approx(ordinary), "ordinary footwork restored")
+		p.pressure_bias = bias
+		p.set_state(C.ST_KICK, C.KICK_WINDUP)
+		runner.check(p.pressure_bias == Vector2.ZERO, "windup clears transient bias")
+
+
+func test_pressure_footwork_does_not_grant_possession_or_guard() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var rival := sim.players[7] as SimPlayer
+		for obj in sim.players:
+			(obj as SimPlayer).pos = Vector2(-5, -3)
+		p.human = 0
+		p.pos = Vector2.ZERO
+		p.vel = Vector2.ZERO
+		p.facing = Vector2.RIGHT
+		p.control_move = Vector2.LEFT
+		rival.pos = Vector2(0.9, 0)
+		rival.facing = Vector2.LEFT
+		sim.ball.owner = p.index
+		sim.ball.pos = C.v3(DribbleControl.target(p, field), C.BALL_R)
+		p.steal_guard = 0.0
+		var reach := p.max_speed()
+		var resistance := p.resistance
+		sim._keep_ball_with_owner()
+		runner.check(p.pressure_bias.x < 0.0 and p.steal_guard == 0.0, "pressure touch adds no invulnerability")
+		runner.check(p.max_speed() == reach and p.resistance == resistance and not p.blocking, "no hidden stat or resource change")
+		sim._steals(100.0)
+		runner.check(sim.ball.owner == rival.index and p.pressure_bias == Vector2.ZERO, "real exposed-foot steal still possible")

@@ -94,3 +94,23 @@ static func approach_factor(challenger: SimPlayer, carrier: SimPlayer, at: Vecto
 		return 1.0
 	var closing := (challenger.vel - carrier.vel).dot(toward.normalized())
 	return lerpf(0.78, 1.0, smoothstep(-4.0, 0.0, closing))
+
+
+# Rank simultaneous standing contests by the same physical factors used
+# in the steal rate, rather than giving a moving-away defender first dibs.
+static func standing_quality(challenger: SimPlayer, carrier: SimPlayer, at: Vector2) -> float:
+	return access(challenger, at) * approach_factor(challenger, carrier, at)
+
+
+# Among genuine overlapping ground contacts, prefer a foot facing the
+# ball and a receiver moving with it. Penalty <= 8 cm in total; distance
+# still dominates. No increased radius, team preference or RNG.
+static func reception_cost(p: SimPlayer, at: Vector2, velocity: Vector2) -> float:
+	var delta := at - p.pos
+	var distance := delta.length()
+	if velocity.length_squared() < 0.04:
+		return distance
+	var facing := p.facing.dot(delta.normalized()) if distance > 0.001 else p.facing.dot(-velocity.normalized())
+	var orientation := 0.045 * (1.0 - smoothstep(-0.4, 0.6, facing))
+	var relative := 0.035 * smoothstep(3.0, 18.0, (velocity - p.vel).length())
+	return distance + orientation + relative

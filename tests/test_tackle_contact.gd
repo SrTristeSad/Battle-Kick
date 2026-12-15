@@ -200,3 +200,45 @@ func test_standing_contest_respects_relative_momentum() -> void:
 	defender.vel = Vector2.RIGHT * 6.0
 	runner.check(escaping < TackleContact.approach_factor(defender, carrier, at), "closing defender has better access")
 	runner.check(escaping >= 0.78 and TackleContact.approach_factor(defender, carrier, at) <= 1.0, "bounded modifier without new reach")
+
+
+func test_contested_ground_reception_prefers_body_orientation_only_within_close_contact() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var a := sim.players[1] as SimPlayer
+		var b := sim.players[7] as SimPlayer
+		a.pos = Vector2(-0.40, 0)
+		b.pos = Vector2(0.41, 0)
+		a.facing = Vector2.LEFT
+		b.facing = Vector2.LEFT
+		sim.ball.owner = -1
+		sim.ball.pos = Vector3(0, C.BALL_R, 0)
+		sim.ball.vel = Vector3(5, 0, 0)
+		sim.ball.last_touch = -1
+		sim.pass_target = -1
+		sim.shot_live = false
+		runner.check(TackleContact.reception_cost(b, Vector2.ZERO, Vector2(5, 0)) < TackleContact.reception_cost(a, Vector2.ZERO, Vector2(5, 0)), "almost equal contact prefers facing ball")
+		sim._acquire()
+		runner.check(sim.ball.owner == b.index, "contested trap follows actual foot orientation, regardless of team")
+		a.pos = Vector2(-0.20, 0)
+		b.pos = Vector2(0.50, 0)
+		runner.check(TackleContact.reception_cost(a, Vector2.ZERO, Vector2(5, 0)) < TackleContact.reception_cost(b, Vector2.ZERO, Vector2(5, 0)), "materially closer contact always dominates")
+		runner.check(is_equal_approx(TackleContact.reception_cost(a, Vector2.ZERO, Vector2.ZERO), 0.20), "stationary pickup retains nearest rule")
+
+
+func test_standing_contest_quality_includes_relative_velocity_without_more_reach() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	var carrier := sim.players[1] as SimPlayer
+	var a := sim.players[7] as SimPlayer
+	var b := sim.players[8] as SimPlayer
+	carrier.pos = Vector2(0.9, 0)
+	carrier.vel = Vector2.RIGHT * 4.0
+	a.pos = Vector2.ZERO
+	b.pos = Vector2.ZERO
+	a.facing = Vector2.RIGHT
+	b.facing = Vector2.RIGHT
+	a.vel = Vector2.ZERO
+	b.vel = Vector2.RIGHT * 5.0
+	var at := Vector2(0.4, 0)
+	runner.check(TackleContact.standing_quality(b, carrier, at) > TackleContact.standing_quality(a, carrier, at), "closing athlete wins physical ordering")
+	runner.check(TackleContact.standing_quality(b, carrier, Vector2(3, 0)) == 0.0, "no reach extension")

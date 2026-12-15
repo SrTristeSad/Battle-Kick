@@ -8,6 +8,9 @@ const STREET_STRIDE := 1.85
 const ARC_MIN_RADIUS := 0.30
 const ARC_MAX_TURN := 19.0
 const LEAN_MAX := 0.14
+const PRESSURE_RANGE := 1.65
+const PRESSURE_BIAS_MAX := 0.14
+const PRESSURE_RESPONSE := 2.0
 
 
 static func advance_phase(phase: float, distance: float, field: int) -> float:
@@ -46,6 +49,41 @@ static func target(p: SimPlayer, field: int) -> Vector2:
 	# again as the running direction aligns. Never exceed normal reach.
 	var extension := lerpf(close, running, ratio * (1.0 - 0.82 * turn))
 	return p.pos + p.facing * extension + p.facing.orthogonal() * (lateral * sin(p.dribble_phase) * ratio * (1.0 - 0.55 * turn))
+
+
+# A short, input-directed touch away from an exposed foot. It is not an
+# automatic dodge: neutral input, movement towards the marker, distant
+# rivals and a ball already protected by the carrier give no correction.
+static func pressure_offset(p: SimPlayer, ordinary: Vector2, rival: SimPlayer) -> Vector2:
+	if p.control_move.length_squared() < 0.04 or not rival.can_act() or rival.is_gk() or rival.team == p.team:
+		return Vector2.ZERO
+	var separation := p.pos - rival.pos
+	var distance := separation.length()
+	if distance <= 0.001 or distance >= PRESSURE_RANGE:
+		return Vector2.ZERO
+	var away := separation / distance
+	var intent := smoothstep(0.2, 0.8, p.control_move.normalized().dot(away))
+	var close := 1.0 - smoothstep(0.8, PRESSURE_RANGE, distance)
+	var exposure := 1.0 - smoothstep(0.45, 1.25, ordinary.distance_to(rival.pos))
+	var normal := ordinary - p.pos
+	if normal.length_squared() < 0.09:
+		return Vector2.ZERO
+	var desired := (normal + away * (PRESSURE_BIAS_MAX * intent * close * exposure)).limit_length(normal.length())
+	return (desired - normal).limit_length(PRESSURE_BIAS_MAX)
+
+
+static func pressure_step(previous: Vector2, desired: Vector2, dt: float) -> Vector2:
+	return previous.move_toward(desired.limit_length(PRESSURE_BIAS_MAX), maxf(dt, 0.0) * PRESSURE_RESPONSE).limit_length(PRESSURE_BIAS_MAX)
+
+
+static func pressure_target(p: SimPlayer, ordinary: Vector2) -> Vector2:
+	var normal := ordinary - p.pos
+	# Never extend the original touch reach, or drag the ball through the
+	# player's centre. Smooth bias is bounded even during a sharp turn.
+	var offset := (normal + p.pressure_bias).limit_length(normal.length())
+	if offset.length() < ARC_MIN_RADIUS and normal.length() >= ARC_MIN_RADIUS:
+		offset = (offset.normalized() if offset.length_squared() > 0.000001 else normal.normalized()) * ARC_MIN_RADIUS
+	return p.pos + offset
 
 
 static func arc_follow(current: Vector2, target_position: Vector2, carrier: Vector2, velocity: Vector2, ordinary: Vector2, dt: float) -> Vector2:

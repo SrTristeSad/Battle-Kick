@@ -35,6 +35,7 @@ var skill_side := 1.0
 var skill_dribble := false
 var control_move := Vector2.ZERO
 var dribble_phase := 0.0
+var pressure_bias := Vector2.ZERO # ordinary controlled footwork, metres
 var power_kind := C.POWER_STRENGTH
 var power_energy := C.POWER_START
 var power_cd := 0.0
@@ -117,6 +118,7 @@ func cancel_skill() -> void:
 func clear_footwork() -> void:
 	control_move = Vector2.ZERO
 	dribble_phase = 0.0
+	pressure_bias = Vector2.ZERO
 
 
 func clear_combat_read() -> void:

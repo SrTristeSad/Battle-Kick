@@ -514,7 +514,7 @@ func _handle_events() -> void:
 				if athlete.human >= 0 and bool(e.get("shot", false)):
 					cam.shake = maxf(cam.shake, 0.12)
 			"receive":
-				(views[e["by"]] as PlayerView).begin_receive(float(e["height"]), float(e["speed"]), float(e["side"]))
+				(views[e["by"]] as PlayerView).begin_receive(float(e["height"]), float(e["speed"]), float(e["side"]), int(bool(e.get("chest", float(e["height"]) > 0.85))))
 			"skill":
 				var p := sim.players[e["by"]] as SimPlayer
 				var kind := int(e.get("technique", SkillTechnique.LEGACY))

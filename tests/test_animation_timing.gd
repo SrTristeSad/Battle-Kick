@@ -76,3 +76,16 @@ func test_locomotion_rate_eases_without_delaying_new_clips() -> void:
 	runner.check(next > 0.5 and next < 1.3, "smooth cadence inside a clip")
 	runner.check(PlayerView.smooth_locomotion_rate(0.5, 1.3, C.TICK, true) == 1.3, "new clip immediately uses target")
 	runner.check(is_equal_approx(PlayerView.smooth_locomotion_rate(1.3, 0.5, 1.0, false), 0.5), "settles after speed change")
+
+
+func test_reception_pose_uses_actual_contact_and_preserves_running_cycle() -> void:
+	var foot := PlayerView.reception_profile(0.88, 10.0, -1.0, 1.0, 0)
+	var chest := PlayerView.reception_profile(1.3, 10.0, 1.0, 1.0, 1)
+	runner.check(not foot["chest"] and foot["duration"] == PlayerView.RECEIVE_FOOT_TIME, "high foot contact does not become a chest animation")
+	runner.check(chest["chest"] and chest["duration"] == PlayerView.RECEIVE_CHEST_TIME, "verified chest contact uses its real pose")
+	var duration := PlayerView.RECEIVE_FOOT_TIME
+	var stationary := PlayerView.receive_pose_amount(duration, duration, 1.0, 0.0, false)
+	var running := PlayerView.receive_pose_amount(duration, duration, 1.0, 6.0, false)
+	runner.check(stationary == 1.0 and running > 0.0 and running < stationary, "running receive preserves more locomotion")
+	runner.check(PlayerView.receive_pose_amount(0.0, duration, 1.0, 6.0, false) == 0.0, "contact pose releases fully")
+	runner.check(PlayerView.receive_pose_amount(duration * 0.5, duration, 1.0, 6.0, false) < running, "reception fades smoothly")

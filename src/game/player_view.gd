@@ -281,10 +281,19 @@ static func reaction_side(value: float, fallback: float = 1.0) -> float:
 	return signf(value) if absf(value) > 0.05 else fallback
 
 
-static func reception_profile(height: float, speed: float, side: float, fallback: float = 1.0) -> Dictionary:
-	var chest := height > 0.85
+static func reception_profile(height: float, speed: float, side: float, fallback: float = 1.0, chest_override: int = -1) -> Dictionary:
+	# Actual simulation contact wins over the old visual height heuristic.
+	var chest := height > 0.85 if chest_override < 0 else chest_override != 0
 	return {"chest": chest, "duration": RECEIVE_CHEST_TIME if chest else RECEIVE_FOOT_TIME,
 		"strength": clampf(speed / 14.0, 0.35, 1.0), "side": reaction_side(side, fallback)}
+
+
+static func receive_pose_amount(remaining: float, duration: float, strength: float, speed: float, chest: bool) -> float:
+	var left := clampf(remaining / maxf(duration, 0.001), 0.0, 1.0)
+	# At a run the locomotion cycle must remain dominant. Keep a clear
+	# upper-body cushion but avoid freezing the receiving leg mid-stride.
+	var cadence := lerpf(1.0, 0.80 if chest else 0.55, smoothstep(2.0, 5.5, speed))
+	return clampf(strength, 0.0, 1.0) * smoothstep(0.0, 0.85, left) * cadence
 
 
 static func strike_amount(remaining: float, contact: bool) -> float:
@@ -294,8 +303,8 @@ static func strike_amount(remaining: float, contact: bool) -> float:
 	return smoothstep(0.0, 0.78, left) if contact else sin((1.0 - left) * PI)
 
 
-func begin_receive(height: float, speed: float, side: float) -> void:
-	var profile := reception_profile(height, speed, side, -1.0 if shot_clip == "Kick_Shot2" else 1.0)
+func begin_receive(height: float, speed: float, side: float, chest_override: int = -1) -> void:
+	var profile := reception_profile(height, speed, side, -1.0 if shot_clip == "Kick_Shot2" else 1.0, chest_override)
 	receive_chest = profile["chest"]
 	receive_duration = profile["duration"]
 	receive_t = receive_duration
@@ -589,8 +598,7 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			rots.append([b["calf_" + leg], X, 0.24 * bend])
 		want_w = 0.9
 	elif state == C.ST_RUN and receive_t > 0.0:
-		var left := clampf(receive_t / maxf(receive_duration, 0.001), 0.0, 1.0)
-		var amount := receive_strength * smoothstep(0.0, 0.85, left)
+		var amount := receive_pose_amount(receive_t, receive_duration, receive_strength, speed, receive_chest)
 		var side := receive_side
 		if receive_chest:
 			rots = [[b["spine_02"], X, -0.28 * amount],

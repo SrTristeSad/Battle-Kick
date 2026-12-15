@@ -15,26 +15,46 @@ var field_i := C.FIELD_COURT
 var selected_field := -1
 var home_info: Label
 var away_info: Label
+var home_picker: OptionButton
+var away_picker: OptionButton
+var home_chip: ColorRect
+var away_chip: ColorRect
+var camera_picker: OptionButton
+var surface_row: Control
+var surface_i := 0
+var assignment_summary: Label
+var repeat_profile: Dictionary = {}
+var repeat_assign: Dictionary = {}
+var restore_repeat := false
 var control_rows: VBoxContainer
 var _known_devices: Array = []
 var _check_t := 0.0
 
-const LENGTHS := [120.0, 180.0, 300.0, 600.0]
+const LENGTHS := MatchSetupProfile.LENGTHS
 const LENGTH_NAMES := ["2 min", "3 min", "5 min", "10 min"]
 const DIFFS := ["Fácil", "Normal", "Difícil", "Pro"]
 
 
 func _ready() -> void:
 	var title := "Treino" if practice else ("Gozinho" if selected_field == C.FIELD_STREET else "Fut Fight")
-	base(title, "", 760.0, true)
+	base(title, "", 840.0, true)
 	teams = Game.world_teams().duplicate()
 	if Game.career:
 		teams.insert(0, Game.career.user())
-	away_i = mini(1, teams.size() - 1)
-	length_i = maxi(0, LENGTHS.find(float(Game.settings.get("length", 180))))
-	diff_i = int(Game.settings.get("difficulty", 1))
 	field_i = C.normalize_field(selected_field if selected_field >= 0 else int(Game.settings.get("field_type", C.FIELD_STREET)))
-	cam_i = clampi(int(Game.settings.get("camera_street" if field_i == C.FIELD_STREET else "camera_court", 0)), 0, CameraRig.NAMES.size() - 1)
+	var saved: Variant = Game.settings.get("match_setup_profiles", {})
+	var profiles: Dictionary = saved if saved is Dictionary else {}
+	var stored: Variant = repeat_profile if restore_repeat else profiles.get(MatchSetupProfile.key(field_i, practice), {})
+	if practice and selected_field < 0 and stored is Dictionary:
+		field_i = C.normalize_field(int(stored.get("field", field_i)))
+	var choices := MatchSetupProfile.read(teams, stored, Game.settings)
+	home_i = int(choices["home_i"])
+	away_i = int(choices["away_i"])
+	length_i = int(choices["length_i"])
+	diff_i = int(choices["diff_i"])
+	roleplay = bool(choices["roleplay"])
+	surface_i = int(choices["surface_i"])
+	cam_i = _camera_for_field()
 	var names: Array = []
 	for t in teams:
 		names.append((t as TeamData).name)
@@ -47,9 +67,15 @@ func _ready() -> void:
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(left)
-	left.add_child(Screen.cycler("Casa", names, home_i, func(i):
+	var home_heading := Screen.hbox(8)
+	home_chip = UiTheme.chip(Color.WHITE, Vector2(12, 22))
+	home_heading.add_child(home_chip)
+	home_heading.add_child(UiTheme.label("CASA", 17, UiTheme.MUTED))
+	left.add_child(home_heading)
+	home_picker = _picker(names, home_i, func(i):
 		home_i = i
-		_refresh()))
+		_refresh())
+	left.add_child(home_picker)
 	home_info = UiTheme.label("", 18, UiTheme.MUTED)
 	home_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	left.add_child(home_info)
@@ -57,31 +83,108 @@ func _ready() -> void:
 		var right := VBoxContainer.new()
 		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(right)
-		right.add_child(Screen.cycler("Visitante", names, away_i, func(i):
+		var away_heading := Screen.hbox(8)
+		away_chip = UiTheme.chip(Color.WHITE, Vector2(12, 22))
+		away_heading.add_child(away_chip)
+		away_heading.add_child(UiTheme.label("VISITANTE", 17, UiTheme.MUTED))
+		right.add_child(away_heading)
+		away_picker = _picker(names, away_i, func(i):
 			away_i = i
-			_refresh()))
+			_refresh())
+		right.add_child(away_picker)
 		away_info = UiTheme.label("", 18, UiTheme.MUTED)
 		away_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		right.add_child(away_info)
+		var actions := Screen.hbox(8)
+		for button in [UiTheme.button("Trocar equipes", _swap_teams, 0), UiTheme.button("Sortear equipes", _random_teams, 0)]:
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			actions.add_child(button)
+		content.add_child(actions)
 	content.add_child(Screen.section("Controles"))
 	control_rows = VBoxContainer.new()
 	control_rows.add_theme_constant_override("separation", 8)
 	content.add_child(control_rows)
+	assignment_summary = UiTheme.label("", 17, UiTheme.MUTED)
+	assignment_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(assignment_summary)
+	if restore_repeat:
+		assign = repeat_assign.duplicate()
 	_refresh_devices(true)
 	content.add_child(Screen.section("Partida"))
 	if selected_field < 0:
 		content.add_child(Screen.cycler("Campo", C.FIELD_NAMES, field_i, func(i):
-			field_i = i
+			field_i = C.normalize_field(i)
+			cam_i = _camera_for_field()
+			if camera_picker != null:
+				camera_picker.select(cam_i)
 			_refresh()))
 	if not practice:
 		content.add_child(Screen.cycler("Duração", LENGTH_NAMES, length_i, func(i): length_i = i))
 		content.add_child(Screen.cycler("Dificuldade", DIFFS, diff_i, func(i): diff_i = i))
-	content.add_child(Screen.cycler("Câmera", CameraRig.NAMES, cam_i, func(i): cam_i = i))
-	content.add_child(Screen.cycler("Modo", ["Equipe", "Individual"], 0, func(i): roleplay = i == 1))
+	surface_row = Screen.cycler("Piso da rua", MatchSetupProfile.SURFACE_NAMES, surface_i, func(i): surface_i = i)
+	content.add_child(surface_row)
+	var camera_row := Screen.hbox(12)
+	var camera_name := UiTheme.label("Câmera", 21, UiTheme.MUTED)
+	camera_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	camera_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	camera_row.add_child(camera_name)
+	camera_picker = _picker(CameraRig.NAMES, cam_i, func(i): cam_i = i)
+	camera_row.add_child(camera_picker)
+	content.add_child(camera_row)
+	content.add_child(Screen.cycler("Modo", ["Equipe", "Individual"], 1 if roleplay else 0, func(i): roleplay = i == 1))
 	footer.add_child(UiTheme.primary(UiTheme.button("Jogar", _start, 200)))
 	footer.add_child(UiTheme.button("Voltar", back, 160))
 	_refresh()
 	focus_first()
+
+
+func _camera_for_field() -> int:
+	return clampi(int(Game.settings.get("camera_street" if field_i == C.FIELD_STREET else "camera_court", 0)), 0, CameraRig.NAMES.size() - 1)
+
+
+func _picker(values: Array, selected: int, on_change: Callable) -> OptionButton:
+	var button := OptionButton.new()
+	button.custom_minimum_size.y = UiTheme.button_h()
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.fit_to_longest_item = false
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	for value in values:
+		button.add_item(str(value))
+	button.select(clampi(selected, 0, maxi(0, values.size() - 1)))
+	button.item_selected.connect(on_change)
+	return button
+
+
+func _swap_teams() -> void:
+	var previous := home_i
+	home_i = away_i
+	away_i = previous
+	_refresh()
+
+
+func _random_teams() -> void:
+	if teams.size() < 2:
+		return
+	home_i = randi_range(0, teams.size() - 1)
+	away_i = randi_range(0, teams.size() - 2)
+	if away_i >= home_i:
+		away_i += 1
+	_refresh()
+
+
+func _refresh_assignment_summary() -> void:
+	if assignment_summary == null:
+		return
+	var home_count := 0
+	var away_count := 0
+	for device in assign:
+		match int(assign[device]):
+			1: home_count += 1
+			2: away_count += 1
+	if practice:
+		assignment_summary.text = "Treino automático" if home_count == 0 else "%d jogador(es) no treino" % home_count
+	else:
+		assignment_summary.text = "Casa: %s  ·  Visitante: %s" % ["CPU" if home_count == 0 else "%d jogador(es)" % home_count, "CPU" if away_count == 0 else "%d jogador(es)" % away_count]
 
 
 func _process(dt: float) -> void:
@@ -99,13 +202,13 @@ func _refresh_devices(first: bool = false) -> void:
 	var focused := get_viewport().gui_get_focus_owner()
 	var refocus := focused != null and control_rows.is_ancestor_of(focused)
 	_known_devices = available
-	assign.clear()
-	for dev in available:
-		assign[dev] = int(previous.get(dev, 0))
-	if first:
+	assign = MatchSetupProfile.available_assignments(available, previous, practice)
+	if first and not restore_repeat:
 		var preferred := InputRouter.default_device()
 		if assign.has(preferred):
 			assign[preferred] = 1
+		elif not available.is_empty():
+			assign[available[0]] = 1
 	else:
 		# Preserve explicit team assignments, only replace an unplugged device.
 		for old in previous:
@@ -123,16 +226,25 @@ func _refresh_devices(first: bool = false) -> void:
 		child.queue_free()
 	var sides := ["CPU", "Casa"] if practice else ["CPU", "Casa", "Visitante"]
 	for dev in available:
-		control_rows.add_child(Screen.cycler(InputRouter.device_label(dev), sides, assign[dev], func(i): assign[dev] = i))
+		control_rows.add_child(Screen.cycler(InputRouter.device_label(dev), sides, assign[dev], func(i):
+			assign[dev] = i
+			_refresh_assignment_summary()))
+	_refresh_assignment_summary()
 	if refocus:
 		focus_first()
 
 
 func _refresh() -> void:
 	var h: TeamData = teams[home_i]
+	home_picker.select(home_i)
+	home_chip.color = h.color1
+	if surface_row != null:
+		surface_row.visible = field_i == C.FIELD_STREET
 	home_info.text = "%s  %s  %s" % [UiTheme.stars_text(h.stars()), "3 x 3" if field_i == C.FIELD_STREET else h.formation, "nível %.1f" % h.rating()]
 	if away_info:
 		var a: TeamData = teams[away_i]
+		away_picker.select(away_i)
+		away_chip.color = a.color1
 		away_info.text = "%s  %s  %s" % [UiTheme.stars_text(a.stars()), "3 x 3" if field_i == C.FIELD_STREET else a.formation, "nível %.1f" % a.rating()]
 
 
@@ -148,8 +260,13 @@ func _start() -> void:
 	if away == home:
 		away = home.clone()
 		away.name += " B"
-	Game.settings["length"] = LENGTHS[length_i]
-	Game.settings["difficulty"] = diff_i
+	var stored: Variant = Game.settings.get("match_setup_profiles", {})
+	var profiles: Dictionary = stored.duplicate(true) if stored is Dictionary else {}
+	profiles[MatchSetupProfile.key(field_i, practice)] = MatchSetupProfile.capture(teams[home_i], teams[away_i], length_i, diff_i, roleplay, surface_i, field_i)
+	Game.settings["match_setup_profiles"] = profiles
+	if not practice:
+		Game.settings["length"] = LENGTHS[length_i]
+		Game.settings["difficulty"] = diff_i
 	Game.settings["camera_street" if field_i == C.FIELD_STREET else "camera_court"] = cam_i
 	if field_i == C.FIELD_COURT:
 		Game.settings["camera"] = cam_i
@@ -164,6 +281,7 @@ func _start() -> void:
 		"replays": Game.settings.get("replays", true), "title": "Treino" if practice else C.FIELD_NAMES[field_i],
 		"field_type": field_i, "street_combat": true,
 	}
+	MatchSetupProfile.apply_surface(cfg, field_i, surface_i)
 	var again := func(_r): Game.show_menu(_repeat_screen())
 	Game.play_match(cfg, again)
 
@@ -172,4 +290,7 @@ func _repeat_screen() -> MatchSetup:
 	var s := MatchSetup.new()
 	s.practice = practice
 	s.selected_field = selected_field
+	s.restore_repeat = true
+	s.repeat_profile = MatchSetupProfile.capture(teams[home_i], teams[away_i], length_i, diff_i, roleplay, surface_i, field_i)
+	s.repeat_assign = assign.duplicate()
 	return s

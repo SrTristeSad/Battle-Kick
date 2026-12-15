@@ -280,7 +280,7 @@ func _run_menu_smoke() -> void:
 		return
 	var first := menu.content.get_child(0) as Button
 	var second := menu.content.get_child(1) as Button
-	if first == null or second == null or first.text != "FUT FIGHT" or second.text != "GOZINHO":
+	if first == null or second == null or int(first.get_meta("mode_field", -1)) != C.FIELD_COURT or int(second.get_meta("mode_field", -1)) != C.FIELD_STREET:
 		_smoke_fail("primary menu order or names incorrect")
 		return
 	var viewport_rect := get_viewport().get_visible_rect()
@@ -296,6 +296,16 @@ func _run_menu_smoke() -> void:
 		if setup_screen == null or setup_screen.field_i != field:
 			_smoke_fail("mode selection failed")
 			return
+		if setup_screen.home_picker == null or setup_screen.away_picker == null or setup_screen.home_picker.item_count != setup_screen.teams.size() or setup_screen.surface_row.visible != (field == C.FIELD_STREET):
+			_smoke_fail("team picker or street surface selection missing")
+			return
+		var old_home := setup_screen.home_i
+		var old_away := setup_screen.away_i
+		setup_screen._swap_teams()
+		if setup_screen.home_i != old_away or setup_screen.away_i != old_home:
+			_smoke_fail("team swap failed")
+			return
+		setup_screen._swap_teams()
 		var back_button := setup_screen.footer.get_child(0) as Button
 		var play_button := setup_screen.footer.get_child(1) as Button
 		if back_button == null or play_button == null or back_button.text != "Voltar" or play_button.text != "Jogar":

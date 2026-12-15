@@ -24,14 +24,14 @@ func test_compact_primary_buttons_are_larger_and_centres_select_correctly() -> v
 	var pad := TouchControls.new()
 	pad.size = Vector2(1280, 720)
 	pad.street_combat = true
-	pad.layout_mode = MatchLayout.COMPACT
+	pad.touch_preset = MatchLayout.COMPACT
 	var regions := pad.button_regions()
 	var primary := float(regions[0]["radius"])
 	runner.check(primary == float(regions[1]["radius"]) and primary > float(regions[2]["radius"]), "pass and shoot prioritized")
 	for region in regions:
 		runner.check(pad._hit(region["at"]) == region["id"], "hit region matches drawing")
 	var compact := primary
-	pad.layout_mode = MatchLayout.CLASSIC
+	pad.touch_preset = MatchLayout.CLASSIC
 	runner.check(compact >= float(pad.button_regions()[0]["radius"]), "compact primary touch target at least classic size")
 	pad.free()
 

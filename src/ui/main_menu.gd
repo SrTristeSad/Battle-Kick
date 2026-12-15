@@ -4,13 +4,9 @@ extends Screen
 
 
 func _ready() -> void:
-	base("BATTLE KICK", "", 560.0, true)
-	var court_button := UiTheme.primary(UiTheme.button("FUT FIGHT", func(): open_mode(C.FIELD_COURT), 0))
-	court_button.custom_minimum_size.y = 76
-	content.add_child(court_button)
-	var street_button := UiTheme.button("GOZINHO", func(): open_mode(C.FIELD_STREET), 0)
-	street_button.custom_minimum_size.y = 76
-	content.add_child(street_button)
+	base("BATTLE KICK", "", 620.0, true)
+	content.add_child(_mode_button(C.FIELD_COURT))
+	content.add_child(_mode_button(C.FIELD_STREET))
 	var row := GridContainer.new()
 	row.columns = 3
 	row.add_theme_constant_override("h_separation", 10)
@@ -30,6 +26,31 @@ func _ready() -> void:
 		content.add_child(UiTheme.button("Controle remoto", func(): Game.show_menu(ControllerScreen.new()), 0))
 	footer.add_child(UiTheme.button("Sair", func(): get_tree().quit(), 180))
 	focus_first()
+
+
+func _mode_button(field: int) -> Button:
+	var street := field == C.FIELD_STREET
+	var button := UiTheme.button("GOZINHO\n3 x 3  ·  Futebol de rua" if street else "FUT FIGHT\n6 x 6  ·  Futebol de quadra", func(): open_mode(field), 0)
+	button.set_meta("mode_field", field)
+	button.custom_minimum_size.y = 94.0
+	button.add_theme_font_size_override("font_size", 25)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color("433228") if street else Color("173c40")
+	normal.border_color = Color("e9b971") if street else Color("68c9b8")
+	normal.set_border_width_all(1)
+	normal.border_width_left = 5
+	normal.set_corner_radius_all(10)
+	normal.set_content_margin_all(12)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = normal.bg_color.lightened(0.13)
+	var focused := normal.duplicate() as StyleBoxFlat
+	focused.border_color = Color.WHITE
+	focused.set_border_width_all(3)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", hover)
+	button.add_theme_stylebox_override("focus", focused)
+	return button
 
 
 func open_mode(field: int) -> void:

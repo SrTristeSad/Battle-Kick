@@ -80,7 +80,7 @@ func _ready() -> void:
 		human_device[int(h["id"])] = h["device"]
 		devices.append(h["device"])
 	_rebuild_devices()
-	sim.setup(cfg["teams"][0], cfg["teams"][1], {
+	var sim_options := {
 		"seed": cfg.get("seed", randi()),
 		"length": cfg.get("length", 180.0),
 		"difficulty": cfg.get("difficulty", [1, 1]),
@@ -94,7 +94,12 @@ func _ready() -> void:
 		"traffic": cfg.get("traffic", true),
 		"humans": humans,
 		"kickoff": cfg.get("kickoff", 0),
-	})
+	}
+	if cfg.has("surface_type"):
+		sim_options["surface_type"] = cfg["surface_type"]
+	if cfg.has("marker_layout"):
+		sim_options["marker_layout"] = cfg["marker_layout"]
+	sim.setup(cfg["teams"][0], cfg["teams"][1], sim_options)
 	for p in sim.players:
 		_rumble_player_teams[p.index] = p.team
 	for h in sim.humans:

@@ -15,7 +15,7 @@ var opacity := 0.55
 var scale_k := 1.0
 var tilt := false
 var fixed_stick := false
-var layout_mode := MatchLayout.COMPACT
+var touch_preset := MatchLayout.COMPACT
 var charge_percent := -1
 var energy_percent := -1
 var power_ready := false
@@ -35,7 +35,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	opacity = float(Game.settings.get("touch_opacity", 0.55))
 	scale_k = clampf(float(Game.settings.get("touch_size", 1.0)), 0.65, 1.8)
-	layout_mode = MatchLayout.preset(str(Game.settings.get("touch_layout", "compact")))
+	touch_preset = MatchLayout.preset(str(Game.settings.get("touch_layout", "compact")))
 	tilt = Game.settings.get("steering", "stick") == "tilt"
 	fixed_stick = Game.settings.get("steering", "stick") == "fixed"
 	_font = ThemeDB.fallback_font
@@ -80,7 +80,7 @@ func _safe_area() -> Rect2:
 
 
 func _r() -> float:
-	return MatchLayout.action_radius(_safe_area(), scale_k, street_combat, layout_mode)
+	return MatchLayout.action_radius(_safe_area(), scale_k, street_combat, touch_preset)
 
 
 func _button_center(i: int) -> Vector2:
@@ -89,7 +89,7 @@ func _button_center(i: int) -> Vector2:
 
 
 func button_regions() -> Array[Dictionary]:
-	return MatchLayout.buttons(_safe_area(), scale_k, street_combat, layout_mode)
+	return MatchLayout.buttons(_safe_area(), scale_k, street_combat, touch_preset)
 
 
 func set_feedback(charge: float, energy: float, ready: bool) -> void:

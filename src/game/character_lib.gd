@@ -42,6 +42,8 @@ static var _tailored_meshes := {}
 static var _body_recency: Array[String] = []
 static var _accessory_meshes := {}
 const MAX_BODY_MESHES := 36
+const MAX_ACCESSORY_MESHES := 24
+const MAX_HAIR_MATERIALS := 48
 static var _body_shader: Shader
 static var _compact_body_shader: Shader
 static var _hair := {}
@@ -200,8 +202,10 @@ static func hair_material(source: BaseMaterial3D, color: Color) -> BaseMaterial3
 		var material := source.duplicate() as BaseMaterial3D
 		material.albedo_color = color.lerp(color.lightened(0.22), 0.45)
 		material.roughness = 0.76
-		_hair_materials[key] = material
-	return _hair_materials[key]
+		Looks.remember_resource(_hair_materials, key, material, MAX_HAIR_MATERIALS)
+	var cached := _hair_materials[key] as BaseMaterial3D
+	Looks.remember_resource(_hair_materials, key, cached, MAX_HAIR_MATERIALS)
+	return cached
 
 
 static func _find(n: Node, cls: String) -> Node:
@@ -272,7 +276,9 @@ static func accessory_mesh(src: ArrayMesh, face: int, cut: int = -1) -> ArrayMes
 		return src
 	var key := "%d_%d_%d" % [src.get_instance_id(), face, cut]
 	if _accessory_meshes.has(key):
-		return _accessory_meshes[key]
+		var cached := _accessory_meshes[key] as ArrayMesh
+		Looks.remember_resource(_accessory_meshes, key, cached, MAX_ACCESSORY_MESHES)
+		return cached
 	var out := ArrayMesh.new()
 	for s in src.get_surface_count():
 		var arr := src.surface_get_arrays(s)
@@ -284,7 +290,7 @@ static func accessory_mesh(src: ArrayMesh, face: int, cut: int = -1) -> ArrayMes
 		var flags := src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
 		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arr, [], {}, flags)
 		out.surface_set_material(s, src.surface_get_material(s))
-	_accessory_meshes[key] = out
+	Looks.remember_resource(_accessory_meshes, key, out, MAX_ACCESSORY_MESHES)
 	return out
 
 

@@ -12,6 +12,7 @@ const PROPS := ["BrickWall_1.gltf", "StreetLight.gltf", "TrashContainer.gltf", "
 const HOUSE_PAINT := [Color("d8b87e"), Color("8bb9aa"), Color("d19a83"), Color("92a9c3"), Color("e2d2b6"), Color("aeb583")]
 const ROOF_PAINT := [Color("9e533e"), Color("b06d4b"), Color("815043")]
 static var _house_materials := {}
+const MAX_HOUSE_MATERIALS := 64
 
 
 static func paint_region(material_name: String, surface_name: String = "") -> String:
@@ -61,8 +62,10 @@ static func _paint_material(source: BaseMaterial3D, region: String, palette: int
 			"roof": material.albedo_color = ROOF_PAINT[palette % ROOF_PAINT.size()]
 			"trim": material.albedo_color = Color("e8dfce")
 		material.roughness = 0.94
-		_house_materials[key] = material
-	return _house_materials[key]
+		Looks.remember_resource(_house_materials, key, material, MAX_HOUSE_MATERIALS)
+	var cached := _house_materials[key] as BaseMaterial3D
+	Looks.remember_resource(_house_materials, key, cached, MAX_HOUSE_MATERIALS)
+	return cached
 
 
 static func repaint_house(node: Node3D, palette_index: int) -> int:

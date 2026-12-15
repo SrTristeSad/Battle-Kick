@@ -49,16 +49,30 @@ static func power_color(kind: int) -> Color:
 	return POWER_COLORS[clampi(kind, 0, POWER_COLORS.size() - 1)]
 
 static var _cache := {}
+const MAX_SHARED_MATERIALS := 128
+const MAX_SHARED_GEOMETRY := 64
+
+
+# Dictionaries preserve insertion order. Reinsert on access to keep the
+# most recently used resources; evict only the cache reference, never a
+# resource still held by a live mesh, material or scene.
+static func remember_resource(cache: Dictionary, key: Variant, value: Resource, limit: int) -> void:
+	cache.erase(key)
+	cache[key] = value
+	while cache.size() > maxi(limit, 1):
+		cache.erase(cache.keys()[0])
 
 
 static func mat(c: Color, rough: float = 0.8) -> StandardMaterial3D:
 	var key := "%s_%.2f" % [c.to_html(), rough]
 	if _cache.has(key):
-		return _cache[key]
+		var cached := _cache[key] as StandardMaterial3D
+		remember_resource(_cache, key, cached, MAX_SHARED_MATERIALS)
+		return cached
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.roughness = rough
-	_cache[key] = m
+	remember_resource(_cache, key, m, MAX_SHARED_MATERIALS)
 	return m
 
 
@@ -66,42 +80,48 @@ static func fabric(c: Color) -> StandardMaterial3D:
 	## Matte jersey cloth with a soft sheen at grazing angles.
 	var key := "f_%s" % c.to_html()
 	if _cache.has(key):
-		return _cache[key]
+		var cached := _cache[key] as StandardMaterial3D
+		remember_resource(_cache, key, cached, MAX_SHARED_MATERIALS)
+		return cached
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.roughness = 0.82
 	m.rim_enabled = true
 	m.rim = 0.25
 	m.rim_tint = 0.6
-	_cache[key] = m
+	remember_resource(_cache, key, m, MAX_SHARED_MATERIALS)
 	return m
 
 
 static func skin(c: Color) -> StandardMaterial3D:
 	var key := "s_%s" % c.to_html()
 	if _cache.has(key):
-		return _cache[key]
+		var cached := _cache[key] as StandardMaterial3D
+		remember_resource(_cache, key, cached, MAX_SHARED_MATERIALS)
+		return cached
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.roughness = 0.6
 	m.rim_enabled = true
 	m.rim = 0.15
 	m.rim_tint = 0.8
-	_cache[key] = m
+	remember_resource(_cache, key, m, MAX_SHARED_MATERIALS)
 	return m
 
 
 static func unshaded(c: Color) -> StandardMaterial3D:
 	var key := "u_%s" % c.to_html()
 	if _cache.has(key):
-		return _cache[key]
+		var cached := _cache[key] as StandardMaterial3D
+		remember_resource(_cache, key, cached, MAX_SHARED_MATERIALS)
+		return cached
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if c.a < 1.0:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.no_depth_test = false
-	_cache[key] = m
+	remember_resource(_cache, key, m, MAX_SHARED_MATERIALS)
 	return m
 
 
@@ -111,6 +131,7 @@ static var _toruses := {}
 static var _spheres := {}
 static var _planes := {}
 static var _cones := {}
+static var _boxes := {}
 
 
 static func torus(inner: float, outer: float, rings: int, segments: int) -> TorusMesh:
@@ -121,8 +142,10 @@ static func torus(inner: float, outer: float, rings: int, segments: int) -> Toru
 		mesh.outer_radius = outer
 		mesh.rings = rings
 		mesh.ring_segments = segments
-		_toruses[key] = mesh
-	return _toruses[key]
+		remember_resource(_toruses, key, mesh, MAX_SHARED_GEOMETRY)
+	var cached := _toruses[key] as TorusMesh
+	remember_resource(_toruses, key, cached, MAX_SHARED_GEOMETRY)
+	return cached
 
 
 static func sphere(radius: float, height: float, radial: int, rings: int) -> SphereMesh:
@@ -133,16 +156,20 @@ static func sphere(radius: float, height: float, radial: int, rings: int) -> Sph
 		mesh.height = height
 		mesh.radial_segments = radial
 		mesh.rings = rings
-		_spheres[key] = mesh
-	return _spheres[key]
+		remember_resource(_spheres, key, mesh, MAX_SHARED_GEOMETRY)
+	var cached := _spheres[key] as SphereMesh
+	remember_resource(_spheres, key, cached, MAX_SHARED_GEOMETRY)
+	return cached
 
 
 static func plane(size: Vector2) -> PlaneMesh:
 	if not _planes.has(size):
 		var mesh := PlaneMesh.new()
 		mesh.size = size
-		_planes[size] = mesh
-	return _planes[size]
+		remember_resource(_planes, size, mesh, MAX_SHARED_GEOMETRY)
+	var cached := _planes[size] as PlaneMesh
+	remember_resource(_planes, size, cached, MAX_SHARED_GEOMETRY)
+	return cached
 
 
 static func cone(top: float, bottom: float, height: float, segments: int) -> CylinderMesh:
@@ -153,5 +180,17 @@ static func cone(top: float, bottom: float, height: float, segments: int) -> Cyl
 		mesh.bottom_radius = bottom
 		mesh.height = height
 		mesh.radial_segments = segments
-		_cones[key] = mesh
-	return _cones[key]
+		remember_resource(_cones, key, mesh, MAX_SHARED_GEOMETRY)
+	var cached := _cones[key] as CylinderMesh
+	remember_resource(_cones, key, cached, MAX_SHARED_GEOMETRY)
+	return cached
+
+
+static func box(size: Vector3) -> BoxMesh:
+	if not _boxes.has(size):
+		var mesh := BoxMesh.new()
+		mesh.size = size
+		remember_resource(_boxes, size, mesh, MAX_SHARED_GEOMETRY)
+	var cached := _boxes[size] as BoxMesh
+	remember_resource(_boxes, size, cached, MAX_SHARED_GEOMETRY)
+	return cached

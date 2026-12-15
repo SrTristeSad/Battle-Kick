@@ -18,6 +18,8 @@ const NET_SETTLE_TIME := 3.0
 const BOARD_H := 1.0
 const GLASS_H := 1.6
 const LINE_PX_PER_M := 20.0
+const MAX_LINE_TEXTURES := 4
+static var _line_textures := {}
 
 
 var _low := false     # phone graphics profile
@@ -168,6 +170,17 @@ func _build_street_spectators(home: TeamData, away: TeamData) -> void:
 # ------------------------------------------------------------------ pitch
 
 func _line_texture() -> ImageTexture:
+	# Surface paint is immutable and depends only on field dimensions/rules.
+	# Asphalt and dirt of the same size reuse their chalk markings.
+	var key := Vector3(float(field_type), hx, hz)
+	if not _line_textures.has(key):
+		Looks.remember_resource(_line_textures, key, _build_line_texture(), MAX_LINE_TEXTURES)
+	var cached := _line_textures[key] as ImageTexture
+	Looks.remember_resource(_line_textures, key, cached, MAX_LINE_TEXTURES)
+	return cached
+
+
+func _build_line_texture() -> ImageTexture:
 	## White line markings on transparent, sampled by the turf shader.
 	var w := int(hx * 2.0 * LINE_PX_PER_M)
 	var h := int(hz * 2.0 * LINE_PX_PER_M)
@@ -384,10 +397,8 @@ func _board(a: Vector2, b: Vector2, ad: String = "", ad_col: Color = Color.WHITE
 
 
 func _box_at(size: Vector3, at: Vector3, yaw: float, m: Material) -> MeshInstance3D:
-	var bm := BoxMesh.new()
-	bm.size = size
 	var mi := MeshInstance3D.new()
-	mi.mesh = bm
+	mi.mesh = Looks.box(size)
 	mi.material_override = m
 	mi.position = at
 	mi.rotation.y = yaw

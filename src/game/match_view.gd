@@ -1292,14 +1292,18 @@ func _finish_once(aborted: bool) -> void:
 	if result_emitted:
 		return
 	result_emitted = true
-	if commentary != null:
-		commentary.close()
 	paused = false
 	done = true
 	_clear_gameplay_inputs()
 	if touch != null:
 		touch.hide()
-	finished.emit(_result(aborted))
+	var result := _result(aborted)
+	# The report must be captured before discarding the transient match data.
+	set_process(false)
+	set_physics_process(false)
+	set_process_input(false)
+	_release_match_resources()
+	finished.emit(result)
 
 
 func _result(aborted: bool) -> Dictionary:
@@ -1374,5 +1378,20 @@ func handle_back_request() -> void:
 	_toggle_pause()
 
 
+func _release_match_resources() -> void:
+	if is_instance_valid(commentary):
+		commentary.close()
+	if is_instance_valid(sfx):
+		sfx.pause_audio(true)
+	replay_frames.clear()
+	replay_pos = 0.0
+	replay_pending = false
+	in_replay = false
+	if sim != null:
+		sim.replay_buf.clear()
+		sim.replay_head = 0
+
+
 func _exit_tree() -> void:
 	rumble.stop_all()
+	_release_match_resources()

@@ -72,3 +72,61 @@ func test_loading_layer_contains_progress_and_blocks_gameplay() -> void:
 	view._process(C.TICK)
 	runner.check(view._frame_no == 0, "incomplete view remains idle")
 	view.free()
+
+
+func test_resource_cache_evicts_only_old_references() -> void:
+	var cache := {}
+	var first := StandardMaterial3D.new()
+	var second := StandardMaterial3D.new()
+	var third := StandardMaterial3D.new()
+	first.albedo_color = Color.RED
+	Looks.remember_resource(cache, "first", first, 2)
+	Looks.remember_resource(cache, "second", second, 2)
+	Looks.remember_resource(cache, "first", first, 2)
+	Looks.remember_resource(cache, "third", third, 2)
+	runner.check(cache.size() == 2 and cache.has("first") and not cache.has("second"), "least recently used reference evicted")
+	runner.check(second != null and first.albedo_color == Color.RED, "eviction does not mutate retained resources")
+	var held := Looks.mat(Color8(1, 11, 21))
+	for i in Looks.MAX_SHARED_MATERIALS + 3:
+		Looks.mat(Color8(i, 77, 89))
+	runner.check(Looks._cache.size() <= Looks.MAX_SHARED_MATERIALS, "material cache bounded under varied teams")
+	runner.check(held.albedo_color == Color8(1, 11, 21), "live material survives eviction")
+
+
+func test_arena_textures_and_static_meshes_reuse_immutable_resources() -> void:
+	var court := ArenaView.new()
+	var other := ArenaView.new()
+	var lines := court._line_texture()
+	runner.check(lines == other._line_texture(), "court marks reused without redrawing")
+	other.field_type = C.FIELD_STREET
+	other.hx = C.STREET_HX
+	other.hz = C.STREET_HZ
+	var chalk := other._line_texture()
+	runner.check(chalk != lines and chalk.get_width() != lines.get_width(), "street dimensions have distinct texture")
+	other.surface_type = C.SURFACE_DIRT
+	runner.check(chalk == other._line_texture(), "dirt and asphalt share chalk")
+	var first := court._box_at(Vector3(2, 1, 3), Vector3.ZERO, 0, Looks.mat(Color.RED))
+	var second := other._box_at(Vector3(2, 1, 3), Vector3(5, 0, 0), 0, Looks.mat(Color.BLUE))
+	runner.check(first.mesh == second.mesh and first.material_override != second.material_override, "same geometry with independent materials")
+	runner.check(first.position != second.position, "transforms remain independent")
+	runner.check(ArenaView._line_textures.size() <= ArenaView.MAX_LINE_TEXTURES, "field cache bounded")
+	court.free()
+	other.free()
+
+
+func test_finished_match_discards_replay_data_without_erasing_result() -> void:
+	var pair := TeamFactory.quick_pair(123)
+	var view := MatchView.new()
+	view.sim = MatchSim.new()
+	view.sim.setup(pair[0], pair[1], {})
+	view.sim.score = [2, 1]
+	view.sim._record()
+	view.replay_frames = view.sim.replay_frames(1.0)
+	view.in_replay = true
+	runner.check(not view.sim.replay_buf.is_empty() and not view.replay_frames.is_empty(), "replay data present")
+	view._release_match_resources()
+	runner.check(view.sim.replay_buf.is_empty() and view.replay_frames.is_empty() and not view.in_replay, "match history released")
+	runner.check(view.sim.score == [2, 1] and view.sim.players.size() > 0, "match result and roster retained")
+	view._release_match_resources()
+	runner.check(view.sim.replay_head == 0 and view.sim.replay_buf.is_empty(), "cleanup is idempotent")
+	view.free()

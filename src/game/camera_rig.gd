@@ -97,6 +97,8 @@ var _last_mode := -1
 var _last_keeper_view := false
 var player_subject := -1
 var orbit_yaw := 0.0
+var orbit_recentering := false
+const ORBIT_RECENTER_SPEED := 7.5
 var _personal_anchor := Vector3.ZERO
 var _personal_arm := 1.0
 var _personal_fov := 68.0
@@ -146,7 +148,7 @@ static func description_for(which: int) -> String:
 		CAM_SECOND_PERSON: return "Vista frontal do atleta controlado."
 		CAM_THIRD_PERSON: return "Atrás do atleta, acompanhando seus movimentos."
 		CAM_LONGITUDINAL: return "Vista elevada ao longo do campo."
-		CAM_ORBIT: return "Gire a visão: N/M, analógico direito ou arrasto."
+		CAM_ORBIT: return "Girar: N/M, analógico direito ou arrasto. Centralizar: H, analógico direito para baixo ou toque duplo."
 		CAM_MOBILE: return "Vista individual elevada e próxima."
 		CAM_TACTICAL: return "Perspectiva elevada de toda a equipe."
 		_: return ""
@@ -193,9 +195,38 @@ static func next_mode(field: int, which: int, human_count: int) -> int:
 
 
 func turn_orbit(amount: float) -> void:
-	if is_finite(amount):
+	if is_finite(amount) and absf(amount) > 0.00001:
+		orbit_recentering = false
 		# Positive input means turn the view toward screen-right.
 		orbit_yaw = wrapf(orbit_yaw - clampf(amount, -PI, PI), -PI, PI)
+
+
+func request_orbit_recenter() -> void:
+	# Use the existing team-relative attack axis, not the position of the
+	# goal or ball. Neither player facing nor pending commands are changed.
+	orbit_yaw = wrapf(orbit_yaw, -PI, PI) if is_finite(orbit_yaw) else 0.0
+	orbit_recentering = absf(orbit_yaw) > 0.0001
+	if not orbit_recentering:
+		orbit_yaw = 0.0
+
+
+func advance_orbit_recenter(dt: float) -> void:
+	if not orbit_recentering or not is_finite(dt) or dt <= 0.0:
+		return
+	orbit_yaw = move_toward(orbit_yaw, 0.0, ORBIT_RECENTER_SPEED * minf(dt, 0.1))
+	if is_zero_approx(orbit_yaw):
+		orbit_yaw = 0.0
+		orbit_recentering = false
+
+
+static func orbit_recenter_held(raw: Vector2, previous: bool) -> bool:
+	# The right stick's unused vertical axis avoids taking R3 (attack or
+	# a remapped gameplay action). Hysteresis avoids repeated triggers.
+	if not raw.is_finite():
+		return false
+	if previous:
+		return raw.y > 0.40
+	return raw.y >= 0.80 and absf(raw.x) <= 0.35
 
 
 static func personal_layout(which: int, athlete: Vector3, attack: float, field: int = C.FIELD_STREET, yaw: float = 0.0) -> Dictionary:

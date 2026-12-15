@@ -7,6 +7,7 @@ extends Control
 
 signal pause_pressed
 signal camera_drag(amount: float)
+signal camera_recenter
 
 const ACTIONS := MatchLayout.ACTIONS
 
@@ -29,6 +30,14 @@ var stick_r := 90.0
 var stick_finger := -1
 var camera_look := false
 var look_finger := -1
+var look_press_ms := -1
+var look_travel := 0.0
+var last_look_tap_ms := -1
+var last_look_tap_at := Vector2.ZERO
+const LOOK_TAP_MAX_MS := 240
+const LOOK_TAP_MAX_TRAVEL := 14.0
+const LOOK_DOUBLE_GAP_MS := 320
+const LOOK_DOUBLE_RADIUS := 42.0
 var stick_origin := Vector2.ZERO
 var stick_pos := Vector2.ZERO
 var fingers := {}                  # finger index -> action id
@@ -71,6 +80,7 @@ func reset_input() -> void:
 	fingers.clear()
 	stick_finger = -1
 	look_finger = -1
+	_reset_look_taps()
 	stick_origin = Vector2.ZERO
 	stick_pos = Vector2.ZERO
 	charge_percent = -1
@@ -150,9 +160,39 @@ func stick_can_start(at: Vector2) -> bool:
 	return not fixed_stick or at.distance_to(_stick_home()) <= _stick_radius() * 1.4
 
 
+func _reset_look_taps() -> void:
+	look_press_ms = -1
+	look_travel = 0.0
+	last_look_tap_ms = -1
+	last_look_tap_at = Vector2.ZERO
+
+
+static func valid_look_tap(start_ms: int, end_ms: int, travel: float) -> bool:
+	return start_ms >= 0 and end_ms >= start_ms and end_ms - start_ms <= LOOK_TAP_MAX_MS and travel >= 0.0 and travel <= LOOK_TAP_MAX_TRAVEL
+
+
+static func paired_look_tap(previous_ms: int, previous_at: Vector2, now_ms: int, now_at: Vector2) -> bool:
+	return previous_ms >= 0 and now_ms >= previous_ms and now_ms - previous_ms <= LOOK_DOUBLE_GAP_MS and previous_at.distance_squared_to(now_at) <= LOOK_DOUBLE_RADIUS * LOOK_DOUBLE_RADIUS
+
+
+func _finish_look_tap(at: Vector2, now_ms: int, canceled: bool = false) -> void:
+	if canceled or not valid_look_tap(look_press_ms, now_ms, look_travel) or not look_region(_safe_area(), at):
+		_reset_look_taps()
+		return
+	if paired_look_tap(last_look_tap_ms, last_look_tap_at, now_ms, at):
+		_reset_look_taps()
+		camera_recenter.emit()
+	else:
+		last_look_tap_ms = now_ms
+		last_look_tap_at = at
+		look_press_ms = -1
+		look_travel = 0.0
+
+
 func set_camera_look(enabled: bool) -> void:
 	if camera_look != enabled:
 		look_finger = -1
+		_reset_look_taps()
 		camera_look = enabled
 
 
@@ -189,6 +229,8 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			elif camera_look and look_finger < 0 and look_region(_safe_area(), t.position):
 				look_finger = t.index
+				look_press_ms = Time.get_ticks_msec()
+				look_travel = 0.0
 				get_viewport().set_input_as_handled()
 		else:
 			if fingers.has(t.index):
@@ -198,6 +240,7 @@ func _input(event: InputEvent) -> void:
 					VirtualPads.set_button(device, a2, false)
 				get_viewport().set_input_as_handled()
 			if t.index == look_finger:
+				_finish_look_tap(t.position, Time.get_ticks_msec(), t.canceled)
 				look_finger = -1
 				get_viewport().set_input_as_handled()
 			if t.index == stick_finger:
@@ -208,6 +251,9 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
 		if camera_look and d.index == look_finger:
+			look_travel += d.relative.length()
+			if look_travel > LOOK_TAP_MAX_TRAVEL:
+				last_look_tap_ms = -1
 			camera_drag.emit(d.relative.x / maxf(_safe_area().size.x, 1.0) * TAU * 1.5)
 			get_viewport().set_input_as_handled()
 		elif d.index == stick_finger:

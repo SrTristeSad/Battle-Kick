@@ -143,7 +143,7 @@ func _ready() -> void:
 	camera_picker = _picker(CameraRig.names_for(field_i), CameraRig.mode_index(field_i, cam_i), func(i): cam_i = CameraRig.mode_at(field_i, i))
 	camera_row.add_child(camera_picker)
 	content.add_child(camera_row)
-	var camera_info := UiTheme.label("Longitudinal e Tática elevada acompanham o jogo. Orbital e Individual próxima acompanham um atleta (um controle). Na Orbital: N/M, analógico direito ou arraste em espaço livre no alto à direita da tela.", 16, UiTheme.MUTED)
+	var camera_info := UiTheme.label("Longitudinal e Tática elevada acompanham o jogo. Orbital e Individual próxima acompanham um atleta (um controle). Orbital: gire com N/M, analógico direito ou arraste no alto à direita. Centralize com H, analógico direito para baixo ou dois toques rápidos nessa área livre.", 16, UiTheme.MUTED)
 	camera_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(camera_info)
 	if practice:

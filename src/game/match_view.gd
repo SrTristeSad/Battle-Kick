@@ -258,6 +258,7 @@ func _ready() -> void:
 		touch.device = "touch"
 		touch.street_combat = sim.street_combat
 		touch.camera_drag.connect(_orbit_drag)
+		touch.camera_recenter.connect(_recenter_orbit)
 		layer.add_child(touch)
 		touch.pause_pressed.connect(func():
 			if in_replay:
@@ -1278,7 +1279,7 @@ func _camera_human_count() -> int:
 
 
 func _orbit_active() -> bool:
-	return cam != null and cam.mode == CameraRig.CAM_ORBIT and _camera_human_count() == 1 and sim.phase != C.PH_TRAFFIC and not paused and not done and not in_replay and match_intro == null and match_finale == null
+	return cam != null and cam.mode == CameraRig.CAM_ORBIT and _camera_human_count() == 1 and sim.phase != C.PH_TRAFFIC and not paused and not done and not in_replay and match_intro == null and match_finale == null and _personal_subject() >= 0
 
 
 func _orbit_drag(amount: float) -> void:
@@ -1286,20 +1287,43 @@ func _orbit_drag(amount: float) -> void:
 		cam.turn_orbit(amount)
 
 
+var _orbit_reset_held := false
+var _orbit_reset_device := ""
+
+
+func _recenter_orbit() -> void:
+	if _orbit_active():
+		cam.request_orbit_recenter()
+
+
 func _update_orbit_look(dt: float) -> void:
-	if not _orbit_active():
-		return
-	var device := str(human_device.get(sim.humans[0]["id"], ""))
+	# Sample reset even in the pause/shared view. Holding a reset control
+	# when entering the orbital view must not create an artificial edge.
+	var device := str(human_device.get(sim.humans[0]["id"], "")) if _camera_human_count() == 1 else ""
+	var same_device := device == _orbit_reset_device
+	var held := false
 	var amount := 0.0
 	if device.begins_with("joy"):
 		var id := int(device.substr(3))
 		if Input.get_connected_joypads().has(id):
-			var raw := Vector2(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X), 0.0)
-			amount = InputRouter.controller_stick(raw, float(Game.settings.get("pad_deadzone", 0.2))).x
+			var raw := Vector2(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X), Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y))
+			held = CameraRig.orbit_recenter_held(raw, same_device and _orbit_reset_held)
+			amount = InputRouter.controller_stick(Vector2(raw.x, 0.0), float(Game.settings.get("pad_deadzone", 0.2))).x
+			if held:
+				amount = 0.0
 	elif device in ["kb1", "kb2", "mouse"]:
+		held = Input.is_physical_key_pressed(KEY_H)
 		amount = float(Input.is_physical_key_pressed(KEY_M)) - float(Input.is_physical_key_pressed(KEY_N))
+	var reset_edge := same_device and held and not _orbit_reset_held
+	_orbit_reset_held = held
+	_orbit_reset_device = device
+	if not _orbit_active():
+		return
 	if amount != 0.0:
 		cam.turn_orbit(amount * 2.6 * clampf(dt, 0.0, 0.1))
+	elif reset_edge:
+		cam.request_orbit_recenter()
+	cam.advance_orbit_recenter(dt)
 
 
 func _personal_subject() -> int:
@@ -1700,6 +1724,7 @@ func _cycle_camera() -> void:
 func _apply_camera_mode(mode: int) -> void:
 	if not CameraRig.modes_for(sim.field_type, _camera_human_count()).has(mode):
 		return
+	cam.orbit_recentering = false
 	cam.mode = mode
 	_pose_from_sim(1.0, 0.0)
 	_frame_live_camera(ball_view.mesh.position, sim.phase == C.PH_TRAFFIC, 0.0, true)
@@ -1707,7 +1732,7 @@ func _apply_camera_mode(mode: int) -> void:
 	_clear_gameplay_inputs()
 	var notice := "Câmera: " + _camera_name()
 	if cam.mode == CameraRig.CAM_ORBIT:
-		notice += " · N/M, analógico direito ou arrastar"
+		notice += " · Girar N/M · Centralizar H"
 	hud.flash("", notice, 2.5 if cam.mode == CameraRig.CAM_ORBIT else 1.0)
 	if paused:
 		hud.cam_btn.text = "Câmera: " + _camera_name()

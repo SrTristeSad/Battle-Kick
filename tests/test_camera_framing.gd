@@ -420,3 +420,71 @@ func test_pause_camera_picker_direct_ids_and_cancel() -> void:
 	runner.check(hud.camera_grid.columns == 1 and hud.camera_grid.get_child_count() == 6, "small shared screen uses scroll and available modes only")
 	hud.close_camera_menu()
 	hud.free()
+
+
+func test_orbital_recenter_short_path_and_manual_priority() -> void:
+	var camera := CameraRig.new()
+	for initial: float in [PI - 0.01, -PI + 0.01, 1.1, -0.8]:
+		camera.orbit_yaw = initial
+		camera.request_orbit_recenter()
+		runner.check(camera.orbit_recentering and is_equal_approx(camera.orbit_yaw, initial), "request does not jump orientation")
+		camera.advance_orbit_recenter(0.0)
+		runner.check(is_equal_approx(camera.orbit_yaw, initial), "pause preserves orientation")
+		var last := absf(camera.orbit_yaw)
+		for i in 60:
+			camera.advance_orbit_recenter(C.TICK)
+			runner.check(absf(camera.orbit_yaw) <= last + 0.0001 and last - absf(camera.orbit_yaw) <= CameraRig.ORBIT_RECENTER_SPEED * C.TICK + 0.0001, "short path with bounded angular speed")
+			last = absf(camera.orbit_yaw)
+		runner.check(camera.orbit_yaw == 0.0 and not camera.orbit_recentering, "reaches attack orientation and stops")
+		for side: float in [-1.0, 1.0]:
+			var layout := CameraRig.personal_layout(CameraRig.CAM_ORBIT, Vector3.ZERO, side, C.FIELD_STREET, camera.orbit_yaw)
+			var axes: Basis = layout["basis"]
+			runner.check(CameraRig.world_stick(axes, Vector2.UP).x * side > 0.99, "recenter returns to own team's attack direction")
+	camera.orbit_yaw = 1.0
+	camera.request_orbit_recenter()
+	camera.advance_orbit_recenter(C.TICK)
+	var before := camera.orbit_yaw
+	camera.turn_orbit(-0.1)
+	runner.check(not camera.orbit_recentering and camera.orbit_yaw > before, "manual turn cancels reset")
+	var manual := camera.orbit_yaw
+	camera.advance_orbit_recenter(1.0)
+	runner.check(camera.orbit_yaw == manual, "manual orientation persists")
+	camera.free()
+
+
+func test_orbit_recenter_gesture_hysteresis_and_taps() -> void:
+	runner.check(not CameraRig.orbit_recenter_held(Vector2(0.9, 0.9), false), "diagonal rotation not reset")
+	runner.check(not CameraRig.orbit_recenter_held(Vector2(0.1, 0.7), false), "stick drift cannot reset")
+	runner.check(CameraRig.orbit_recenter_held(Vector2(0.1, 0.9), false), "deliberate down movement resets")
+	runner.check(CameraRig.orbit_recenter_held(Vector2(0.1, 0.6), true), "hold hysteresis")
+	runner.check(not CameraRig.orbit_recenter_held(Vector2(0.0, 0.3), true), "release rearms")
+	runner.check(not CameraRig.orbit_recenter_held(Vector2.INF, true), "invalid input ignored")
+	runner.check(TouchControls.valid_look_tap(100, 200, 5.0), "short stationary tap")
+	runner.check(not TouchControls.valid_look_tap(100, 450, 0.0) and not TouchControls.valid_look_tap(100, 200, 25.0), "long hold or drag not tap")
+	runner.check(not TouchControls.valid_look_tap(-1, 200, 0.0), "no prior press")
+	var at := Vector2(800, 200)
+	runner.check(TouchControls.paired_look_tap(100, at, 340, at + Vector2(12, 4)), "close quick taps")
+	runner.check(not TouchControls.paired_look_tap(100, at, 500, at), "slow taps not double")
+	runner.check(not TouchControls.paired_look_tap(100, at, 200, at + Vector2(80, 0)), "distant taps not double")
+	var pad := TouchControls.new()
+	pad.size = Vector2(1280, 720)
+	var resets := []
+	pad.camera_recenter.connect(func(): resets.append(true))
+	pad.set_camera_look(true)
+	pad.look_press_ms = 100
+	pad._finish_look_tap(at, 150)
+	runner.check(resets.is_empty(), "single tap does not recenter")
+	pad.look_press_ms = 230
+	pad._finish_look_tap(at, 280)
+	runner.check(resets.size() == 1 and pad.last_look_tap_ms == -1, "double tap emits once and clears")
+	pad.look_press_ms = 400
+	pad._finish_look_tap(at, 450)
+	pad.set_camera_look(false)
+	pad.set_camera_look(true)
+	pad.look_press_ms = 500
+	pad._finish_look_tap(at, 550)
+	runner.check(resets.size() == 1, "interruption clears prior tap")
+	pad.look_press_ms = 580
+	pad._finish_look_tap(at, 630, true)
+	runner.check(resets.size() == 1 and pad.last_look_tap_ms == -1, "canceled touch clears gesture")
+	pad.free()

@@ -6,6 +6,8 @@ extends RefCounted
 const SAMPLE_TICKS := 30
 const TRACE_LIMIT := 16
 const STALL_SECONDS := 3.0
+const COMMAND_EDGES := ["pass_pressed", "lob_pressed", "shoot_pressed", "aerial_pressed", "switch_pressed", "skill_pressed", "attack_pressed", "power_pressed"]
+const COMBAT_EVENTS := ["combat_attack", "combat_hit", "combat_down", "combat_stagger", "power_activate", "fire_shot", "skill"]
 
 
 static func scenarios(duration: float = 120.0) -> Array[Dictionary]:
@@ -18,18 +20,41 @@ static func scenarios(duration: float = 120.0) -> Array[Dictionary]:
 			cases.append({"seed": seed, "length": duration, "field_type": field,
 				"surface_type": surface, "street_combat": true, "traffic": true,
 				"difficulty": [surface_case % 4, (surface_case + 1) % 4],
-				"controlled": controlled})
+				"controlled": controlled, "controller_mode": "solo" if controlled else "cpu"})
+	# Preserve the original six seeds and append independent co-op and
+	# head-to-head cases, with the latter exercising the standard foul rules.
+	for surface_case in 3:
+		var field := C.FIELD_COURT if surface_case == 0 else C.FIELD_STREET
+		var surface := C.SURFACE_DIRT if surface_case == 2 else C.SURFACE_ASPHALT
+		for mode in ["coop", "versus"]:
+			var versus := mode == "versus"
+			cases.append({"seed": 801 + surface_case * 17 + int(versus),
+				"length": duration, "field_type": field, "surface_type": surface,
+				"street_combat": not versus, "traffic": true, "fouls": true,
+				"difficulty": [3 - surface_case, surface_case],
+				"controlled": true, "controller_mode": mode})
 	return cases
 
 
-static func controller_input(sim: MatchSim) -> InputFrame:
+static func controller_roster(config: Dictionary) -> Array:
+	var mode := str(config.get("controller_mode", "solo" if bool(config.get("controlled", false)) else "cpu"))
+	match mode:
+		"coop": return [{"id": 0, "team": 0}, {"id": 1, "team": 0}]
+		"versus": return [{"id": 0, "team": 0}, {"id": 1, "team": 1}]
+		"solo": return [{"id": 0, "team": 0}]
+	return []
+
+
+static func controller_input(sim: MatchSim, id: int = 0) -> InputFrame:
 	var input := InputFrame.new()
-	var human := sim.human_of(0)
+	var human := sim.human_of(id)
 	var index := int(human.get("player", -1))
 	if index < 0 or index >= sim.players.size() or sim.phase != C.PH_PLAY:
 		return input
 	var p := sim.players[index] as SimPlayer
-	var step := sim.tick_n
+	# Each controller has independent button timing, so releases and
+	# switching do not occur in lockstep. Controller zero retains old seeds.
+	var step := sim.tick_n + id * 67
 	var distance := p.pos.distance_to(sim.ball_flat())
 	if sim.ball.owner == index:
 		var goal := sim.goal_pos(p.team)
@@ -46,6 +71,18 @@ static func controller_input(sim: MatchSim) -> InputFrame:
 		input.aerial_pressed = cycle == 158
 		input.skill_pressed = cycle == 35
 	else:
+		var teammate_has_ball := sim.ball.owner >= 0 and (sim.players[sim.ball.owner] as SimPlayer).team == p.team
+		if sim.humans.size() > 1 and teammate_has_ball:
+			# Move into a passing lane while another player carries the ball.
+			var side := -1.0 if id % 2 == 0 else 1.0
+			var support := sim.ball_flat() + Vector2(sim.attack_dir(p.team) * 2.8, side * 2.0)
+			support.x = clampf(support.x, -sim.half_length() + 0.9, sim.half_length() - 0.9)
+			support.y = clampf(support.y, -sim.half_width() + 0.9, sim.half_width() - 0.9)
+			var offset := support - p.pos
+			input.move = offset.limit_length(1.0)
+			input.pass_pressed = step % 53 == 0
+			input.power_pressed = step % 191 == 0
+			return input
 		input.move = (sim.ball_flat() - p.pos).normalized()
 		input.switch_pressed = distance > 4.0 and step % 73 == 0
 		input.shoot_pressed = distance < 2.0 and step % 47 == 0
@@ -124,16 +161,19 @@ static func _event_summary(e: Dictionary, tick: int) -> Dictionary:
 static func run_case(config: Dictionary) -> Dictionary:
 	var seed := int(config["seed"])
 	var duration := float(config["length"])
-	var controlled := bool(config.get("controlled", false))
+	var roster := controller_roster(config)
+	var controlled := not roster.is_empty()
 	var pair := TeamFactory.quick_pair(seed)
 	var sim := MatchSim.new()
 	var opts := config.duplicate(true)
-	if controlled:
-		opts["humans"] = [{"id": 0, "team": 0}]
+	opts["humans"] = roster
 	sim.setup(pair[0], pair[1], opts)
 	var started := Time.get_ticks_msec()
 	var event_counts := {}
 	var command_counts := {}
+	var controller_stats := {}
+	for h in roster:
+		controller_stats[str(h["id"])] = {"team": h["team"], "edges": {}, "assigned_play_ticks": 0, "unassigned_play_ticks": 0}
 	var recent: Array[Dictionary] = []
 	var phase_ticks := {}
 	var previous_positions: Dictionary = {}
@@ -158,12 +198,19 @@ static func run_case(config: Dictionary) -> Dictionary:
 		var owner := sim.ball.owner
 		var replay_size := sim.replay_buf.size()
 		var inputs := {}
-		if controlled:
-			var inp := controller_input(sim)
-			inputs[0] = inp
-			for name in ["pass_pressed", "lob_pressed", "shoot_pressed", "aerial_pressed", "switch_pressed", "skill_pressed", "attack_pressed", "power_pressed"]:
+		for h in sim.humans:
+			var id := int(h["id"])
+			var inp := controller_input(sim, id)
+			inputs[id] = inp
+			var record: Dictionary = controller_stats[str(id)]
+			var edges: Dictionary = record["edges"]
+			if sim.phase == C.PH_PLAY:
+				var key := "assigned_play_ticks" if int(h["player"]) >= 0 else "unassigned_play_ticks"
+				record[key] = int(record[key]) + 1
+			for name in COMMAND_EDGES:
 				if inp.get(name):
 					command_counts[name] = int(command_counts.get(name, 0)) + 1
+					edges[name] = int(edges.get(name, 0)) + 1
 		sim.tick(inputs)
 		var phase_key := str(sim.phase)
 		phase_ticks[phase_key] = int(phase_ticks.get(phase_key, 0)) + 1
@@ -221,6 +268,16 @@ static func run_case(config: Dictionary) -> Dictionary:
 		error = "match failed to reach full time within tick budget"
 	if error == "" and sim.field_type == C.FIELD_STREET and int(sim.stats[0]["saves"]) + int(sim.stats[1]["saves"]) != 0:
 		error = "keeper save registered in street match"
+	if error == "" and not sim.street_combat:
+		for kind in COMBAT_EVENTS:
+			if int(event_counts.get(kind, 0)) > 0:
+				error = "combat event with combat disabled: " + kind
+				break
+		if error == "":
+			for team in sim.stats:
+				if int(team["combat_hits"]) > 0 or int(team["powers"]) > 0 or int(team["skills"]) > 0 or int(team["guards"]) > 0:
+					error = "combat statistics with combat disabled"
+					break
 	var warnings := []
 	if longest_stuck >= STALL_SECONDS:
 		warnings.append("AI movement with little displacement: inspect athlete %d" % longest_stuck_player)
@@ -228,8 +285,13 @@ static func run_case(config: Dictionary) -> Dictionary:
 		warnings.append("stationary ball: inspect AI possession/recovery")
 	if boundary_samples > 0:
 		warnings.append("athlete center sampled outside nominal field")
-	if controlled and command_counts.is_empty():
-		warnings.append("no controller action edges generated")
+	if controlled:
+		for id in controller_stats:
+			var record: Dictionary = controller_stats[id]
+			if (record["edges"] as Dictionary).is_empty():
+				warnings.append("no action edges for controller " + id)
+			if int(record["unassigned_play_ticks"]) > 60:
+				warnings.append("controller %s unassigned for more than one second of play" % id)
 	if sim.field_type == C.FIELD_STREET and duration >= 90.0 and traffic_entries == 0:
 		warnings.append("no traffic interruption observed")
 	if sim.stats[0]["shots"] + sim.stats[1]["shots"] == 0:
@@ -238,7 +300,7 @@ static func run_case(config: Dictionary) -> Dictionary:
 		"config": config.duplicate(true), "passed": error == "", "error": error,
 		"tick": sim.tick_n, "play_seconds": sim.time_played, "clock": sim.clock,
 		"score": sim.score.duplicate(), "team_stats": sim.stats.duplicate(true),
-		"event_counts": event_counts, "controller_edges": command_counts,
+		"event_counts": event_counts, "controller_edges": command_counts, "controllers": controller_stats,
 		"phase_ticks": phase_ticks, "traffic_entries": traffic_entries,
 		"replay_peak": replay_peak, "boundary_samples": boundary_samples,
 		"longest_suspect_ai_seconds": longest_stuck, "suspect_ai_player": longest_stuck_player,

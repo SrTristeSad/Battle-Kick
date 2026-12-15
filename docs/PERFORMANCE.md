@@ -21,7 +21,7 @@ Os testes automatizados cobrem contadores e limites, não medem FPS de um dispos
 
 ## Testes prolongados da simulação
 
-O fluxo de validação executa seis partidas de 120 segundos de jogo ativo: Fut Fight, Gozinho no asfalto e Gozinho na terra, cada um em CPU contra CPU e com um controle automatizado contra a IA. As sementes são fixas, as dificuldades variam e o combate está habilitado. O controle usa InputFrame e as ações normais, sem atalhos de posse ou teletransporte.
+O fluxo de validação executa doze partidas de 120 segundos de jogo ativo: Fut Fight, Gozinho no asfalto e Gozinho na terra. Cada campo possui quatro cenários: CPU contra CPU, um controle contra a IA, dois controles na mesma equipe com combate e dois controles adversários sem combate. As seis sementes originais foram preservadas; a matriz ampliada abrange os quatro níveis de dificuldade. Os cenários sem combate ativam as regras normais de faltas quando aplicáveis; são configurações de teste do motor, não uma nova opção do menu. O controle usa InputFrame e as ações normais, sem atalhos de posse ou teletransporte.
 
 Para executar localmente: `godot --headless --script res://tools/run_match_soak.gd -- user://battle_kick_soak.json 120`. No GitHub, o artefato match-stability-report contém JSON e log, inclusive em caso de falha, quando produzidos.
 
@@ -30,3 +30,5 @@ Falhas rígidas incluem valores não finitos, proprietário inválido da bola, s
 ## Correções preventivas de estabilidade
 
 A separação física volta a limitar os atletas após o contato também na quadra, incluindo os cantos arredondados. Nas reposições, o cobrador já controlado mantém seu dono; um atleta sem controle pode ser atribuído a um controle da equipe sem duplicação. O verificador de simulação também detecta vínculos duplicados e órfãos entre controles e atletas. Essas correções foram identificadas na revisão do código, com casos de regressão específicos; não são resultados atribuídos ao relatório prolongado ainda não concluído.
+
+Os relatórios de esquema 2 incluem contadores separados por controle, equipe e ticks com ou sem atleta atribuído. Ações de combate são enviadas também nos cenários sem combate para verificar que não geram poderes, golpes, fintas especiais ou estatísticas de combate. O total previsto é de 24 minutos de jogo ativo; interrupções e comemorações acrescentam ticks. Controles automatizados exercitam InputFrame e não substituem testes físicos de joystick, toque, teclado ou Wi-Fi.

@@ -13,16 +13,16 @@ func _initialize() -> void:
 		results.append(result)
 		if not result["passed"]:
 			failures += 1
-		print("SOAK %s seed=%d field=%d surface=%d controlled=%s ticks=%d score=%s warnings=%d %s" % [
+		print("SOAK %s seed=%d field=%d surface=%d controller_mode=%s combat=%s ticks=%d score=%s warnings=%d %s" % [
 			"PASS" if result["passed"] else "FAIL", config["seed"], config["field_type"],
-			config["surface_type"], str(config["controlled"]), result["tick"], str(result["score"]),
+			config["surface_type"], str(config["controller_mode"]), str(config["street_combat"]), result["tick"], str(result["score"]),
 			result["warnings"].size(), result["error"]])
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		push_error("Could not write soak report: " + path)
 		quit(1)
 		return
-	file.store_string(JSON.stringify({"schema": 1, "duration_seconds": duration, "failures": failures, "cases": results}, "  "))
+	file.store_string(JSON.stringify({"schema": 2, "duration_seconds": duration, "failures": failures, "cases": results}, "  "))
 	file.flush()
 	var saved := file.get_error() == OK
 	file.close()

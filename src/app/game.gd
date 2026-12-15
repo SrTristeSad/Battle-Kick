@@ -3,7 +3,7 @@ extends Node
 
 const SETTINGS_PATH := "user://settings.json"
 
-var settings := {
+const DEFAULT_SETTINGS := {
 	"volume": 0.8,
 	"effects_volume": 1.0,
 	"crowd_volume": 1.0,
@@ -41,6 +41,7 @@ var settings := {
 	"fps_limit": "auto",      # auto / 30 / 45 / 60 / 120 / unlimited
 	"performance_diagnostics": false, # opt-in, local reports only
 }
+var settings := DEFAULT_SETTINGS.duplicate(true)
 var settings_status := "empty"
 var settings_save_error := false
 var remote: RemoteLink
@@ -123,7 +124,7 @@ func _process(dt: float) -> void:
 func load_settings() -> void:
 	var inspection := SettingsStore.inspect(SETTINGS_PATH)
 	settings_status = str(inspection["status"])
-	settings = SettingsStore.sanitize(inspection["data"], settings)
+	settings = SettingsStore.sanitize(inspection["data"], DEFAULT_SETTINGS)
 	if settings_status == "recovered":
 		push_warning("Configurações recuperadas de uma cópia local.")
 	elif settings_status == "corrupt":

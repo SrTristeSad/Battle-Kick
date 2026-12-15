@@ -116,6 +116,8 @@ func _ready() -> void:
 	content.add_child(extra)
 	var tip := UiTheme.label("Segure o chute para carregar a força e solte para finalizar.", 17, UiTheme.MUTED)
 	content.add_child(tip)
+	content.add_child(Screen.section("Dados e segurança"))
+	content.add_child(UiTheme.button("Backup e restauração", func(): Game.show_menu(BackupScreen.new()), 0))
 	content.add_child(Screen.section("Arquivos da liga"))
 	var info := UiTheme.label("Pasta da liga: " + LeagueIO.folder(), 18, UiTheme.MUTED)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

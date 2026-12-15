@@ -116,3 +116,11 @@ func test_cover_tracks_carrier_without_leaving_goal_side() -> void:
 			runner.check(absf(target.x) < sim.half_length() and absf(target.y) < sim.half_width(), "cover stays in play")
 			if field == C.FIELD_STREET:
 				runner.check(not sim.keeper(team).active and sim.keeper_goal_threat(sim.keeper(team)).is_empty(), "street does not gain goalkeepers")
+
+
+func test_keeper_handling_depends_on_speed_height_and_dive() -> void:
+	runner.check(MatchSim.keeper_can_hold(12.0, 0.5, 0.2, 1.0, false), "central manageable shot")
+	runner.check(not MatchSim.keeper_can_hold(24.0, 1.0, 0.2, 1.0, false), "powerful shot must be parried")
+	runner.check(not MatchSim.keeper_can_hold(12.0, 0.5, 0.95, 1.0, true), "extended dive cannot hold")
+	runner.check(not MatchSim.keeper_can_hold(12.0, 0.5, 0.2, 2.3, false), "high contact must be parried")
+	runner.check(MatchSim.keeper_can_hold(17.0, 1.0, 0.2, 1.0, false) and not MatchSim.keeper_can_hold(17.0, 0.0, 0.2, 1.0, false), "handling skill matters")

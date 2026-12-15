@@ -134,7 +134,7 @@ func _start_drill(c: Career, key: String) -> void:
 		"street_combat": false, "replays": false, "camera": Game.settings.get("camera_court", 0), "seed": randi(),
 		"title": "Desafio · " + str(CareerDrill.TITLES[key]), "quit_text": "Abandonar desafio"}
 	Game.play_match(cfg, func(result):
-		var awarded := Game.career == c and c.finish_training_drill(slot, key, token, result)
+		var awarded: bool = Game.career == c and c.finish_training_drill(slot, key, token, result)
 		var message := "Desafio concluído! +1 atributo." if awarded else "Desafio não premiado. A sessão continua disponível."
 		if awarded and not Game.save_career():
 			message += " Gravação não confirmada."

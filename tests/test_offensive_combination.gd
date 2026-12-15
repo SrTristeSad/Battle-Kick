@@ -143,3 +143,40 @@ func test_run_selection_rejects_blocked_space_and_cpu_only() -> void:
 		sim = _sim(field)
 		sim.practice = true
 		runner.check(OffensiveCombination.choose_run(sim, sim.players[1], sim.players[2]).is_empty(), "training unchanged")
+
+
+func test_support_origin_leads_carrier_but_not_incoming_pass() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var c := sim.players[1] as SimPlayer
+		c.pos = Vector2.ZERO
+		c.vel = Vector2(8, 0)
+		var origin := OffensiveCombination.support_origin(sim, c)
+		runner.check(origin.x > 0.0 and origin.x <= (0.86 if field == C.FIELD_STREET else 1.46), "bounded lead for moving carrier")
+		sim.ball.owner = -1
+		sim.pass_target = c.index
+		runner.check(OffensiveCombination.support_origin(sim, c) == c.pos, "no fictitious movement during incoming pass")
+
+
+func test_support_predicts_closing_defender_and_limits_sprint() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var c := sim.players[1] as SimPlayer
+		var p := sim.players[2] as SimPlayer
+		c.pos = Vector2.ZERO
+		p.pos = Vector2(1, 0)
+		var spot := Vector2(5, 0)
+		for obj in sim.team_players(1, true):
+			(obj as SimPlayer).pos = Vector2(-sim.half_length() + 1.0, 0)
+		var rival := sim.players[7] as SimPlayer
+		rival.pos = Vector2(5, 2.5)
+		rival.vel = Vector2.ZERO
+		var open := OffensiveCombination.future_space(sim, p, spot)
+		var good := OffensiveCombination.movement_bonus(sim, p, c, spot, true)
+		runner.check(OffensiveCombination.support_pace(sim, p, c, spot) > 0.8, "open forward run accelerates")
+		rival.vel = Vector2(0, -6)
+		runner.check(OffensiveCombination.future_space(sim, p, spot) < open, "closing defender shrinks predicted space")
+		runner.check(OffensiveCombination.movement_bonus(sim, p, c, spot, true) < good, "contested run loses priority")
+		runner.check(OffensiveCombination.support_pace(sim, p, c, spot) == 0.8, "no sprint into a closing defender")
+		sim.practice = true
+		runner.check(OffensiveCombination.support_pace(sim, p, c, spot) == 0.8, "training retains existing pace")

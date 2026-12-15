@@ -40,6 +40,7 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 			spread = false
 		elif sim.street_support_targets.has(p.index) or sim.court_support_targets.has(p.index):
 			spread = false
+			mul = OffensiveCombination.support_pace(sim, p, sim.players[owner] as SimPlayer, target)
 	elif sim.pass_target == p.index and owner < 0:
 		target = sim.intercept_point(p)
 		mul = 1.0
@@ -303,9 +304,10 @@ static func _street_options(sim: MatchSim, anchor: SimPlayer, p: SimPlayer, adva
 	var options: Array[Dictionary] = []
 	var dirx := sim.attack_dir(p.team)
 	var depths: Array = [2.2, 3.6, 5.0] if advance else [-2.0, -3.2, -4.5]
+	var origin := OffensiveCombination.support_origin(sim, anchor) if advance else anchor.pos
 	for dx: float in depths:
 		for lane: float in [-2.4, 0.0, 2.4]:
-			var spot := _street_position(sim, anchor.pos + Vector2(dirx * dx, lane))
+			var spot := _street_position(sim, origin + Vector2(dirx * dx, lane))
 			var offset := spot - anchor.pos
 			if offset.length() < 1.8:
 				continue
@@ -317,6 +319,7 @@ static func _street_options(sim: MatchSim, anchor: SimPlayer, p: SimPlayer, adva
 			var lane_open := sim.lane_open(anchor.pos, spot, p.team)
 			var score := lane_open * 1.35 + clear * 0.9 - p.pos.distance_to(spot) * 0.22
 			score += OffensiveCombination.support_adjustment(sim, p, anchor, spot, lane_open)
+			score += OffensiveCombination.movement_bonus(sim, p, anchor, spot, advance)
 			score -= absf(offset.length() - (4.0 if advance else 3.2)) * 0.32
 			score += clampf(offset.x * dirx * (1.0 if advance else -1.0), 0.0, 4.0) * 0.24
 			if advance and sim.counterattacking(p.team):
@@ -582,13 +585,14 @@ static func court_position(sim: MatchSim, at: Vector2) -> Vector2:
 static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPlayer], ahead: bool, reserved: Vector2, has_reserved: bool) -> Dictionary:
 	var direction := sim.attack_dir(carrier.team)
 	var depths := [4.0, 7.0] if ahead else [-3.0, -6.0]
+	var origin := OffensiveCombination.support_origin(sim, carrier) if ahead else carrier.pos
 	var best := -INF
 	var result := {}
 	var rivals := sim.team_players(1 - carrier.team)
 	for p in mates:
 		for dx: float in depths:
 			for lane: float in [-5.0, 0.0, 5.0]:
-				var spot := court_position(sim, carrier.pos + Vector2(direction * dx, lane))
+				var spot := court_position(sim, origin + Vector2(direction * dx, lane))
 				if spot.distance_to(carrier.pos) < 3.0:
 					continue
 				if has_reserved and spot.distance_to(reserved) < 4.5:
@@ -601,6 +605,7 @@ static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPla
 				var lane_clear := sim.lane_open(carrier.pos, spot, carrier.team)
 				var score := lane_clear * 1.4 + clearance * 0.8
 				score += OffensiveCombination.support_adjustment(sim, p, carrier, spot, lane_clear)
+				score += OffensiveCombination.movement_bonus(sim, p, carrier, spot, ahead)
 				if ahead and sim.counterattacking(p.team):
 					score += DefensiveTransition.counter_bonus((spot.x - carrier.pos.x) * direction, lane_clear, clearance, C.FIELD_COURT)
 				score -= p.pos.distance_to(spot) * 0.34

@@ -76,3 +76,52 @@ static func support_adjustment(sim: MatchSim, p: SimPlayer, carrier: SimPlayer, 
 		if mate.index != p.index and mate.index != carrier.index and (mate.human >= 0 or not mate.can_act()):
 			adjustment -= maxf(0.0, 2.6 - mate.pos.distance_to(spot)) * 0.9
 	return adjustment
+
+
+# Short-horizon support planning: predict the carrier only while the ball
+# is actually controlled, not during a pass to that player.
+static func support_origin(sim: MatchSim, carrier: SimPlayer) -> Vector2:
+	if not enabled(sim) or sim.ball.owner != carrier.index:
+		return carrier.pos
+	var limit := 0.85 if sim.field_type == C.FIELD_STREET else 1.45
+	var future := carrier.pos + (carrier.vel * 0.30).limit_length(limit)
+	return TeamAI._street_position(sim, future) if sim.field_type == C.FIELD_STREET else TeamAI.court_position(sim, future)
+
+
+static func future_space(sim: MatchSim, p: SimPlayer, spot: Vector2) -> float:
+	var horizon := clampf(p.pos.distance_to(spot) / maxf(p.max_speed(), 0.1), 0.15, 0.65)
+	var space := 4.0
+	for obj in sim.team_players(1 - p.team, true):
+		var rival := obj as SimPlayer
+		if rival.can_act():
+			var future := rival.pos + (rival.vel * horizon).limit_length(2.0)
+			space = minf(space, future.distance_to(spot))
+	return space
+
+
+static func movement_bonus(sim: MatchSim, p: SimPlayer, carrier: SimPlayer, spot: Vector2, ahead: bool) -> float:
+	if not enabled(sim) or sim.ball.owner != carrier.index:
+		return 0.0
+	var lane := TeamAI.live_lane(sim, carrier.pos, spot, p.team)
+	var future := future_space(sim, p, spot)
+	var score := (future - TeamAI.receiving_space(sim, spot, p.team)) * 0.85
+	var gain := (spot.x - carrier.pos.x) * sim.attack_dir(p.team)
+	if ahead and gain > 1.5 and lane >= 1.35 and future >= 1.4:
+		# Reward a reachable overlap, not simply the deepest destination.
+		var travel := p.pos.distance_to(spot)
+		if travel <= p.max_speed() * 1.25 and TeamAI.live_lane(sim, p.pos, spot, p.team) >= 0.8:
+			score += 0.65 + clampf(gain * 0.12, 0.0, 0.7)
+			var move := (spot - p.pos).normalized()
+			score += maxf(0.0, p.vel.dot(move)) * 0.08
+	return score
+
+
+static func support_pace(sim: MatchSim, p: SimPlayer, carrier: SimPlayer, spot: Vector2) -> float:
+	if not enabled(sim) or sim.ball.owner != carrier.index:
+		return 0.8
+	var gain := (spot.x - carrier.pos.x) * sim.attack_dir(p.team)
+	if gain <= 1.5 or (spot.x - p.pos.x) * sim.attack_dir(p.team) < 0.75 or p.pos.distance_to(spot) < 1.0:
+		return 0.8
+	if TeamAI.live_lane(sim, carrier.pos, spot, p.team) < 1.35 or future_space(sim, p, spot) < 1.4 or TeamAI.live_lane(sim, p.pos, spot, p.team) < 0.8:
+		return 0.8
+	return 1.0 if sim.counterattacking(p.team) else 0.95

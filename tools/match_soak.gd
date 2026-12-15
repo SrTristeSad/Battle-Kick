@@ -36,6 +36,22 @@ static func scenarios(duration: float = 120.0) -> Array[Dictionary]:
 	return cases
 
 
+# Independent, paired balance experiment. Keep the 12 regression
+# scenarios and their original scripted controller behavior intact.
+static func balance_scenarios(duration: float = 60.0) -> Array[Dictionary]:
+	var cases: Array[Dictionary] = []
+	for surface: int in [C.SURFACE_ASPHALT, C.SURFACE_DIRT]:
+		for equal: bool in [true, false]:
+			var seed := 1101 + surface * 31 + (0 if equal else 1)
+			for mirrored: bool in [false, true]:
+				var difficulty := [1, 1] if equal else ([3, 0] if mirrored else [0, 3])
+				cases.append({"seed": seed, "length": duration, "field_type": C.FIELD_STREET,
+					"surface_type": surface, "street_combat": false, "traffic": true, "fouls": true,
+					"difficulty": difficulty, "controlled": true, "controller_mode": "versus",
+					"balance_pair": str(seed), "mirror_roster": mirrored, "mirror_input": mirrored})
+	return cases
+
+
 static func controller_roster(config: Dictionary) -> Array:
 	var mode := str(config.get("controller_mode", "solo" if bool(config.get("controlled", false)) else "cpu"))
 	match mode:
@@ -45,7 +61,7 @@ static func controller_roster(config: Dictionary) -> Array:
 	return []
 
 
-static func controller_input(sim: MatchSim, id: int = 0) -> InputFrame:
+static func controller_input(sim: MatchSim, id: int = 0, mirrored: bool = false) -> InputFrame:
 	var input := InputFrame.new()
 	var human := sim.human_of(id)
 	var index := int(human.get("player", -1))
@@ -54,12 +70,13 @@ static func controller_input(sim: MatchSim, id: int = 0) -> InputFrame:
 	var p := sim.players[index] as SimPlayer
 	# Each controller has independent button timing, so releases and
 	# switching do not occur in lockstep. Controller zero retains old seeds.
-	var step := sim.tick_n + id * 67
+	var timing_id := 1 - id if mirrored else id
+	var step := sim.tick_n + timing_id * 67
 	var distance := p.pos.distance_to(sim.ball_flat())
 	if sim.ball.owner == index:
 		var goal := sim.goal_pos(p.team)
 		var target := goal - p.pos
-		target.y += sin(float(step) * 0.035) * 1.4
+		target.y += sin(float(step) * 0.035) * ( -1.4 if mirrored else 1.4)
 		input.move = target.normalized()
 		var cycle := step % 180
 		# Use real pressed/held/released edges, never call a kick directly.
@@ -158,12 +175,36 @@ static func _event_summary(e: Dictionary, tick: int) -> Dictionary:
 	return line
 
 
+# Summarize mirrored cases by roster identity rather than home/away.
+# Large margins are diagnostic flags, never hard invariant failures.
+static func balance_summary(results: Array) -> Dictionary:
+	var pairs := {}
+	for result in results:
+		var config: Dictionary = result["config"]
+		if not config.has("balance_pair"):
+			continue
+		var key := str(config["balance_pair"])
+		var pair: Dictionary = pairs.get(key, {"games": 0, "roster_goals": [0, 0], "home_goals": 0, "away_goals": 0, "largest_margin": 0})
+		var score: Array = result["score"]
+		var mirrored := bool(config.get("mirror_roster", false))
+		pair["games"] += 1
+		pair["home_goals"] += int(score[0])
+		pair["away_goals"] += int(score[1])
+		pair["roster_goals"][0] += int(score[1] if mirrored else score[0])
+		pair["roster_goals"][1] += int(score[0] if mirrored else score[1])
+		pair["largest_margin"] = maxi(int(pair["largest_margin"]), absi(int(score[0]) - int(score[1])))
+		pairs[key] = pair
+	return pairs
+
+
 static func run_case(config: Dictionary) -> Dictionary:
 	var seed := int(config["seed"])
 	var duration := float(config["length"])
 	var roster := controller_roster(config)
 	var controlled := not roster.is_empty()
 	var pair := TeamFactory.quick_pair(seed)
+	if bool(config.get("mirror_roster", false)):
+		pair.reverse()
 	var sim := MatchSim.new()
 	var opts := config.duplicate(true)
 	opts["humans"] = roster
@@ -172,8 +213,14 @@ static func run_case(config: Dictionary) -> Dictionary:
 	var event_counts := {}
 	var command_counts := {}
 	var controller_stats := {}
+	var pressure_samples := [0, 0]
+	var open_central_lanes := [0, 0]
+	var no_goal_side := [0, 0]
+	var controlled_possession_ticks := [0, 0]
+	var ai_possession_ticks := [0, 0]
+	var loose_play_ticks := 0
 	for h in roster:
-		controller_stats[str(h["id"])] = {"team": h["team"], "edges": {}, "assigned_play_ticks": 0, "unassigned_play_ticks": 0}
+		controller_stats[str(h["id"])] = {"team": h["team"], "edges": {}, "assigned_play_ticks": 0, "unassigned_play_ticks": 0, "possession_ticks": 0}
 	var recent: Array[Dictionary] = []
 	var phase_ticks := {}
 	var previous_positions: Dictionary = {}
@@ -198,15 +245,26 @@ static func run_case(config: Dictionary) -> Dictionary:
 		var owner := sim.ball.owner
 		var replay_size := sim.replay_buf.size()
 		var inputs := {}
+		if prior_phase == C.PH_PLAY:
+			if owner < 0:
+				loose_play_ticks += 1
+			else:
+				var carrier := sim.players[owner] as SimPlayer
+				if carrier.human >= 0:
+					controlled_possession_ticks[carrier.team] += 1
+				else:
+					ai_possession_ticks[carrier.team] += 1
 		for h in sim.humans:
 			var id := int(h["id"])
-			var inp := controller_input(sim, id)
+			var inp := controller_input(sim, id, bool(config.get("mirror_input", false)))
 			inputs[id] = inp
 			var record: Dictionary = controller_stats[str(id)]
 			var edges: Dictionary = record["edges"]
 			if sim.phase == C.PH_PLAY:
 				var key := "assigned_play_ticks" if int(h["player"]) >= 0 else "unassigned_play_ticks"
 				record[key] = int(record[key]) + 1
+				if owner >= 0 and owner == int(h["player"]):
+					record["possession_ticks"] = int(record["possession_ticks"]) + 1
 			for name in COMMAND_EDGES:
 				if inp.get(name):
 					command_counts[name] = int(command_counts.get(name, 0)) + 1
@@ -242,6 +300,23 @@ static func run_case(config: Dictionary) -> Dictionary:
 			last_touch = sim.touch_id
 			last_owner = sim.ball.owner
 		elif i % SAMPLE_TICKS == 0:
+			if sim.field_type == C.FIELD_STREET and sim.ball.owner >= 0:
+				var carrier := sim.players[sim.ball.owner] as SimPlayer
+				var defending := 1 - carrier.team
+				var at := sim.ball_flat()
+				var goal := sim.own_goal(defending)
+				if at.distance_to(goal) <= 8.0:
+					pressure_samples[defending] += 1
+					if FinishingPlay.outfield_lane(sim, carrier.team, at, goal) >= 0.65:
+						open_central_lanes[defending] += 1
+					var protected := false
+					for obj in sim.team_players(defending, true):
+						var p := obj as SimPlayer
+						if p.can_act() and (p.pos.x - at.x) * sim.attack_dir(defending) <= 0.0:
+							protected = true
+							break
+					if not protected:
+						no_goal_side[defending] += 1
 			var interval := SAMPLE_TICKS * C.TICK
 			for obj in sim.players:
 				var p := obj as SimPlayer
@@ -302,6 +377,10 @@ static func run_case(config: Dictionary) -> Dictionary:
 		"score": sim.score.duplicate(), "team_stats": sim.stats.duplicate(true),
 		"event_counts": event_counts, "controller_edges": command_counts, "controllers": controller_stats,
 		"phase_ticks": phase_ticks, "traffic_entries": traffic_entries,
+		"balance": {"controlled_possession_ticks": controlled_possession_ticks, "ai_possession_ticks": ai_possession_ticks,
+			"loose_play_ticks": loose_play_ticks, "near_goal_samples": pressure_samples,
+			"open_central_lane_samples": open_central_lanes, "no_goal_side_samples": no_goal_side,
+			"goal_margin": absi(int(sim.score[0]) - int(sim.score[1]))},
 		"replay_peak": replay_peak, "boundary_samples": boundary_samples,
 		"longest_suspect_ai_seconds": longest_stuck, "suspect_ai_player": longest_stuck_player,
 		"longest_ball_idle_seconds": longest_ball_idle, "warnings": warnings,

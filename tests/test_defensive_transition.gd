@@ -259,3 +259,44 @@ func test_press_and_mark_targets_keep_inside_lane_and_flank() -> void:
 			var mark := DefensiveTransition.separate_from_cover(sim, p, desired, cover_spot)
 			runner.check(mark.y > 0.0 and mark.distance_to(cover_spot) >= (2.48 if field == C.FIELD_STREET else 2.78), "mark keeps flank and separates from cover")
 			runner.check(absf(mark.x) < sim.half_length() and absf(mark.y) < sim.half_width(), "mark inside field")
+
+
+func test_street_cover_tracks_actual_goal_lane_and_tightens_near_goal() -> void:
+	for team in 2:
+		var sim := _sim(C.FIELD_STREET)
+		var direction := sim.attack_dir(team)
+		var goal := sim.own_goal(team)
+		var p := sim.players[team * 6 + 2] as SimPlayer
+		var rival := sim.players[(1 - team) * 6 + 1] as SimPlayer
+		rival.vel = Vector2.ZERO
+		rival.pos = goal + Vector2(direction * 4.0, 2.8)
+		sim.ball.owner = rival.index
+		sim.ball.pos = C.v3(rival.pos, C.BALL_R)
+		var cover := TeamAI.defensive_cover_spot(sim, p)
+		var on_lane := Geometry2D.get_closest_point_to_segment(cover, rival.pos, goal)
+		runner.check(cover.distance_to(on_lane) < 0.001 and (cover.x - rival.pos.x) * direction <= 0.0, "goal-side central shooting lane protected")
+		var deep_spacing := DefensiveTransition.street_mark_spacing(sim, team)
+		var deep_pace := DefensiveTransition.street_cover_pace(sim, p)
+		rival.pos = goal + Vector2(direction * 1.2, 1.8)
+		sim.ball.pos = C.v3(rival.pos, C.BALL_R)
+		cover = TeamAI.defensive_cover_spot(sim, p)
+		on_lane = Geometry2D.get_closest_point_to_segment(cover, rival.pos, goal)
+		runner.check(cover.distance_to(on_lane) < 0.001 and absf(cover.x) <= sim.half_length() - 0.9 + 0.001, "near-boundary clamp preserves shooting line")
+		rival.pos = Vector2.ZERO
+		sim.ball.pos = C.v3(rival.pos, C.BALL_R)
+		runner.check(deep_spacing < DefensiveTransition.street_mark_spacing(sim, team), "deep marks remain compact")
+		runner.check(deep_pace >= DefensiveTransition.street_cover_pace(sim, p) and deep_pace <= 1.0, "bounded recovery pace")
+		runner.check(not p.is_gk(), "cover remains an ordinary outfield player")
+
+
+func test_street_finishing_difficulty_remains_monotonic_at_close_range() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	var previous := -1.0
+	for difficulty in 4:
+		sim.difficulty[0] = difficulty
+		var desire := TeamAI.street_finish_desire(float(sim.level(0)["shoot"]), 3.0, 9.0, 3.0, true)
+		runner.check(desire > previous and desire <= 0.98, "distinct bounded close-range preference for each difficulty")
+		previous = desire
+	var easy := TeamAI.street_finish_desire(0.35, 3.0, 9.0, 3.0, true)
+	runner.check(easy >= 0.48 and easy < previous, "easy still attempts open goals without hard difficulty floor")
+	runner.check(TeamAI.street_finish_desire(0.55, 8.0, 9.0, 3.0, false) < TeamAI.street_finish_desire(0.55, 3.0, 9.0, 3.0, true), "distant blocked option less attractive")

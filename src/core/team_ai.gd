@@ -78,6 +78,8 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 		mul = 0.85
 		if sim.field_type == C.FIELD_STREET:
 			target = street_cover_spot(sim, p)
+			if coordinated:
+				mul = DefensiveTransition.street_cover_pace(sim, p)
 			spread = false
 		elif coordinated:
 			target = defensive_cover_spot(sim, p)
@@ -455,7 +457,7 @@ static func street_mark_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 			target = target.lerp(cover_spot, 0.12)
 	if coordinated:
 		target = _street_position(sim, target)
-		return DefensiveTransition.separate_from_cover(sim, p, target, cover_spot) if sim.cover[p.team] >= 0 else target
+		return DefensiveTransition.separate_from_cover(sim, p, target, cover_spot, DefensiveTransition.street_mark_spacing(sim, p.team)) if sim.cover[p.team] >= 0 else target
 	var delta := target - cover_spot
 	if delta.length() < 2.5:
 		var side := signf(delta.y)
@@ -891,6 +893,18 @@ static func _individual_skill(sim: MatchSim, p: SimPlayer, direction: Vector2, p
 	return sim.try_skill(p, direction)
 
 
+static func street_finish_desire(shoot_factor: float, distance: float, shoot_range: float, pressure: float, clear_shot: bool) -> float:
+	# Preserve a useful close-range attempt on Easy while retaining a
+	# difficulty gradient even at the best finishing distance.
+	var factor := clampf(shoot_factor, 0.35, 0.90)
+	var desire := factor * (1.35 - distance / maxf(shoot_range, 0.1))
+	if pressure < 2.0:
+		desire += 0.22 * lerpf(0.65, 1.0, inverse_lerp(0.35, 0.90, factor))
+	if distance < 4.5 and clear_shot:
+		desire = maxf(desire, lerpf(0.48, 0.90, inverse_lerp(0.35, 0.90, factor)))
+	return clampf(desire, 0.0, 0.98)
+
+
 static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) -> void:
 	if p.blocking:
 		p.cancel_skill()
@@ -926,6 +940,8 @@ static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Di
 			desire += 0.22
 		if distance < 4.5 and clear_shot:
 			desire = maxf(desire, 0.85)
+		if street:
+			desire = street_finish_desire(float(lvl["shoot"]), distance, shoot_range, pressure, clear_shot)
 		if sim.rng.randf() < desire:
 			var charge := FinishingPlay.ai_charge(sim, p, shot, pressure) if OffensiveCombination.enabled(sim) else sim.rng.randf_range(0.7, 1.0)
 			sim.shoot(p, Vector2.ZERO, charge, float(shot["aim"]))
@@ -974,6 +990,8 @@ static func defensive_cover_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 				predicted += ((sim.intercept_point(rival) - origin) * 0.60).limit_length(3.0 if sim.field_type == C.FIELD_STREET else 5.0)
 	var goal := sim.own_goal(p.team)
 	var street := sim.field_type == C.FIELD_STREET
+	if street and DefensiveTransition.enabled(sim):
+		return DefensiveTransition.street_goal_cover(sim, p.team, predicted, origin)
 	var toward := goal - predicted
 	var distance := minf(3.1 if street else 5.0, toward.length() * 0.52)
 	var target := predicted + toward.normalized() * distance

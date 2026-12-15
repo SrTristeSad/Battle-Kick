@@ -87,9 +87,39 @@ static func press_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 	return TeamAI._street_position(sim, target) if sim.field_type == C.FIELD_STREET else TeamAI.court_position(sim, target)
 
 
-static func separate_from_cover(sim: MatchSim, p: SimPlayer, desired: Vector2, cover_spot: Vector2) -> Vector2:
+static func street_goal_cover(sim: MatchSim, team: int, predicted: Vector2, origin: Vector2) -> Vector2:
+	# With no goalkeeper, protect the actual centre shooting lane. In
+	# particular, clamping X near the end line must also recalculate Y.
+	var goal := sim.own_goal(team)
+	var distance := predicted.distance_to(goal)
+	var direction := sim.attack_dir(team)
+	var depth := minf(3.1, distance * 0.58)
+	var desired := predicted + (goal - predicted).normalized() * depth
+	var x := clampf(desired.x, -sim.half_length() + 0.9, sim.half_length() - 0.9)
+	if (x - origin.x) * direction > 0.0:
+		x = clampf(origin.x, -sim.half_length() + 0.9, sim.half_length() - 0.9)
+	var span := predicted.x - goal.x
+	var ratio := clampf((x - goal.x) / span, 0.0, 1.0) if absf(span) > 0.001 else 0.0
+	return TeamAI._street_position(sim, Vector2(x, lerpf(goal.y, predicted.y, ratio)))
+
+
+static func street_cover_pace(sim: MatchSim, p: SimPlayer) -> float:
+	var goal := sim.own_goal(p.team)
+	var danger := 1.0 - smoothstep(4.0, 9.0, sim.ball_flat().distance_to(goal))
+	# Use the athlete's own speed and the chosen difficulty. No score-
+	# based boost; both teams receive exactly the same decision rule.
+	return lerpf(0.85, maxf(0.85, float(sim.level(p.team)["pace"])), danger)
+
+
+static func street_mark_spacing(sim: MatchSim, team: int) -> float:
+	# Deep defending needs a compact second lane, not a marker pushed
+	# several metres away from a potential receiver by rigid spacing.
+	return lerpf(1.65, 2.5, smoothstep(3.5, 8.0, sim.ball_flat().distance_to(sim.own_goal(team))))
+
+
+static func separate_from_cover(sim: MatchSim, p: SimPlayer, desired: Vector2, cover_spot: Vector2, spacing: float = -1.0) -> Vector2:
 	var street := sim.field_type == C.FIELD_STREET
-	var minimum := 2.5 if street else 2.8
+	var minimum := spacing if spacing > 0.0 else (2.5 if street else 2.8)
 	if desired.distance_to(cover_spot) >= minimum:
 		return desired
 	var preferred_side := signf(desired.y - cover_spot.y)

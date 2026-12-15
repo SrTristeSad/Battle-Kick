@@ -6,9 +6,15 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var path := args[0] if not args.is_empty() else "user://battle_kick_soak.json"
 	var duration := clampf(float(args[1]), 5.0, 300.0) if args.size() > 1 else 120.0
+	var mode := args[2] if args.size() > 2 else "stability"
+	if mode not in ["stability", "balance"]:
+		push_error("Unknown match matrix: " + mode)
+		quit(1)
+		return
 	var results := []
 	var failures := 0
-	for config in MatchSoak.scenarios(duration):
+	var cases := MatchSoak.balance_scenarios(duration) if mode == "balance" else MatchSoak.scenarios(duration)
+	for config in cases:
 		var result := MatchSoak.run_case(config)
 		results.append(result)
 		if not result["passed"]:
@@ -22,7 +28,10 @@ func _initialize() -> void:
 		push_error("Could not write soak report: " + path)
 		quit(1)
 		return
-	file.store_string(JSON.stringify({"schema": 2, "duration_seconds": duration, "failures": failures, "cases": results}, "  "))
+	var summary := MatchSoak.balance_summary(results)
+	for key in summary:
+		print("BALANCE PAIR %s %s" % [key, str(summary[key])])
+	file.store_string(JSON.stringify({"schema": 3, "matrix": mode, "duration_seconds": duration, "failures": failures, "cases": results, "balance_pairs": summary}, "  "))
 	file.flush()
 	var saved := file.get_error() == OK
 	file.close()

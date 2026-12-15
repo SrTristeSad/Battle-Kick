@@ -48,6 +48,13 @@ jobs:
           godot --headless --script res://tools/run_match_soak.gd -- res://match-soak.json 120 2>&1 | tee match-soak.log
           grep -Eq '^SOAK SUMMARY: 12 cases, 0 failures' match-soak.log
           if grep -E 'SCRIPT ERROR|Parse Error' match-soak.log; then exit 1; fi
+      - name: Run mirrored Gozinho balance experiments
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --script res://tools/run_match_soak.gd -- res://match-balance.json 60 balance 2>&1 | tee match-balance.log
+          grep -Eq '^SOAK SUMMARY: 8 cases, 0 failures' match-balance.log
+          if grep -E 'SCRIPT ERROR|Parse Error' match-balance.log; then exit 1; fi
       - name: Upload extended match report
         if: always()
         uses: actions/upload-artifact@v4
@@ -56,4 +63,6 @@ jobs:
           path: |
             match-soak.json
             match-soak.log
+            match-balance.json
+            match-balance.log
           if-no-files-found: ignore

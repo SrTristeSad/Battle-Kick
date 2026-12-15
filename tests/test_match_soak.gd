@@ -83,3 +83,24 @@ func test_soak_coop_and_versus_use_independent_input_frames() -> void:
 			for kind in MatchSoak.COMBAT_EVENTS:
 				forbidden = forbidden or int(events.get(kind, 0)) > 0
 			runner.check(not forbidden, "no combat events when disabled despite controller input")
+
+
+func test_balance_matrix_swaps_rosters_difficulties_and_controller_timing() -> void:
+	var cases := MatchSoak.balance_scenarios(5.0)
+	runner.check(cases.size() == 8, "four independent mirrored pairs")
+	for i in range(0, cases.size(), 2):
+		var a: Dictionary = cases[i]
+		var b: Dictionary = cases[i + 1]
+		runner.check(a["seed"] == b["seed"] and a["surface_type"] == b["surface_type"] and a["balance_pair"] == b["balance_pair"], "paired seed and surface")
+		runner.check(not a["mirror_roster"] and b["mirror_roster"] and b["mirror_input"] and not a["street_combat"] and not b["street_combat"], "mirrored roster and input without combat")
+		runner.check(a["difficulty"][0] == b["difficulty"][1] and a["difficulty"][1] == b["difficulty"][0], "difficulty travels with roster")
+	var summary := MatchSoak.balance_summary([{"config": cases[0], "score": [4, 1]}, {"config": cases[1], "score": [2, 3]}])
+	var record: Dictionary = summary[str(cases[0]["balance_pair"])]
+	runner.check(record["roster_goals"] == [7, 3] and record["home_goals"] == 6 and record["away_goals"] == 4 and record["largest_margin"] == 3, "paired aggregation by roster not side")
+	var result := MatchSoak.run_case(cases[0])
+	runner.check(result["passed"], "short balance experiment: " + str(result["error"]))
+	var metrics: Dictionary = result["balance"]
+	var assigned_ticks: int = metrics["controlled_possession_ticks"][0] + metrics["controlled_possession_ticks"][1]
+	runner.check(assigned_ticks + metrics["ai_possession_ticks"][0] + metrics["ai_possession_ticks"][1] + metrics["loose_play_ticks"] > 0, "possession accounting recorded")
+	for team in 2:
+		runner.check(metrics["open_central_lane_samples"][team] <= metrics["near_goal_samples"][team] and metrics["no_goal_side_samples"][team] <= metrics["near_goal_samples"][team], "exposure samples bounded")

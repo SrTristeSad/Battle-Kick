@@ -564,7 +564,7 @@ func test_training_records_free_practice_and_save_roundtrip() -> void:
 	receipt = c.finish_training_drill(1, key, c.begin_training_drill(1, key), {"aborted": false, "drill": report})
 	var row: Dictionary = pd.training_records[id]
 	runner.check(receipt["recorded"] and not receipt["awarded"] and not receipt["personal_best"] and int(row["attempts"]) == 3 and int(row["successes"]) == 2 and int(row["awards"]) == 1 and int(row["best_ticks"]) == 380, "failure recorded without replacing personal best")
-	var snapshot := JSON.parse_string(JSON.stringify(c.to_dict()))
+	var snapshot: Dictionary = JSON.parse_string(JSON.stringify(c.to_dict()))
 	runner.check(CareerStore.valid(snapshot), "records survive strict save validation")
 	var restored := Career.from_dict(snapshot)
 	var rp: PlayerData = restored.user().players[1]

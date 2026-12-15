@@ -72,6 +72,7 @@ var charge_t: float = -1.0
 
 # AI memory
 var think_t: float = 0.0
+var ai_run_dir := Vector2.ZERO # cached dribble decision between reaction ticks
 var ai_target := Vector2.ZERO
 var ai_intent: int = 0
 

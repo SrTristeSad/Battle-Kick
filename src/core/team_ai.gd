@@ -16,6 +16,10 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 	if owner == p.index:
 		_carrier(sim, p, dt, lvl)
 		return
+	p.ai_run_dir = Vector2.ZERO
+	if not sim.humans.is_empty() and not sim.practice:
+		# A lost ball cancels an AI dribble; human input remains independent.
+		p.skill_t = 0.0
 	var team_has := owner >= 0 and (sim.players[owner] as SimPlayer).team == p.team
 	var opp_has := owner >= 0 and not team_has
 	var bf := sim.ball_flat()
@@ -436,6 +440,9 @@ static func _carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) ->
 		if p.think_t <= 0.0:
 			sim.shoot(p, Vector2.ZERO, sim.rng.randf_range(0.75, 1.0))
 		return
+	if not sim.humans.is_empty() and not sim.practice:
+		_interactive_carrier(sim, p, dt, lvl)
+		return
 	var g := sim.goal_pos(p.team)
 	var to_goal := g - p.pos
 	var dist_goal := to_goal.length()
@@ -605,3 +612,192 @@ static func court_mark_plan(sim: MatchSim, team: int, anchor: int) -> Dictionary
 			claimed[best.index] = true
 			result[p.index] = {"rival": best.index, "spot": court_position(sim, zone.lerp(best.pos + (goal - best.pos).normalized() * 1.6, 0.72))}
 	return result
+
+
+# ------------------------------------------------------------------ individual arcade decisions
+
+static func live_lane(sim: MatchSim, start: Vector2, finish: Vector2, team: int) -> float:
+	# Short motion prediction lets an approaching defender contest a lane.
+	# Include only active athletes that can actually touch or pursue the ball.
+	var clearance := 4.0
+	for obj in sim.team_players(1 - team):
+		var rival := obj as SimPlayer
+		if not rival.can_act() and not rival.can_touch():
+			continue
+		var future := rival.pos + (rival.vel * 0.22).limit_length(1.0)
+		var nearest := Geometry2D.get_closest_point_to_segment(future, start, finish)
+		clearance = minf(clearance, nearest.distance_to(future))
+	return clearance
+
+
+static func receiving_space(sim: MatchSim, spot: Vector2, team: int) -> float:
+	var space := 4.0
+	for obj in sim.team_players(1 - team):
+		var rival := obj as SimPlayer
+		if rival.can_act():
+			space = minf(space, rival.pos.distance_to(spot))
+	return space
+
+
+static func individual_pass_option(sim: MatchSim, p: SimPlayer, pressure: float) -> Dictionary:
+	var best := -INF
+	var result := {}
+	var direction := sim.attack_dir(p.team)
+	var street := sim.field_type == C.FIELD_STREET
+	var start := sim.ball_flat()
+	for obj in sim.team_players(p.team, true):
+		var mate := obj as SimPlayer
+		if mate.index == p.index or not mate.can_act():
+			continue
+		var distance := start.distance_to(mate.pos)
+		if distance < (C.STREET_PASS_DISTANCE if street else 2.0) or distance > (16.0 if street else 27.0):
+			continue
+		var aim := sim.pass_aim(p, mate)
+		var lane := live_lane(sim, start, aim, p.team)
+		var space := receiving_space(sim, aim, p.team)
+		var gain := (aim.x - p.pos.x) * direction
+		# A nearby outlet under pressure beats a spectacular but blocked pass.
+		# Forward runs are still rewarded when there is a genuinely open lane.
+		var score := lane * 1.8 + space * 0.85 + clampf(gain, -7.0, 12.0) * 0.21 - distance * 0.11
+		if pressure < 2.5:
+			score -= distance * 0.06
+			if gain < 0.0 and lane > 1.3:
+				score += 0.55
+		if lane < 0.65:
+			score -= 4.0
+		if sim.pass_from == mate.index and gain < 0.5 and pressure > 2.5:
+			score -= 1.1 # discourage needless immediate return passes
+		if score > best:
+			best = score
+			result = {"index": mate.index, "aim": aim, "lane": lane, "space": space, "gain": gain, "score": score}
+	return result
+
+
+static func individual_shot_option(sim: MatchSim, p: SimPlayer) -> Dictionary:
+	var start := sim.ball_flat()
+	var goal := sim.goal_pos(p.team)
+	var width := C.goal_half_width(sim.field_type)
+	var margin := minf(0.55, width * 0.35)
+	var reach := maxf(0.0, width - margin)
+	var result := {"aim": 0.0, "lane": 0.0}
+	var best := -INF
+	# Check both sides and centre. No guaranteed goal: normal shot spread,
+	# goalkeeper reactions, power and physical collisions remain in force.
+	for z: float in [0.0, -reach, reach]:
+		var finish := Vector2(goal.x, z)
+		var lane := live_lane(sim, start, finish, p.team)
+		var score := lane - absf(z) * 0.04
+		if score > best:
+			best = score
+			result = {"aim": z, "lane": lane}
+	return result
+
+
+static func individual_dribble_direction(sim: MatchSim, p: SimPlayer) -> Vector2:
+	var forward := (sim.goal_pos(p.team) - p.pos).normalized()
+	if forward.length_squared() < 0.01:
+		forward = Vector2(sim.attack_dir(p.team), 0)
+	var street := sim.field_type == C.FIELD_STREET
+	var length := 2.4 if street else 3.6
+	var best := -INF
+	var result := forward
+	for angle: float in [0.0, -0.58, 0.58, -1.05, 1.05]:
+		var direction := forward.rotated(angle)
+		var spot := p.pos + direction * length
+		if absf(spot.x) > sim.half_length() - C.PLAYER_R or absf(spot.y) > sim.half_width() - C.PLAYER_R:
+			continue
+		var lane := live_lane(sim, p.pos, spot, p.team)
+		var space := receiving_space(sim, spot, p.team)
+		var progress := direction.x * sim.attack_dir(p.team)
+		var score := lane * 0.8 + space * 0.65 + progress * 0.95
+		score -= absf(direction.y) * 0.12
+		if score > best:
+			best = score
+			result = direction
+	if best == -INF:
+		# At the corner aim towards a legal point rather than pushing the wall.
+		var target := Vector2(clampf(p.pos.x + forward.x * length, -sim.half_length() + 0.8, sim.half_length() - 0.8),
+			clampf(p.pos.y + forward.y * length, -sim.half_width() + 0.8, sim.half_width() - 0.8))
+		result = (target - p.pos).normalized()
+	return result
+
+
+static func _individual_pressure(sim: MatchSim, p: SimPlayer) -> float:
+	var distance := 99.0
+	for obj in sim.team_players(1 - p.team):
+		var rival := obj as SimPlayer
+		if rival.can_act():
+			distance = minf(distance, p.pos.distance_to(rival.pos))
+	return distance
+
+
+static func _individual_skill(sim: MatchSim, p: SimPlayer, direction: Vector2, pressure: float, lvl: Dictionary) -> bool:
+	if not sim.street_combat or p.human >= 0 or p.blocking or p.skill_t > 0.0 or p.skill_cd > 0.0:
+		return false
+	if pressure < 0.65 or pressure > 2.7 or p.resistance < C.SKILL_COST + 18.0:
+		return false
+	if float(lvl["react"]) > 0.34 or direction.length_squared() < 0.1:
+		return false
+	var forward := (sim.goal_pos(p.team) - p.pos).normalized()
+	# Only spend resistance if a meaningful cut opens a better corridor.
+	if absf(forward.cross(direction)) < 0.32:
+		return false
+	var old_lane := live_lane(sim, p.pos, p.pos + forward * 2.3, p.team)
+	var new_lane := live_lane(sim, p.pos, p.pos + direction * 2.3, p.team)
+	if new_lane < old_lane + 0.30:
+		return false
+	return sim.try_skill(p, direction)
+
+
+static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) -> void:
+	if p.blocking:
+		p.skill_t = 0.0
+	elif p.skill_t > 0.0:
+		var burst := C.STREET_SKILL_SPEED_MUL if sim.field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
+		p.steer(p.skill_dir * p.max_speed() * burst * C.CARRY_SPEED_MUL, dt, burst)
+		return
+	var decide := p.think_t <= 0.0 or p.ai_run_dir.length_squared() < 0.01
+	if decide:
+		p.ai_run_dir = individual_dribble_direction(sim, p)
+	p.steer(p.ai_run_dir * p.max_speed() * C.CARRY_SPEED_MUL * float(lvl["pace"]) * (0.55 if p.blocking else 1.0), dt)
+	if not decide:
+		return
+	p.think_t = float(lvl["react"]) * sim.rng.randf_range(0.7, 1.3)
+	var pressure := _individual_pressure(sim, p)
+	var goal := sim.goal_pos(p.team)
+	var distance := p.pos.distance_to(goal)
+	var street := sim.field_type == C.FIELD_STREET
+	var direction := sim.attack_dir(p.team)
+	var shoot_range := (7.5 + p.data.stat("sht") * 0.25) if street else (9.5 + p.data.stat("sht") * 0.3)
+	var angle_ok := (absf(p.pos.y) < 2.1 or (distance < 5.0 and absf(p.pos.y) < 2.8)) if street else (absf(p.pos.y) < 8.0 or distance < 9.0)
+	var shot := individual_shot_option(sim, p)
+	var pass_option := individual_pass_option(sim, p, pressure)
+	var safe_pass := not pass_option.is_empty() and float(pass_option["lane"]) >= 1.0 and float(pass_option["space"]) >= 1.1
+	var clear_shot := float(shot["lane"]) >= (0.60 if street else 0.85)
+	var can_shoot := distance < shoot_range and angle_ok
+	if can_shoot and (clear_shot or (distance < 4.5 and not safe_pass)):
+		if sim.street_combat and street_carrier_power(sim, p, distance, pressure):
+			return
+		var desire := float(lvl["shoot"]) * (1.35 - distance / shoot_range)
+		if pressure < 2.0:
+			desire += 0.22
+		if distance < 4.5 and clear_shot:
+			desire = maxf(desire, 0.85)
+		if sim.rng.randf() < desire:
+			sim.shoot(p, Vector2.ZERO, sim.rng.randf_range(0.7, 1.0), float(shot["aim"]))
+			return
+	if safe_pass:
+		var mate := sim.players[int(pass_option["index"])] as SimPlayer
+		var gain := float(pass_option["gain"])
+		var forward_open := gain > (1.8 if street else 3.0) and float(pass_option["lane"]) > 1.6
+		if pressure < 2.5 or (can_shoot and not clear_shot) or (forward_open and sim.rng.randf() < 0.72):
+			sim.pass_to(p, mate)
+			return
+	if _individual_skill(sim, p, p.ai_run_dir, pressure, lvl):
+		return
+	if p.power_kind == C.POWER_SPEED and pressure >= 2.5 and distance > 9.0:
+		street_carrier_power(sim, p, distance, pressure)
+	# A blocked shot does not become a compulsory kick. Recycle possession
+	# or keep moving; only clear a dangerous ball deep in the defending half.
+	if p.pos.x * direction < -sim.half_length() * 0.60 and pressure < 1.4 and not safe_pass:
+		sim.lob_to(p, p.pos + Vector2(direction * (10.0 if street else 18.0), 0), -1)

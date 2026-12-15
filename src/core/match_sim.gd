@@ -251,6 +251,7 @@ func start_kickoff(team: int) -> void:
 		sp.set_state(C.ST_RUN, 0.0)
 		sp.buf_action = C.ACT_NONE
 		sp.charge_t = -1.0
+		sp.ai_run_dir = Vector2.ZERO
 		sp.touch_cd = 0.0
 		sp.blocking = false
 		sp.skill_t = 0.0
@@ -1069,15 +1070,21 @@ func controlled_pass_aim(from: Vector2, receiver_pos: Vector2, receiver_vel: Vec
 	return aim
 
 
-func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
+func pass_aim(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> Vector2:
 	var from := ball_flat()
 	var lead_t := from.distance_to(q.pos) / (12.0 if field_type == C.FIELD_STREET else 15.0)
 	var aim := q.pos + q.vel * lead_t * 0.85
-	if p.human >= 0:
+	if p.human >= 0 or (not humans.is_empty() and not practice):
 		var windup := C.KICK_WINDUP if not first_time and ball.owner == p.index and p.state == C.ST_RUN else 0.0
 		aim = controlled_pass_aim(from, q.pos, q.vel, windup)
 	aim.x = clampf(aim.x, -half_length() + 0.6, half_length() - 0.6)
 	aim.y = clampf(aim.y, -half_width() + 0.6, half_width() - 0.6)
+	return aim
+
+
+func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
+	var from := ball_flat()
+	var aim := pass_aim(p, q, first_time)
 	var d := aim - from
 	var dist := d.length()
 	var speed := ground_pass_speed(dist)

@@ -209,6 +209,10 @@ func _run_startup_smoke(field: int, use_touch: bool = false) -> void:
 			if view.model == null or view.skel == null or view.anim == null:
 				_smoke_fail("active player model or animation missing")
 				return
+			var expected_outfit := Looks.outfit_for(field, p.team, p.slot, p.is_gk())
+			if view.outfit != expected_outfit or view.kit_materials.is_empty() or int(view.kit_materials[0].get_shader_parameter("outfit")) != expected_outfit:
+				_smoke_fail("active player outfit not applied")
+				return
 	if mv.hud.radar == null or mv.hud.play_guide == null or mv.hud.ability_card == null or mv.hud.resistance_bar == null or mv.ball_view.locator == null or mv.cam.projection != Camera3D.PROJECTION_PERSPECTIVE:
 		_smoke_fail("new match presentation incomplete")
 		return

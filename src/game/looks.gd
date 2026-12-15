@@ -10,6 +10,33 @@ const HUMAN_COLORS := [Color("38bdf8"), Color("f43f5e"), Color("a3e635"), Color(
 # Ability colours are independent of the team kit.
 const POWER_COLORS := [Color("f5c451"), Color("42d9ef"), Color("ff7548")]
 
+# Separate the clothes from the athlete's ability and game attributes.
+enum { OUTFIT_LEGACY = -1, OUTFIT_COURT_CLASSIC = 0, OUTFIT_COURT_PANEL = 1, OUTFIT_KEEPER = 2,
+	OUTFIT_STREET_TEE = 3, OUTFIT_STREET_TANK = 4, OUTFIT_STREET_LOOSE = 5 }
+const OUTFIT_NAMES := ["Uniforme clássico", "Uniforme com painéis", "Goleiro",
+	"Camiseta de rua", "Regata esportiva", "Camiseta larga"]
+
+
+static func outfit_for(field: int, team: int, slot: int, keeper: bool = false) -> int:
+	if keeper:
+		return OUTFIT_KEEPER
+	if field == C.FIELD_STREET:
+		# The three active outfield slots have visibly distinct cuts, with
+		# no relation to power assignment or match RNG.
+		return OUTFIT_STREET_TEE + posmod(slot - 1 + team, 3)
+	return OUTFIT_COURT_CLASSIC if team == 0 else OUTFIT_COURT_PANEL
+
+
+static func is_street_outfit(outfit: int) -> bool:
+	return outfit >= OUTFIT_STREET_TEE and outfit <= OUTFIT_STREET_LOOSE
+
+
+static func footwear(outfit: int, number: int, shirt: Color) -> Color:
+	if is_street_outfit(outfit):
+		var palette := [Color("d6d3ca"), Color("343942"), Color("ae9c86"), Color("e7e5e4")]
+		return palette[posmod(number, palette.size())].lerp(shirt, 0.12)
+	return Color("242a32").lerp(shirt, 0.18)
+
 
 static func power_color(kind: int) -> Color:
 	return POWER_COLORS[clampi(kind, 0, POWER_COLORS.size() - 1)]

@@ -228,7 +228,7 @@ static func region_of(v: Vector3) -> int:
 	return R_SKIN
 
 
-static func tailored_vertex(v: Vector3, normal: Vector3, style: int, goalkeeper: bool) -> Vector3:
+static func tailored_vertex(v: Vector3, normal: Vector3, style: int, goalkeeper: bool, outfit: int = Looks.OUTFIT_LEGACY) -> Vector3:
 	# Tailor the existing skinned geometry instead of placing rigid objects
 	# over animated limbs. The original bones and weights are untouched.
 	var ax := absf(v.x)
@@ -236,24 +236,55 @@ static func tailored_vertex(v: Vector3, normal: Vector3, style: int, goalkeeper:
 	var shirt_amount := 0.023 if street else 0.012
 	if goalkeeper:
 		shirt_amount = 0.020
+	elif outfit == Looks.OUTFIT_STREET_TEE:
+		shirt_amount = 0.028
+	elif outfit == Looks.OUTFIT_STREET_TANK:
+		shirt_amount = 0.011
+	elif outfit == Looks.OUTFIT_STREET_LOOSE:
+		shirt_amount = 0.041
+	elif outfit == Looks.OUTFIT_COURT_PANEL:
+		shirt_amount = 0.017
 	# Loose jersey, smoothly blended at the collar, sleeves and waist.
 	var torso := smoothstep(0.96, 1.04, v.y) * (1.0 - smoothstep(1.43, 1.50, v.y))
 	torso *= 1.0 - smoothstep(0.39, 0.47, ax)
 	# The speed outfit is more fitted; the other two have roomier shorts.
 	var shorts_end := 0.60 if street and style != 1 else 0.66
+	if outfit == Looks.OUTFIT_STREET_LOOSE:
+		shorts_end = 0.53
+	elif outfit == Looks.OUTFIT_STREET_TANK:
+		shorts_end = 0.70
+	elif outfit == Looks.OUTFIT_STREET_TEE:
+		shorts_end = 0.60
 	var leg := smoothstep(shorts_end, shorts_end + 0.055, v.y) * (1.0 - smoothstep(0.91, 0.99, v.y))
 	leg *= 1.0 - smoothstep(0.28, 0.34, ax)
 	var leg_amount := 0.025 if street and style != 1 else 0.014
+	if outfit == Looks.OUTFIT_STREET_LOOSE:
+		leg_amount = 0.037
+	elif outfit == Looks.OUTFIT_STREET_TANK:
+		leg_amount = 0.012
 	# Slightly thicker sneakers, without modifying the ground-contact height.
 	var shoe := (1.0 - smoothstep(0.06, 0.11, v.y)) * smoothstep(-0.006, 0.025, v.y)
-	var result := v + normal * (torso * shirt_amount + leg * leg_amount)
-	result.x += normal.x * shoe * 0.013
-	result.z += normal.z * shoe * 0.018
+	var sleeve := smoothstep(0.35, 0.42, ax) * (1.0 - smoothstep(0.51, 0.55, ax))
+	sleeve *= smoothstep(1.18, 1.25, v.y) * (1.0 - smoothstep(1.49, 1.55, v.y))
+	var sleeve_amount := 0.0
+	if outfit == Looks.OUTFIT_STREET_TEE:
+		sleeve_amount = 0.015
+	elif outfit == Looks.OUTFIT_STREET_LOOSE:
+		sleeve_amount = 0.027
+	elif outfit == Looks.OUTFIT_COURT_PANEL or outfit == Looks.OUTFIT_KEEPER:
+		sleeve_amount = 0.010
+	var result := v + normal * (torso * shirt_amount + leg * leg_amount + sleeve * sleeve_amount)
+	var sneaker := 1.35 if Looks.is_street_outfit(outfit) else 1.0
+	result.x += normal.x * shoe * 0.013 * sneaker
+	result.z += normal.z * shoe * 0.018 * sneaker
 	return result
 
 
-static func body_mesh(src: ArrayMesh, style: int = -1, goalkeeper: bool = false) -> ArrayMesh:
-	var key := "%d_%d" % [style, int(goalkeeper)]
+static func body_mesh(src: ArrayMesh, style: int = -1, goalkeeper: bool = false, outfit: int = Looks.OUTFIT_LEGACY) -> ArrayMesh:
+	# Explicit outfits determine their own cut; power colours only affect
+	# the material. Each imported source/fit has a single shared mesh.
+	var geometry_style := style if outfit == Looks.OUTFIT_LEGACY else (0 if Looks.is_street_outfit(outfit) else -1)
+	var key := "%d_%d_%d_%d" % [src.get_instance_id(), geometry_style, int(goalkeeper), outfit]
 	if _tailored_meshes.has(key):
 		return _tailored_meshes[key]
 	var out := ArrayMesh.new()
@@ -273,7 +304,7 @@ static func body_mesh(src: ArrayMesh, style: int = -1, goalkeeper: bool = false)
 			cols[i] = Color(float(region_of(v)) / 8.0, clampf(v.z / 0.4 + 0.5, 0.0, 1.0), clampf(v.x / 2.0 + 0.5, 0.0, 1.0), 1.0)
 			uv2[i] = Vector2(v.y, absf(v.x))
 			if normals.size() == verts.size():
-				fitted[i] = tailored_vertex(v, normals[i], style, goalkeeper)
+				fitted[i] = tailored_vertex(v, normals[i], geometry_style, goalkeeper, outfit)
 		arr[Mesh.ARRAY_VERTEX] = fitted
 		arr[Mesh.ARRAY_COLOR] = cols
 		arr[Mesh.ARRAY_TEX_UV2] = uv2
@@ -290,7 +321,7 @@ static func body_mesh(src: ArrayMesh, style: int = -1, goalkeeper: bool = false)
 	return out
 
 
-static func body_material(shirt: Color, shorts: Color, socks: Color, skin: Color, gloves: bool, street_style: int = -1, accent: Color = Color.WHITE, low_detail: bool = false) -> ShaderMaterial:
+static func body_material(shirt: Color, shorts: Color, socks: Color, skin: Color, gloves: bool, street_style: int = -1, accent: Color = Color.WHITE, low_detail: bool = false, outfit: int = Looks.OUTFIT_LEGACY, shoes: Color = Color("252a32")) -> ShaderMaterial:
 	if _body_shader == null:
 		_body_shader = Shader.new()
 		_body_shader.code = """
@@ -304,6 +335,8 @@ uniform vec3 shorts : source_color = vec3(1.0);
 uniform vec3 socks : source_color = vec3(0.8, 0.1, 0.1);
 uniform float gloves = 0.0;
 uniform int street_style = -1;
+uniform int outfit = -1;
+uniform vec3 shoe_tone : source_color = vec3(0.15, 0.16, 0.19);
 uniform vec3 ability_accent : source_color = vec3(1.0);
 uniform float ability_active = 0.0;
 uniform bool low_detail = false;
@@ -322,6 +355,24 @@ int region_of(float y, float ax) {
 }
 void fragment() {
 	int region = region_of(bind.x, bind.y);
+	float y = bind.x;
+	float ax = bind.y;
+	float sx = bind_signed.x;
+	bool casual = outfit >= 3;
+	// Refine the original region boundaries for each cut. All coordinates
+	// remain in bind space, so the sleeves and hems follow the skinning.
+	if (casual) {
+		float hem_y = outfit == 5 ? 0.53 : (outfit == 4 ? 0.70 : 0.60);
+		if ((region == 0 || region == 2) && y > 0.46 && y < 0.98 && ax < 0.30) {
+			region = y >= hem_y ? 2 : 0;
+		}
+		if (y > 1.20 && y < 1.53 && ax > 0.35 && ax < 0.71) {
+			float sleeve_edge = outfit == 4 ? 0.405 : (outfit == 5 ? 0.56 : 0.51);
+			region = ax < sleeve_edge ? 1 : 0;
+		}
+	} else if (outfit == 2 && y > 1.18 && y < 1.56 && ax > 0.40 && ax < 0.715) {
+		region = 1;
+	}
 	vec3 tex = texture(albedo_tex, UV).rgb;
 	float lum = dot(tex, vec3(0.299, 0.587, 0.114));
 	float shade = clamp(lum / 0.28, 0.6, 1.35);
@@ -342,26 +393,25 @@ void fragment() {
 	else if (region == 5 && gloves > 0.5) { c = vec3(0.92); rough = 0.7; }
 	if (street_style >= 0 && gloves < 0.5) {
 		// All variants keep the original skinning, mesh, texture and team shirt.
-		float y = bind.x;
-		float ax = bind.y;
-		// Street sneakers, short socks and longer shorts.
-		if (region == 3 && y > 0.19) {
+		// Short socks vary with the outfit; the old style remains supported.
+		float sock_limit = outfit == 4 ? 0.135 : (outfit == 5 ? 0.23 : 0.19);
+		if (region == 3 && y > sock_limit) {
 			c = skin_tone * shade;
 			if (!low_detail) {
 				rough = texture(rough_tex, UV).r;
 				nm = texture(normal_tex, UV).rgb;
 			}
 		} else if (region == 4) {
-			c = mix(vec3(0.055), ability_accent, step(0.038, y) * 0.75);
+			c = mix(casual ? shoe_tone : vec3(0.055), ability_accent, step(0.038, y) * (casual ? 0.16 : 0.75));
 			accent_mask = step(0.038, y);
 			rough = 0.65;
-		} else if (region == 0 && y > 0.57 && y < 0.66 && ax < 0.30) {
+		} else if (outfit < 0 && region == 0 && y > 0.57 && y < 0.66 && ax < 0.30) {
 			c = shorts * weave;
 			rough = 0.8;
 			nm = vec3(0.5, 0.5, 1.0);
 		}
 		// Different jersey trim patterns (strength / speed / fire).
-		if (region == 1) {
+		if (region == 1 && outfit < 0) {
 			float stripe = 0.0;
 			if (street_style == 0) {
 				stripe = step(0.31, ax) * step(ax, 0.39);
@@ -376,7 +426,7 @@ void fragment() {
 		}
 		// Wraps / wristbands follow the skinned arms rather than a rigid attachment.
 		if (y > 1.18 && y < 1.59 && ax > 0.66 && ax < 0.725) {
-			c = mix(vec3(0.12), ability_accent, 0.84) * weave;
+			c = mix(vec3(0.12), ability_accent, casual ? 0.28 : 0.84) * weave;
 			rough = 0.85;
 			nm = vec3(0.5, 0.5, 1.0);
 			accent_mask = 1.0;
@@ -384,11 +434,8 @@ void fragment() {
 	}
 	// Tailored, original sportswear. Detail follows the bind coordinates
 	// instead of a screen-space texture or a rigid attachment.
-	float y = bind.x;
-	float ax = bind.y;
-	float sx = bind_signed.x;
 	float front = smoothstep(0.015, 0.06, bind_signed.y);
-	if (region == 1) {
+	if (region == 1 && !casual) {
 		// Contrast panels, collar, cuffs and stitched hem.
 		float collar_y = 1.475 - 0.032 * (1.0 - smoothstep(0.0, 0.115, ax)) * front;
 		float collar = (1.0 - smoothstep(0.012, 0.025, abs(y - collar_y))) * (1.0 - smoothstep(0.105, 0.15, ax));
@@ -402,6 +449,13 @@ void fragment() {
 			float shoulder = smoothstep(1.395, 1.42, y) * smoothstep(0.15, 0.21, ax);
 			c = mix(c, mix(shirt, shorts, 0.5), shoulder * 0.7);
 		}
+		if (outfit == 1) {
+			float panel = smoothstep(0.12, 0.15, ax) * (1.0 - smoothstep(0.22, 0.25, ax));
+			c = mix(c, mix(shirt, shorts, 0.58), panel * 0.80);
+		} else if (outfit == 2) {
+			float elbow = smoothstep(0.48, 0.51, ax) * (1.0 - smoothstep(0.65, 0.69, ax));
+			c = mix(c, shirt * 0.45, elbow * 0.74);
+		}
 		// Small original club patch; the other side has a geometric mark.
 		vec2 chest = vec2((sx - 0.105) / 0.038, (y - 1.345) / 0.045);
 		float patch = (1.0 - smoothstep(0.88, 1.0, length(chest))) * front;
@@ -412,19 +466,53 @@ void fragment() {
 			(1.0 - smoothstep(0.026, 0.034, abs(y - 1.345))) * front;
 		c = mix(c, vec3(0.93, 0.93, 0.88), brand_mark * 0.8);
 	}
-	if (region == 2 || (street_style >= 0 && region == 0 && y > 0.60 && y < 0.66 && ax < 0.30)) {
-		float stripe = smoothstep(0.242, 0.255, ax) * (1.0 - smoothstep(0.282, 0.30, ax));
-		c = mix(c, mix(shirt, vec3(0.94), 0.18), stripe * 0.9);
+	if (region == 1 && casual) {
+		// Casual shirt graphics: no club badges, no uniform-looking crests.
+		// Keep the dominant shirt colour readable for both teams.
+		vec3 trim = mix(shirt * 0.42, shorts, 0.30);
+		float collar_y = 1.465 - 0.038 * (1.0 - smoothstep(0.0, 0.12, ax)) * front;
+		float collar = (1.0 - smoothstep(0.010, 0.022, abs(y - collar_y))) * (1.0 - smoothstep(0.12, 0.16, ax));
+		float sleeve_edge = outfit == 4 ? 0.405 : (outfit == 5 ? 0.56 : 0.51);
+		float cuff = smoothstep(sleeve_edge - 0.022, sleeve_edge - 0.012, ax);
+		float hem = (1.0 - smoothstep(0.012, 0.023, abs(y - 0.995))) * (1.0 - smoothstep(0.28, 0.35, ax));
+		c = mix(c, trim, max(collar, max(cuff, hem)) * 0.80);
+		if (outfit == 3) {
+			float band = smoothstep(1.24, 1.26, y) * (1.0 - smoothstep(1.29, 1.31, y));
+			c = mix(c, mix(shirt, shorts, 0.38), band * front * 0.72);
+		} else if (outfit == 4) {
+			float arm_trim = smoothstep(0.26, 0.30, ax) * smoothstep(1.26, 1.36, y);
+			c = mix(c, trim, arm_trim * 0.65);
+		} else {
+			float pocket = (1.0 - smoothstep(0.035, 0.045, abs(sx - 0.14))) * (1.0 - smoothstep(0.035, 0.048, abs(y - 1.29))) * front;
+			c = mix(c, shirt * 0.76, pocket * 0.80);
+		}
+		float seam = max(collar, cuff);
+		accent_mask = max(accent_mask, seam * 0.8);
+		c = mix(c, ability_accent, seam * ability_active * 0.28);
 	}
-	if (region == 3 && (street_style < 0 || y < 0.19)) {
+	if (region == 2 || (outfit < 0 && street_style >= 0 && region == 0 && y > 0.60 && y < 0.66 && ax < 0.30)) {
+		float stripe = smoothstep(0.242, 0.255, ax) * (1.0 - smoothstep(0.282, 0.30, ax));
+		c = mix(c, mix(shirt, vec3(0.94), 0.18), stripe * (casual ? 0.35 : 0.9));
+		if (casual) {
+			float short_hem = outfit == 5 ? 0.545 : (outfit == 4 ? 0.715 : 0.615);
+			float edge = 1.0 - smoothstep(0.01, 0.02, abs(y - short_hem));
+			c = mix(c, shorts * 0.66, edge * 0.65);
+		}
+	}
+	float sock_edge = outfit == 4 ? 0.135 : (outfit == 5 ? 0.23 : 0.19);
+	if (region == 3 && (street_style < 0 || y < sock_edge)) {
 		float sock_top = 0.44;
-		if (street_style >= 0) { sock_top = 0.176; }
+		if (street_style >= 0) { sock_top = sock_edge - 0.014; }
 		float stripe = 1.0 - smoothstep(0.012, 0.019, abs(y - sock_top));
 		c = mix(c, shorts, stripe * 0.9);
 	}
 	if (region == 4) {
+		if (outfit >= 0 && !casual) {
+			c = shoe_tone;
+		}
 		float sole = 1.0 - smoothstep(0.018, 0.032, y);
-		c = mix(c, vec3(0.78, 0.80, 0.78), sole);
+		vec3 sole_color = casual ? vec3(0.82, 0.81, 0.76) : vec3(0.20, 0.22, 0.25);
+		c = mix(c, outfit < 0 ? vec3(0.78, 0.80, 0.78) : sole_color, sole);
 		float lace_zone = smoothstep(0.035, 0.045, y) * (1.0 - smoothstep(0.075, 0.085, y));
 		float lace = 1.0 - smoothstep(0.16, 0.29, abs(fract(bind_signed.y * 57.0) - 0.5));
 		c = mix(c, vec3(0.70, 0.73, 0.73), lace_zone * lace * 0.48);
@@ -447,6 +535,8 @@ void fragment() {
 	m.set_shader_parameter("socks", socks)
 	m.set_shader_parameter("gloves", 1.0 if gloves else 0.0)
 	m.set_shader_parameter("street_style", street_style if not gloves else -1)
+	m.set_shader_parameter("outfit", outfit)
+	m.set_shader_parameter("shoe_tone", shoes)
 	m.set_shader_parameter("ability_accent", accent)
 	m.set_shader_parameter("ability_active", 0.0)
 	m.set_shader_parameter("low_detail", low_detail)

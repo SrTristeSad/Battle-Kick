@@ -143,7 +143,8 @@ func _ready() -> void:
 			continue
 		var k: Array = kits[p.team]
 		var style := p.power_kind if sim.field_type == C.FIELD_STREET else -1
-		v.build(k[0], k[1], p.data, k[2] if p.is_gk() else Color(0, 0, 0, 0), style)
+		var outfit := Looks.outfit_for(sim.field_type, p.team, p.slot, p.is_gk())
+		v.build(k[0], k[1], p.data, k[2] if p.is_gk() else Color(0, 0, 0, 0), style, outfit)
 		if sim.street_combat:
 			v.build_power_fx(p.power_kind, sim.field_type == C.FIELD_STREET)
 		v.team_color = k[0]

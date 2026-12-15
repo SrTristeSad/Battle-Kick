@@ -110,6 +110,9 @@ const CONTROL_BRAKE_MUL := 1.45
 const CONTROL_TURN_MUL := 1.30
 const CARRY_SPEED_MUL := 0.84     # running with the ball is clearly slower than the pass
 const CONTROL_DIST := 0.72
+# A small reception margin for an intended human teammate, only after
+# ordinary physical interception candidates have been considered.
+const CONTROL_PASS_RECEIVE_MARGIN := 0.12
 const CONTROL_MAX_Y := 0.9
 const DRIBBLE_OFFSET := 0.58
 const COURT_DRIBBLE_RUN := 0.75
@@ -205,6 +208,9 @@ const SHOT_MAX := 30.0
 const SHOT_CHARGE_TIME := 0.5
 const PASS_MIN := 11.0
 const PASS_MAX := 24.0
+const CONTROL_PASS_LEAD_TIME := 1.15
+const CONTROL_PASS_LEAD_COURT := 3.5
+const CONTROL_PASS_LEAD_STREET := 2.2
 const LOB_SPEED_H := 13.0
 const LOB_ARRIVE_Y := 0.9      # a lob drops to chest height at the receiver
 const CHEST_MAX_Y := 1.55      # the intended receiver can control a dropping ball up to here

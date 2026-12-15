@@ -723,6 +723,7 @@ func _human_control(h: Dictionary, dt: float) -> void:
 			if p.state != C.ST_RUN:
 				return
 		if inp.attack_pressed and not p.blocking and try_combat_attack(p):
+			p.charge_t = -1.0
 			return
 	var has_ball := ball.owner == p.index
 	var mv := inp.move.limit_length(1.0)
@@ -743,6 +744,10 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	p.steer_controlled(mv * p.max_speed() * mul, dt)
 	var dir := human_pass_direction(p, mv)
 	if has_ball:
+		# A different football action cancels any unfinished shot; otherwise a
+		# simultaneous button release could replace a pass during its wind-up.
+		if inp.pass_pressed or inp.lob_pressed or inp.aerial_pressed:
+			p.charge_t = -1.0
 		if inp.pass_pressed:
 			var t := choose_pass_target(p, dir)
 			if t >= 0:
@@ -760,9 +765,10 @@ func _human_control(h: Dictionary, dt: float) -> void:
 		elif inp.shoot_pressed:
 			p.charge_t = 0.0
 		if p.charge_t >= 0.0 and ball.owner == p.index:
-			p.charge_t += dt
-			if not inp.shoot_held or p.charge_t >= C.SHOT_CHARGE_TIME:
-				shoot(p, mv, minf(p.charge_t / C.SHOT_CHARGE_TIME, 1.0))
+			# Saturate the meter but let the human choose when to shoot.
+			p.charge_t = minf(p.charge_t + dt, C.SHOT_CHARGE_TIME)
+			if not inp.shoot_held:
+				shoot(p, mv, p.charge_t / C.SHOT_CHARGE_TIME)
 				p.charge_t = -1.0
 		return
 	p.charge_t = -1.0
@@ -983,19 +989,46 @@ func _register_shot(p: SimPlayer) -> void:
 		p.anim = 1
 
 
+func ground_pass_speed(distance: float) -> float:
+	if field_type == C.FIELD_STREET:
+		return clampf(C.STREET_PASS_MIN + distance * 0.75, C.STREET_PASS_MIN, C.STREET_PASS_MAX)
+	return clampf(C.PASS_MIN + distance * 0.75, C.PASS_MIN, C.PASS_MAX)
+
+
+func controlled_pass_aim(from: Vector2, receiver_pos: Vector2, receiver_vel: Vector2, windup: float = 0.0) -> Vector2:
+	# Estimate the arrival time using the actual pass speed and the surface
+	# friction. A bounded lead avoids sending the ball far past the receiver
+	# when auto-switch hands control to a human who may change direction.
+	var aim := receiver_pos
+	var max_lead := C.CONTROL_PASS_LEAD_STREET if field_type == C.FIELD_STREET else C.CONTROL_PASS_LEAD_COURT
+	for i in 3:
+		var distance := from.distance_to(aim)
+		var speed := ground_pass_speed(distance)
+		var decel := ball.roll_decel() + C.BALL_AIR_DRAG * speed
+		var arrival_speed := sqrt(maxf(0.0, speed * speed - 2.0 * decel * distance))
+		var travel := 2.0 * distance / maxf(speed + arrival_speed, 0.1)
+		var lead_time := clampf(travel + maxf(windup, 0.0), 0.0, C.CONTROL_PASS_LEAD_TIME)
+		aim = receiver_pos + (receiver_vel * lead_time * 0.85).limit_length(max_lead)
+		aim.x = clampf(aim.x, -half_length() + 0.6, half_length() - 0.6)
+		aim.y = clampf(aim.y, -half_width() + 0.6, half_width() - 0.6)
+	return aim
+
+
 func pass_to(p: SimPlayer, q: SimPlayer, first_time: bool = false) -> void:
 	var from := ball_flat()
 	var lead_t := from.distance_to(q.pos) / (12.0 if field_type == C.FIELD_STREET else 15.0)
 	var aim := q.pos + q.vel * lead_t * 0.85
+	if p.human >= 0:
+		var windup := C.KICK_WINDUP if not first_time and ball.owner == p.index and p.state == C.ST_RUN else 0.0
+		aim = controlled_pass_aim(from, q.pos, q.vel, windup)
 	aim.x = clampf(aim.x, -half_length() + 0.6, half_length() - 0.6)
 	aim.y = clampf(aim.y, -half_width() + 0.6, half_width() - 0.6)
 	var d := aim - from
 	var dist := d.length()
-	var speed := clampf(C.PASS_MIN + dist * 0.75, C.PASS_MIN, C.PASS_MAX)
+	var speed := ground_pass_speed(dist)
 	var sigma := lerpf(7.0, 1.4, C.stat01(p.data.stat("pas")))
 	var lift := 0.4
 	if field_type == C.FIELD_STREET:
-		speed = clampf(C.STREET_PASS_MIN + dist * 0.75, C.STREET_PASS_MIN, C.STREET_PASS_MAX)
 		sigma *= 0.68
 		lift = 0.14
 	if first_time:
@@ -1104,7 +1137,7 @@ func choose_pass_target(p: SimPlayer, dir: Vector2, prefer_forward: bool = false
 		var q := sq as SimPlayer
 		if q.index == p.index:
 			continue
-		if field_type == C.FIELD_STREET and not q.can_act():
+		if (field_type == C.FIELD_STREET or p.human >= 0) and not q.can_act():
 			continue
 		var to := q.pos - p.pos
 		var dist := to.length()
@@ -1356,6 +1389,24 @@ func _keep_ball_with_owner() -> void:
 
 # ------------------------------------------------------------------ ball contests
 
+func _assisted_receiver() -> SimPlayer:
+	# Only a genuine live directed ground pass qualifies. No help for shots,
+	# deflections, opponents, inactive athletes or a stale pass marker.
+	if phase != C.PH_PLAY or shot_live or pass_t <= 0.0 or ball.owner >= 0 or ball.pos.y > C.CONTROL_MAX_Y:
+		return null
+	if pass_target < 0 or pass_target >= players.size() or pass_from < 0 or pass_from >= players.size():
+		return null
+	if visual_pass_touch != touch_id or visual_pass_target != pass_target or visual_pass_from != pass_from or ball.last_touch != pass_from:
+		return null
+	var p := players[pass_target] as SimPlayer
+	var passer := players[pass_from] as SimPlayer
+	if p.human < 0 or p.team != passer.team or not p.can_act() or not p.can_touch() or p.is_gk():
+		return null
+	if p.pos.distance_to(ball_flat()) >= C.CONTROL_DIST + C.CONTROL_PASS_RECEIVE_MARGIN:
+		return null
+	return p
+
+
 func _acquire() -> void:
 	if ball.owner >= 0:
 		return
@@ -1377,6 +1428,9 @@ func _acquire() -> void:
 		if d < C.CONTROL_DIST and d < bd:
 			bd = d
 			best = p
+	if best == null:
+		# Ordinary interception always takes precedence over the small assist.
+		best = _assisted_receiver()
 	if best == null:
 		return
 	var p := best

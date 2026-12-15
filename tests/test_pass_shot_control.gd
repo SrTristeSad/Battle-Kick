@@ -1,0 +1,141 @@
+extends RefCounted
+var runner
+
+
+func _sim(field: int) -> MatchSim:
+	var pair := TeamFactory.quick_pair(619)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"field_type": field, "street_combat": true, "traffic": false, "humans": [{"id": 0, "team": 0}]})
+	sim.phase = C.PH_PLAY
+	for obj in sim.players:
+		var p := obj as SimPlayer
+		p.pos = Vector2(-8, -3)
+		p.vel = Vector2.ZERO
+		p.human = -1
+		p.set_state(C.ST_RUN, 0.0)
+		p.touch_cd = 0.0
+		p.facing = Vector2.RIGHT
+	sim.humans[0]["player"] = -1
+	sim._give_control(sim.humans[0], sim.players[1])
+	(sim.players[1] as SimPlayer).pos = Vector2.ZERO
+	(sim.players[2] as SimPlayer).pos = Vector2(4, 0)
+	return sim
+
+
+func test_charge_holds_at_maximum_until_release() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var h: Dictionary = sim.humans[0]
+		sim.ball.owner = p.index
+		sim.ball.pos = C.v3(Vector2(0.5, 0), C.BALL_R)
+		var inp := InputFrame.new()
+		inp.shoot_pressed = true
+		inp.shoot_held = true
+		h["input"] = inp
+		for i in 60:
+			sim._human_control(h, C.TICK)
+			inp.shoot_pressed = false
+		runner.check(p.state == C.ST_RUN and is_equal_approx(p.charge_t, C.SHOT_CHARGE_TIME), "full charge remains held")
+		runner.check(sim.ball.owner == p.index and sim.stats[p.team]["shots"] == 0, "no premature shot")
+		inp.shoot_held = false
+		inp.shoot_released = true
+		sim._human_control(h, C.TICK)
+		runner.check(p.state == C.ST_KICK and p.pending_kind == "shot" and p.charge_t < 0.0, "release starts shot windup")
+		sim._human_control(h, C.TICK)
+		runner.check(sim.stats[p.team]["shots"] == 1, "single shot only")
+
+
+func test_tap_shoot_and_pass_cancels_charge() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var h: Dictionary = sim.humans[0]
+		sim.ball.owner = p.index
+		sim.ball.pos = C.v3(Vector2(0.5, 0), C.BALL_R)
+		var inp := InputFrame.new()
+		inp.shoot_pressed = true
+		inp.shoot_released = true
+		h["input"] = inp
+		sim._human_control(h, C.TICK)
+		runner.check(p.pending_kind == "shot", "tap still shoots")
+		p.set_state(C.ST_RUN, 0.0)
+		p.charge_t = 0.4
+		inp = InputFrame.new()
+		inp.pass_pressed = true
+		inp.shoot_released = true
+		h["input"] = inp
+		sim._human_control(h, C.TICK)
+		runner.check(p.pending_kind == "pass" and p.charge_t < 0.0, "pass wins over release of old charge")
+		runner.check(sim.stats[p.team]["shots"] == 1, "cancelled charge does not count as shot")
+
+
+func test_pass_prediction_uses_surface_and_limits_lead() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var receiver := Vector2(4, 0)
+		runner.check(sim.controlled_pass_aim(Vector2.ZERO, receiver, Vector2.ZERO).is_equal_approx(receiver), "stationary receiver keeps aim")
+		var aim := sim.controlled_pass_aim(Vector2.ZERO, receiver, Vector2(0, 3), C.KICK_WINDUP)
+		runner.check(aim.y > 0.0, "moving receiver gets lead")
+		var limit := C.CONTROL_PASS_LEAD_STREET if field == C.FIELD_STREET else C.CONTROL_PASS_LEAD_COURT
+		runner.check(sim.controlled_pass_aim(Vector2.ZERO, receiver, Vector2(0, 100)).distance_to(receiver) <= limit + 0.001, "lead bounded")
+		aim = sim.controlled_pass_aim(Vector2.ZERO, Vector2(4, sim.half_width() - 0.7), Vector2(0, 8))
+		runner.check(aim.y <= sim.half_width() - 0.6 + 0.001, "pass stays in play")
+	var street := _sim(C.FIELD_STREET)
+	street.ball.surface_type = C.SURFACE_ASPHALT
+	var asphalt := street.controlled_pass_aim(Vector2.ZERO, Vector2(4, 0), Vector2(0, 2))
+	street.ball.surface_type = C.SURFACE_DIRT
+	var dirt := street.controlled_pass_aim(Vector2.ZERO, Vector2(4, 0), Vector2(0, 2))
+	runner.check(dirt.y > asphalt.y, "slower surface predicts longer arrival")
+
+
+func _incoming(field: int) -> MatchSim:
+	var sim := _sim(field)
+	var q := sim.players[2] as SimPlayer
+	sim._give_control(sim.humans[0], q)
+	q.pos = Vector2.ZERO
+	sim.ball.owner = -1
+	sim.ball.last_touch = 1
+	sim.ball.pos = C.v3(Vector2(C.CONTROL_DIST + 0.05, 0), C.BALL_R)
+	sim.ball.vel = Vector3(-5, 0, 0)
+	sim.pass_from = 1
+	sim.pass_target = q.index
+	sim.pass_t = 2.0
+	sim.visual_pass_from = 1
+	sim.visual_pass_target = q.index
+	sim.visual_pass_touch = sim.touch_id
+	sim.shot_live = false
+	return sim
+
+
+func test_reception_assist_and_interception_priority() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _incoming(field)
+		sim._acquire()
+		runner.check(sim.ball.owner == 2, "small margin helps intended human receiver")
+		sim = _incoming(field)
+		var rival := sim.players[7] as SimPlayer
+		rival.pos = sim.ball_flat()
+		sim._acquire()
+		runner.check(sim.ball.owner == rival.index, "ordinary defender contact takes precedence")
+		sim = _incoming(field)
+		sim.touch_id += 1
+		sim._acquire()
+		runner.check(sim.ball.owner < 0, "stale pass cannot trigger assist")
+		sim = _incoming(field)
+		sim.shot_live = true
+		sim._acquire()
+		runner.check(sim.ball.owner < 0, "shots cannot use reception assist")
+		sim = _incoming(field)
+		sim.ball.pos.x = C.CONTROL_DIST + C.CONTROL_PASS_RECEIVE_MARGIN + 0.03
+		sim._acquire()
+		runner.check(sim.ball.owner < 0, "cannot attract a distant ball")
+
+
+func test_human_court_pass_ignores_down_player() -> void:
+	var sim := _sim(C.FIELD_COURT)
+	var p := sim.players[1] as SimPlayer
+	var q := sim.players[2] as SimPlayer
+	runner.check(sim.choose_pass_target(p, Vector2.RIGHT) == q.index, "standing teammate eligible")
+	q.set_state(C.ST_DOWN, 1.0)
+	runner.check(sim.choose_pass_target(p, Vector2.RIGHT) == -1, "unavailable teammate excluded")

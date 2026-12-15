@@ -27,7 +27,10 @@ func _ready() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(right)
 	_fixture_panel(left)
-	# secondary destinations in a compact 2×2 grid under the fixture card
+	var objective_status := UiTheme.label("Metas da temporada: %d/%d · Troféus: %d/%d" % [CareerAwards.completed_goals(c).size(), CareerAwards.goals(c).size(), c.achievements.size(), CareerAwards.TROPHIES.size()], 17, UiTheme.ACCENT2)
+	objective_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(objective_status)
+	# Secondary destinations in a compact grid under the fixture card
 	var nav := GridContainer.new()
 	nav.columns = 2
 	nav.add_theme_constant_override("h_separation", 10)
@@ -42,6 +45,7 @@ func _ready() -> void:
 		["Destaques", func(): Game.show_menu(LeadersScreen.new())],
 		["Histórico", func(): Game.show_menu(HistoryScreen.new())],
 		["Calendário", func(): Game.show_menu(CareerCalendar.new())],
+		["Metas e troféus", func(): Game.show_menu(CareerGoalsScreen.new())],
 	]
 	for l: Array in links:
 		var nb := UiTheme.button(l[0], l[1], 195)

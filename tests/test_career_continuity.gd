@@ -64,7 +64,7 @@ func test_stale_callbacks_and_invalid_scores_cannot_advance_career() -> void:
 	runner.check(c.matchday == 0 and c.rng.state == before, "cannot skip real user match")
 	_record(c, 3, 1, token)
 	var after := c.rng.state
-	var count := (c.user().players[1] as PlayerData).season["apps"]
+	var count := int((c.user().players[1] as PlayerData).season["apps"])
 	runner.check(_record(c, 3, 1).is_empty(), "pending upgrade blocks subsequent match")
 	c.confirm_upgrades([])
 	runner.check(_record(c, 3, 1, token).is_empty(), "duplicate callback with old token rejected")

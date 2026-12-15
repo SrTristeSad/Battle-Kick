@@ -18,6 +18,10 @@ func _ready() -> void:
 	var sc: Array = s.get("score", [0, 0])
 	base("Fim de jogo", "%s %d - %d %s" % [c.team(s.get("home", 0)).name, sc[0], sc[1], c.team(s.get("away", 0)).name], 1100.0)
 	content.add_child(UiTheme.label("Desempenho: %.1f   →   evolução +%d" % [float(s.get("points", 0.0)), level], 26, UiTheme.ACCENT2))
+	for id in s.get("new_objectives", []):
+		content.add_child(UiTheme.label("Medalha da temporada: " + CareerAwards.goal_title(str(id)), 19, Color("86d9a6")))
+	for id in s.get("new_achievements", []):
+		content.add_child(UiTheme.label("Novo troféu: " + CareerAwards.trophy_title(str(id)), 19, UiTheme.ACCENT2))
 	var expl := UiTheme.label("Escolha um atributo por jogador.", 18, UiTheme.MUTED)
 	expl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(expl)

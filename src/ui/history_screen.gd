@@ -14,6 +14,8 @@ func _ready() -> void:
 			_ord(int(h["user_pos"])), Career.localized_playoff(str(h["user_playoff"]))]
 		if h.has("next_div") and int(h["next_div"]) != int(h["user_div"]):
 			line += " · " + ("Promovido" if int(h["next_div"]) < int(h["user_div"]) else "Rebaixado") + " à " + Career.div_name(int(h["next_div"]))
+		if h.has("objectives"):
+			line += " · %d medalhas" % int(h.get("medals", 0))
 		var l := UiTheme.label(line, 20, UiTheme.ACCENT2 if int(h["champion"]) == c.user_team else UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		content.add_child(l)

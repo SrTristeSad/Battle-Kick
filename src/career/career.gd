@@ -27,6 +27,7 @@ var history: Array = []
 var opts := {"length": 180.0, "difficulty": 1, "devices": ["kb1"], "auto_upgrade": false, "roleplay": false}
 var last_summary := {}          # set after each user match (for the upgrade screen)
 var pending_summary := false     # persisted until the earned upgrade is confirmed
+var achievements := {}           # permanent trophy id -> first proven season
 var news: Array = []            # end-of-season lines
 
 
@@ -364,6 +365,7 @@ func record_user_match(result: Dictionary, expected_token: String = "") -> Dicti
 		return {}
 	var h: int = fx[0]
 	var a: int = fx[1]
+	var previous_goals := CareerAwards.completed_goals(self)
 	var raw_score: Variant = result.get("score", [])
 	var aborted := bool(result.get("aborted", false))
 	if not aborted:
@@ -411,6 +413,8 @@ func record_user_match(result: Dictionary, expected_token: String = "") -> Dicti
 		_finish_league_round()
 	else:
 		_finish_playoff_stage([h, a, gh, ga])
+	summary["new_objectives"] = CareerAwards.new_goals(self, previous_goals)
+	summary["new_achievements"] = CareerAwards.refresh(self)
 	last_summary = summary
 	pending_summary = true
 	return summary
@@ -423,6 +427,7 @@ func skip_without_user() -> void:
 		return
 	if phase == "playoffs":
 		_finish_playoff_stage([])
+		CareerAwards.refresh(self)
 
 
 func _finish_league_round() -> void:
@@ -525,6 +530,8 @@ func _end_season() -> void:
 			if tid == user_team:
 				news.append("Rebaixado à %s." % div_name(d + 1))
 	entry["next_div"] = user_div()
+	CareerAwards.archive_season(self, entry)
+	news.append("Metas da temporada: %d/%d medalhas." % [int(entry["medals"]), entry["objectives"].size()])
 	_ai_offseason()
 
 
@@ -662,11 +669,12 @@ func to_dict() -> Dictionary:
 			o[str(k)] = table[d][k]
 		tbl.append(o)
 	return {
-		"version": 2, "seed": seed, "rng_state": str(rng.state), "teams": ts, "divisions": divisions,
+		"version": 3, "seed": seed, "rng_state": str(rng.state), "teams": ts, "divisions": divisions,
 		"user_team": user_team, "season": season, "phase": phase, "round": matchday, "stage": stage,
 		"fixtures": fixtures, "results": results, "table": tbl, "playoffs": playoffs,
 		"history": history, "opts": opts, "news": news,
 		"last_summary": last_summary.duplicate(true), "pending_summary": pending_summary,
+		"achievements": achievements.duplicate(),
 	}
 
 
@@ -698,7 +706,7 @@ static func from_dict(d: Dictionary) -> Career:
 	c.playoffs = []
 	for po in d["playoffs"]:
 		c.playoffs.append({"seeds": _int_nested(po["seeds"]), "stages": _int_nested(po["stages"])})
-	c.history = d.get("history", [])
+	c.history = d.get("history", []).duplicate(true)
 	for k in d.get("opts", {}):
 		c.opts[k] = d["opts"][k]
 	c.news = d.get("news", [])
@@ -707,6 +715,7 @@ static func from_dict(d: Dictionary) -> Career:
 	# Version 1 never persisted pending upgrades. Do not invent rewards
 	# when reopening an old save or reapply any already spent attributes.
 	c.pending_summary = bool(d.get("pending_summary", false)) and not c.last_summary.is_empty()
+	CareerAwards.restore(c, d.get("achievements", {}))
 	return c
 
 

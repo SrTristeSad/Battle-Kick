@@ -279,6 +279,7 @@ func start_kickoff(team: int) -> void:
 		sp.charge_t = -1.0
 		sp.ai_run_dir = Vector2.ZERO
 		sp.clear_combat_read()
+		sp.clear_footwork()
 		sp.gk_read_touch = -1
 		sp.gk_read_tick = -1
 		sp.gk_dive_touch = -1
@@ -346,6 +347,7 @@ func _give_control(h: Dictionary, p: SimPlayer) -> void:
 		var previous := players[cur] as SimPlayer
 		previous.human = -1
 		previous.clear_combat_read()
+		previous.clear_footwork()
 		previous.charge_t = -1.0
 		previous.blocking = false
 		previous.skill_t = 0.0
@@ -354,6 +356,7 @@ func _give_control(h: Dictionary, p: SimPlayer) -> void:
 	h["player"] = p.index
 	p.human = h["id"]
 	p.clear_combat_read()
+	p.clear_footwork()
 	p.charge_t = -1.0
 	p.blocking = false
 
@@ -367,6 +370,7 @@ func clear_human_commands() -> void:
 			p.charge_t = -1.0
 			p.blocking = false
 			p.skill_t = 0.0
+			p.clear_footwork()
 			p.buf_action = C.ACT_NONE
 			p.buf_t = 0.0
 
@@ -819,6 +823,7 @@ func _human_control(h: Dictionary, dt: float) -> void:
 		return
 	var p := players[idx] as SimPlayer
 	var inp: InputFrame = h["input"]
+	p.control_move = Vector2.ZERO
 	# Switching is a controller command, not an athlete action.
 	if inp.switch_pressed and not roleplay and ball.owner != p.index:
 		if _switch_to_nearest(h):
@@ -836,14 +841,18 @@ func _human_control(h: Dictionary, dt: float) -> void:
 			return
 	var has_ball := ball.owner == p.index
 	var mv := inp.move.limit_length(1.0)
+	p.control_move = mv
+	if not has_ball:
+		p.dribble_phase = 0.0
 	var mul := C.CARRY_SPEED_MUL if has_ball else 1.0
 	if street_combat and p.blocking:
 		p.skill_t = 0.0
 		mul *= 0.55
-	if inp.skill_pressed:
+	var direct_action := DribbleControl.football_priority(inp, p.charge_t)
+	if inp.skill_pressed and not direct_action:
 		try_skill(p, mv)
 	if p.skill_t > 0.0:
-		if not (inp.pass_pressed or inp.shoot_pressed or inp.lob_pressed or inp.aerial_pressed or inp.attack_pressed or inp.power_pressed):
+		if not direct_action:
 			# Change direction immediately but stay on the physical pitch and
 			# preserve collisions. No teleport, stun or invulnerability.
 			var burst := C.STREET_SKILL_SPEED_MUL if field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
@@ -1378,10 +1387,13 @@ func _integrate_players(dt: float) -> void:
 		var p := sp as SimPlayer
 		if not p.active:
 			continue
+		var before := p.pos
 		p.pos += p.vel * dt
 		if p.state != C.ST_SLIDE and p.state != C.ST_DIVE:
 			p.update_facing(dt)
 		_clamp_player(p)
+		if ball.owner == p.index and p.human >= 0 and p.state == C.ST_RUN and not p.blocking and p.skill_t <= 0.0 and not penalty_lock:
+			p.dribble_phase = DribbleControl.advance_phase(p.dribble_phase, p.pos.distance_to(before), field_type)
 	# separation
 	for i in players.size():
 		var a := players[i] as SimPlayer
@@ -1505,9 +1517,12 @@ func _keep_ball_with_owner() -> void:
 		ball.vel = Vector3.ZERO
 		return
 	var controlled_run := p.human >= 0 and phase == C.PH_PLAY and p.state == C.ST_RUN
+	var footwork := controlled_run and p.skill_t <= 0.0 and not p.blocking and not penalty_lock
 	var target := _street_dribble_target(p) if field_type == C.FIELD_STREET else p.pos + p.facing * C.DRIBBLE_OFFSET
 	if controlled_run and field_type == C.FIELD_COURT:
 		target = _court_control_target(p)
+	if footwork:
+		target = DribbleControl.target(p, field_type)
 	if p.skill_t > 0.0:
 		# Close ball control during the feint; retain the ordinary ball clamp.
 		target = p.pos + p.skill_dir * 0.43
@@ -1532,6 +1547,8 @@ func _keep_ball_with_owner() -> void:
 	# Do not modify the existing shielding, skill, wind-up or set-piece rules.
 	if controlled_run and p.skill_t <= 0.0 and not is_shielding(p) and not penalty_lock:
 		var next := controlled_ball_step(ball_flat(), target, p.pos, p.vel)
+		if footwork:
+			next = DribbleControl.arc_follow(ball_flat(), target, p.pos, p.vel, next, C.TICK)
 		ball.pos.x = clampf(next.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
 		ball.pos.z = clampf(next.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
 	else:
@@ -1663,6 +1680,7 @@ func _gain(p: SimPlayer) -> void:
 		passer.gain_power(C.POWER_PASS_GAIN)
 		p.gain_power(C.POWER_PASS_GAIN * 0.5)
 	ball.owner = p.index
+	p.dribble_phase = 0.0
 	if ball.last_touch >= 0 and (players[ball.last_touch] as SimPlayer).team != p.team:
 		pass_from = -1
 	ball.last_touch = p.index

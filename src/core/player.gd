@@ -29,6 +29,8 @@ var blocking := false
 var skill_t := 0.0
 var skill_cd := 0.0
 var skill_dir := Vector2.ZERO
+var control_move := Vector2.ZERO
+var dribble_phase := 0.0
 var power_kind := C.POWER_STRENGTH
 var power_energy := C.POWER_START
 var power_cd := 0.0
@@ -95,6 +97,11 @@ var gk_dive_touch: int = -1
 var gk_read_err: float = 0.0     # how far off the keeper reads the shot (metres along the line)
 
 
+func clear_footwork() -> void:
+	control_move = Vector2.ZERO
+	dribble_phase = 0.0
+
+
 func clear_combat_read() -> void:
 	ai_attack_target = -1
 	ai_attack_seen_tick = -1
@@ -132,6 +139,7 @@ func can_touch() -> bool:
 func set_state(s: int, t: float, sub: int = 0) -> void:
 	if s != C.ST_RUN:
 		skill_t = 0.0
+		clear_footwork()
 	if s != C.ST_KICK:
 		kick_t = 0.0
 	state = s
@@ -186,14 +194,8 @@ func steer(desired: Vector2, dt: float, speed_mul: float = 1.0, response_mul: fl
 
 
 func steer_controlled(desired: Vector2, dt: float) -> void:
-	# Keep AI and special movement tuning unchanged. A released stick brakes
-	# faster, while a deliberate cut across the current velocity reacts sooner.
-	var response := 1.0
-	if desired.length_squared() < 0.0001:
-		response = C.CONTROL_BRAKE_MUL
-	elif vel.length_squared() > 0.16 and vel.dot(desired) <= 0.0:
-		response = C.CONTROL_TURN_MUL
-	steer(desired, dt, 1.0, response)
+	# Keep AI and special movement tuning unchanged.
+	steer(desired, dt, 1.0, DribbleControl.steering_response(vel, desired))
 
 
 func update_facing(dt: float) -> void:

@@ -42,7 +42,7 @@ func test_controlled_ball_running_touch_both_modes() -> void:
 		p.facing = Vector2.RIGHT
 		p.vel = Vector2.RIGHT * p.max_speed() * C.CARRY_SPEED_MUL
 		sim.ball.owner = p.index
-		var target := sim._court_control_target(p) if field == C.FIELD_COURT else sim._street_dribble_target(p)
+		var target := DribbleControl.target(p, field)
 		var current := target - p.vel * C.TICK
 		var legacy := current.lerp(target, 0.55)
 		sim.ball.pos = C.v3(current, C.BALL_R)

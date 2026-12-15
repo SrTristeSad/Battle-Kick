@@ -288,7 +288,14 @@ func begin_feint(side: float, dribble: bool) -> void:
 	receive_t = 0.0
 
 
+var run_lean := 0.0
+var previous_facing := 0.0
+var facing_sample_valid := false
+
+
 func clear_transient_pose() -> void:
+	run_lean = 0.0
+	facing_sample_valid = false
 	receive_t = 0.0
 	skill_visual = 0.0
 	combat_swing_t = 0.0
@@ -493,6 +500,17 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	if dt > 0.0:
 		ov_w = move_toward(ov_w, want_w, dt * 10.0)
 	overlay.set_rot(rots if not rots.is_empty() else overlay.rotations, ov_w)
+	# A small, bounded body bank follows the actual rendered turn, not
+	# controller input. Replays therefore use the same presentation.
+	if state == C.ST_RUN and not combat_blocking and combat_swing_t <= 0.0 and skill_visual <= 0.0:
+		if dt > 0.0:
+			var target_lean := DribbleControl.lean_target(previous_facing, facing_angle, speed, dt) if facing_sample_valid else 0.0
+			run_lean = move_toward(run_lean, target_lean, dt * 1.8)
+		tilt += run_lean
+	else:
+		run_lean = 0.0
+	previous_facing = facing_angle
+	facing_sample_valid = true
 	model.rotation.z = tilt
 	tilt = 0.0
 	model.position.y = y_off

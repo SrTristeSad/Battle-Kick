@@ -1,0 +1,9 @@
+# Domínio, cortes e transições de corrida
+
+Para o atleta humano que conduz a bola em jogo aberto, a alternância dos toques usa uma fase integrada pela distância percorrida (2,20 m por ciclo na quadra, 1,85 m na rua). O tempo absoluto da partida e mudanças de velocidade não mudam a fase instantaneamente. A fase não avança ao parar e é reiniciada em saída de bola, mudança de controle ou estados de interrupção. A IA e as regras de proteção, finta especial, cobrança e goleiro continuam com os alvos existentes.
+
+Cortes fortes encurtam a extensão do toque conforme o ângulo entre velocidade e intenção do jogador. Quando a posição da bola está em alcance normal e a próxima posição exige uma inversão grande, a correção percorre um arco limitado em torno dos pés, em vez de atravessar o centro do atleta. A mesma restrição de alcance e o clamp de campo continuam aplicados. Não há garantia de posse, invulnerabilidade, teleporte de atleta ou aumento da velocidade máxima. A resposta de aceleração nas mudanças diagonais passa de 1 até o multiplicador de giro existente, sem salto brusco entre os dois. Uma pequena inclinação visual da corrida deriva da orientação realmente apresentada, inclusive na reprise, e não substitui os clipes existentes.
+
+Quando passe, chute, lançamento ou outra ação direta concorre com uma finta no mesmo tick, a ação direta tem prioridade e não é consumida resistência por uma finta cancelada imediatamente. Fintas intencionais mantêm custo, duração e recarga. Os controles atuais continuam os mesmos no teclado, joystick e toque.
+
+Cinco testes verificam fase por distância, aceleração limitada, arco de domínio, prioridade de comandos e limpeza de estado. Ajustes de cadência, arco e inclinação são parâmetros iniciais e requerem avaliação com controle físico e tela de celular. Não há IK novo nem captura de movimento adicional.

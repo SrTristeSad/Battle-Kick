@@ -1,0 +1,83 @@
+class_name DribbleControl
+extends RefCounted
+## Human footwork, based on travelled distance rather than absolute match
+## time. No bonus speed, invulnerability, additional resource or RNG.
+
+const COURT_STRIDE := 2.20
+const STREET_STRIDE := 1.85
+const ARC_MIN_RADIUS := 0.30
+const ARC_MAX_TURN := 19.0
+const LEAN_MAX := 0.14
+
+
+static func advance_phase(phase: float, distance: float, field: int) -> float:
+	var stride := STREET_STRIDE if field == C.FIELD_STREET else COURT_STRIDE
+	# Ignore implausible distances from corrections/teleports.
+	if distance < 0.0 or distance > 0.45:
+		return phase
+	return fposmod(phase + TAU * distance / stride, TAU)
+
+
+static func turn_amount(velocity: Vector2, input: Vector2) -> float:
+	if velocity.length_squared() < 0.25 or input.length_squared() < 0.04:
+		return 0.0
+	var alignment := velocity.normalized().dot(input.normalized())
+	return smoothstep(0.15, 1.25, 1.0 - alignment)
+
+
+static func steering_response(velocity: Vector2, desired: Vector2) -> float:
+	if desired.length_squared() < 0.0001:
+		return C.CONTROL_BRAKE_MUL
+	if velocity.length_squared() <= 0.16:
+		return 1.0
+	# Gradual assistance for diagonal changes rather than a discontinuous
+	# multiplier which only switches on when the dot product reaches zero.
+	return lerpf(1.0, C.CONTROL_TURN_MUL, smoothstep(0.15, 1.0, 1.0 - velocity.normalized().dot(desired.normalized())))
+
+
+static func target(p: SimPlayer, field: int) -> Vector2:
+	var street := field == C.FIELD_STREET
+	var close := C.STREET_DRIBBLE_CLOSE if street else C.DRIBBLE_OFFSET
+	var running := C.STREET_DRIBBLE_RUN if street else C.COURT_DRIBBLE_RUN
+	var lateral := C.STREET_DRIBBLE_LATERAL if street else C.COURT_DRIBBLE_LATERAL
+	var ratio := clampf(p.vel.length() / maxf(p.max_speed(), 0.01), 0.0, 1.0)
+	var turn := turn_amount(p.vel, p.control_move)
+	# On a sharp cut, shorten the next touch, then naturally extend it
+	# again as the running direction aligns. Never exceed normal reach.
+	var extension := lerpf(close, running, ratio * (1.0 - 0.82 * turn))
+	return p.pos + p.facing * extension + p.facing.orthogonal() * (lateral * sin(p.dribble_phase) * ratio * (1.0 - 0.55 * turn))
+
+
+static func arc_follow(current: Vector2, target_position: Vector2, carrier: Vector2, velocity: Vector2, ordinary: Vector2, dt: float) -> Vector2:
+	# For a large direction change, transport the old touch with the
+	# runner and guide it around the feet instead of directly through
+	# the player's centre. Ordinary running and freshly won/distant
+	# balls retain the existing bounded control correction.
+	if dt <= 0.0:
+		return ordinary
+	var from := current + velocity * dt * C.CONTROL_BALL_LEAD - carrier
+	var to := target_position - carrier
+	var radius := from.length()
+	if radius < ARC_MIN_RADIUS or radius > C.CONTROL_BALL_MAX_REACH or to.length() < ARC_MIN_RADIUS:
+		return ordinary
+	var angle := from.angle_to(to)
+	if absf(angle) <= PI / 3.0:
+		return ordinary
+	# At exact reversal choose a stable side; tiny float noise should
+	# not flip the chosen path between successive ticks.
+	if absf(absf(angle) - PI) < 0.0001:
+		angle = PI
+	var next_radius := clampf(lerpf(radius, to.length(), C.CONTROL_BALL_CORRECTION), ARC_MIN_RADIUS, C.CONTROL_BALL_MAX_REACH)
+	var next_dir := from.normalized().rotated(clampf(angle, -ARC_MAX_TURN * dt, ARC_MAX_TURN * dt))
+	return carrier + next_dir * next_radius
+
+
+static func lean_target(previous: float, current: float, speed: float, dt: float) -> float:
+	if dt <= 0.0 or speed <= 0.5:
+		return 0.0
+	var rate := angle_difference(previous, current) / maxf(dt, 0.001)
+	return clampf(rate / 9.0, -1.0, 1.0) * LEAN_MAX * clampf(speed / 4.5, 0.0, 1.0)
+
+
+static func football_priority(input: InputFrame, charge: float) -> bool:
+	return input.pass_pressed or input.shoot_pressed or input.lob_pressed or input.aerial_pressed or input.attack_pressed or input.power_pressed or (charge >= 0.0 and not input.shoot_held)

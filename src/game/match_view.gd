@@ -887,7 +887,7 @@ func _update_touch_feedback() -> void:
 		var p := sim.players[int(human["player"])] as SimPlayer
 		var charge := clampf(p.charge_t / C.SHOT_CHARGE_TIME, 0.0, 1.0) if p.charge_t >= 0.0 else -1.0
 		var energy := p.power_energy / C.POWER_MAX if sim.street_combat else -1.0
-		var ready := sim.street_combat and p.can_act() and p.power_cd <= 0.0 and p.power_t <= 0.0 and p.power_energy >= C.POWER_COST and (p.power_kind != C.POWER_FIRE or sim.ball.owner == p.index) and not p.blocking
+		var ready := sim.power_status(p) == "ready"
 		touch.set_feedback(charge, energy, ready)
 		return
 	touch.set_feedback(-1.0, -1.0, false)

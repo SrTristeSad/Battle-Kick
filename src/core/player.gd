@@ -73,6 +73,11 @@ var charge_t: float = -1.0
 # AI memory
 var think_t: float = 0.0
 var ai_run_dir := Vector2.ZERO # cached dribble decision between reaction ticks
+var ai_attack_target := -1
+var ai_attack_seen_tick := -1
+var ai_attack_last_tick := -2
+var ai_guard_until_tick := -1
+var ai_guard_next_tick := -1
 var ai_target := Vector2.ZERO
 var ai_intent: int = 0
 
@@ -88,6 +93,14 @@ var gk_read_touch: int = -1      # touch the read error below belongs to
 var gk_read_tick: int = -1
 var gk_dive_touch: int = -1
 var gk_read_err: float = 0.0     # how far off the keeper reads the shot (metres along the line)
+
+
+func clear_combat_read() -> void:
+	ai_attack_target = -1
+	ai_attack_seen_tick = -1
+	ai_attack_last_tick = -2
+	ai_guard_until_tick = -1
+	ai_guard_next_tick = -1
 
 
 func max_speed() -> float:

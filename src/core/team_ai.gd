@@ -96,9 +96,12 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 static func should_block(sim: MatchSim, p: SimPlayer) -> bool:
 	if not sim.street_combat or sim.penalty_lock or not p.active or p.state != C.ST_RUN or p.is_gk():
 		return false
-	if p.resistance > C.AI_COMBAT_GUARD_RESISTANCE:
-		return false
 	if sim.ball.owner != p.index and p.pos.distance_to(sim.ball_flat()) > 3.0:
+		p.ai_guard_until_tick = -1
+		return false
+	var threshold := float(CombatPolicy.profile(sim, p)["guard_threshold"]) if CombatPolicy.interactive(sim) else C.AI_COMBAT_GUARD_RESISTANCE
+	var threatened := false
+	if p.resistance > threshold and sim.tick_n >= p.ai_guard_until_tick:
 		return false
 	for obj in sim.players:
 		var rival := obj as SimPlayer
@@ -112,8 +115,9 @@ static func should_block(sim: MatchSim, p: SimPlayer) -> bool:
 			continue
 		var dir := delta / dist
 		if p.facing.dot(dir) > 0.25 and rival.facing.dot(-dir) > 0.25 and rival.combat_cd <= 0.12:
-			return true
-	return false
+			threatened = true
+			break
+	return CombatPolicy.guard(sim, p, threatened)
 
 
 static func street_press(sim: MatchSim, p: SimPlayer) -> bool:
@@ -123,12 +127,14 @@ static func street_press(sim: MatchSim, p: SimPlayer) -> bool:
 	if sim.presser[p.team] != p.index or sim.possession_team() == p.team or p.blocking:
 		return false
 	var distance := p.pos.distance_to(sim.ball_flat())
-	if p.power_kind == C.POWER_SPEED and distance > C.AI_SPEED_CHASE_MIN and distance < C.AI_SPEED_CHASE_MAX:
-		sim.try_power(p)
+	if p.power_kind == C.POWER_SPEED and distance > C.AI_SPEED_CHASE_MIN and distance < C.AI_SPEED_CHASE_MAX and CombatPolicy.power_ready(sim, p):
+		if CombatPolicy.useful_speed_chase(sim, p, distance):
+			CombatPolicy.try_power(sim, p)
 	if sim.ball.owner < 0:
 		return false
 	var carrier := sim.players[sim.ball.owner] as SimPlayer
-	if carrier.team == p.team or carrier.combat_protected() or p.resistance < C.AI_COMBAT_MIN_RESISTANCE:
+	var reserve := float(CombatPolicy.profile(sim, p)["reserve"]) if CombatPolicy.interactive(sim) else C.AI_COMBAT_MIN_RESISTANCE
+	if carrier.team == p.team or carrier.combat_protected() or p.resistance < reserve:
 		return false
 	var delta := carrier.pos - p.pos
 	var d := delta.length()
@@ -139,15 +145,17 @@ static func street_press(sim: MatchSim, p: SimPlayer) -> bool:
 		return false
 	if p.combat_cd > 0.0:
 		return false
+	if not CombatPolicy.read_attack(sim, p, carrier.index) or not CombatPolicy.attack_ready(sim, p):
+		return false
 	if p.power_kind == C.POWER_STRENGTH and carrier.resistance > C.COMBAT_HIT:
-		sim.try_power(p)
+		CombatPolicy.try_power(sim, p)
 	var potential := C.COMBAT_HIT
 	if p.power_kind == C.POWER_STRENGTH and p.power_t > 0.0:
 		potential *= p.strength_multiplier()
 	# Prefer a finishing hit, an empowered hit, or stopping a dangerous attack.
 	var danger := carrier.pos.distance_to(sim.own_goal(p.team)) < (7.5 if sim.field_type == C.FIELD_STREET else 12.0)
 	if carrier.resistance <= potential or potential > C.COMBAT_HIT or danger:
-		return sim.try_combat_attack(p, carrier.index)
+		return CombatPolicy.try_attack(sim, p, carrier.index)
 	return false
 
 
@@ -156,9 +164,17 @@ static func street_carrier_power(sim: MatchSim, p: SimPlayer, dist_goal: float, 
 	if not sim.street_combat or p.human >= 0 or p.is_gk() or sim.ball.owner != p.index or p.blocking:
 		return false
 	if p.power_kind == C.POWER_FIRE and dist_goal < (12.0 if sim.field_type == C.FIELD_STREET else C.AI_FIRE_SHOT_RANGE) and (absf(p.pos.y) < 7.0 or dist_goal < 8.0):
-		return sim.try_power(p)
-	if p.power_kind == C.POWER_SPEED and dist_goal > 9.0 and pressure >= 2.5:
-		sim.try_power(p)
+		if not CombatPolicy.power_ready(sim, p):
+			return false
+		if CombatPolicy.interactive(sim):
+			var shot := individual_shot_option(sim, p)
+			if float(shot["lane"]) < float(CombatPolicy.profile(sim, p)["fire_lane"]):
+				return false
+			return CombatPolicy.try_power(sim, p, float(shot["aim"]))
+		return CombatPolicy.try_power(sim, p)
+	if p.power_kind == C.POWER_SPEED and dist_goal > 9.0 and pressure >= 2.5 and CombatPolicy.power_ready(sim, p):
+		if CombatPolicy.useful_speed_dribble(sim, p):
+			CombatPolicy.try_power(sim, p)
 	return false
 
 

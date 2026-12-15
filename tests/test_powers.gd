@@ -54,9 +54,10 @@ func test_completed_pass_and_energy_cap() -> void:
 	var sim := _sim()
 	var a := sim.players[1] as SimPlayer
 	var b := sim.players[2] as SimPlayer
-	sim.ball.owner = -1
-	sim.pass_from = a.index
-	sim.pass_target = b.index
+	sim.ball.owner = a.index
+	sim.ball.pos = C.v3(a.pos, C.BALL_R)
+	sim.pass_to(a, b)
+	sim._release_kick(a, a.pending_v, a.pending_kind)
 	sim._gain(b)
 	runner.check(is_equal_approx(a.power_energy, C.POWER_START + C.POWER_PASS_GAIN), "passer gains energy")
 	runner.check(is_equal_approx(b.power_energy, C.POWER_START + C.POWER_PASS_GAIN * 0.5), "receiver gains energy")

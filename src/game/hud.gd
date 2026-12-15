@@ -523,14 +523,14 @@ func update_ability(sim: MatchSim, show_panel: bool) -> void:
 		return
 	var p := sim.players[idx] as SimPlayer
 	var status := "PRONTO"
-	if p.power_t > 0.0:
-		status = "ATIVO %.1fs" % p.power_t
-	elif p.power_cd > 0.0:
-		status = "RECARGA %.1fs" % p.power_cd
-	elif p.power_energy < C.POWER_COST:
-		status = "CARREGANDO"
-	elif p.power_kind == C.POWER_FIRE and sim.ball.owner != idx:
-		status = "SEM BOLA"
+	match sim.power_status(p):
+		"active": status = "ATIVO %.1fs" % p.power_t
+		"cooldown": status = "RECARGA %.1fs" % p.power_cd
+		"state": status = "AGUARDE"
+		"guard": status = "SOLTE A DEFESA"
+		"energy": status = "CARREGANDO"
+		"ball": status = "SEM BOLA"
+		"disabled": status = "DESATIVADO"
 	var percent := roundi(p.power_energy)
 	if idx != _ability_player:
 		_ability_player = idx

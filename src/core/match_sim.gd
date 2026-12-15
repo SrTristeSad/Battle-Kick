@@ -21,6 +21,10 @@ var ended_after_goal := false
 var score := [0, 0]
 var kickoff_team := 0
 var difficulty := [1, 1]       # 0 easy .. 3 pro, per team
+# Shared pacing for AI teammates in competitive human matches. Human
+# commands still use only the original athlete-specific resource limits.
+var ai_next_attack_tick := [0, 0]
+var ai_next_power_tick := [0, 0]
 var practice := false
 var roleplay := false
 var auto_switch := true
@@ -53,7 +57,9 @@ var goals_log: Array = []      # [{team, scorer, assist, own, time}]
 var pass_target: int = -1
 var pass_from: int = -1
 var pass_t: float = 0.0
-# Presentation-only record of an actual targeted kick, independent of AI pass prediction.
+# Record of an actual targeted kick, independent of AI pass prediction.
+# Also verifies that pass energy and commentary belong to an uninterrupted
+# release and reception, rather than a stale tactical pass target.
 var visual_pass_target := -1
 var visual_pass_from := -1
 var visual_pass_touch := -1
@@ -96,6 +102,8 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	clock = length
 	needs_winner = bool(opts.get("needs_winner", false))
 	difficulty = opts.get("difficulty", [1, 1]).duplicate()
+	ai_next_attack_tick = [0, 0]
+	ai_next_power_tick = [0, 0]
 	practice = bool(opts.get("practice", false))
 	roleplay = bool(opts.get("roleplay", false))
 	auto_switch = bool(opts.get("auto_switch", true))
@@ -258,6 +266,7 @@ func start_kickoff(team: int) -> void:
 		sp.buf_action = C.ACT_NONE
 		sp.charge_t = -1.0
 		sp.ai_run_dir = Vector2.ZERO
+		sp.clear_combat_read()
 		sp.gk_read_touch = -1
 		sp.gk_read_tick = -1
 		sp.gk_dive_touch = -1
@@ -324,6 +333,7 @@ func _give_control(h: Dictionary, p: SimPlayer) -> void:
 	if cur >= 0:
 		var previous := players[cur] as SimPlayer
 		previous.human = -1
+		previous.clear_combat_read()
 		previous.charge_t = -1.0
 		previous.blocking = false
 		previous.skill_t = 0.0
@@ -331,6 +341,7 @@ func _give_control(h: Dictionary, p: SimPlayer) -> void:
 		previous.buf_t = 0.0
 	h["player"] = p.index
 	p.human = h["id"]
+	p.clear_combat_read()
 	p.charge_t = -1.0
 	p.blocking = false
 
@@ -968,7 +979,7 @@ var _instant_kick := false     # first-time actions skip the wind-up
 
 func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1) -> void:
 	# Record only the destination explicitly supplied by pass_to/lob_to.
-	# This metadata never participates in the simulation or target selection.
+	# It does not affect targeting, movement or ball physics.
 	visual_pending_receiver = visual_receiver
 	visual_pending_kicker = p.index
 	visual_pass_target = -1
@@ -1537,10 +1548,7 @@ func _acquire() -> void:
 	if rel < limit:
 		var height := ball.pos.y
 		var side := p.facing.orthogonal().dot(bf - p.pos)
-		var completed_pass_team := -1
-		if pass_target == p.index and visual_pass_target == p.index and visual_pass_touch == touch_id and visual_pass_from >= 0 and visual_pass_from < players.size() and visual_pass_from != p.index and ball.last_touch == visual_pass_from:
-			if (players[visual_pass_from] as SimPlayer).team == p.team:
-				completed_pass_team = p.team
+		var completed_pass_team := p.team if verified_pass_from(p) >= 0 else -1
 		_gain(p)
 		# Presentation-only metadata; possession and physics are unchanged.
 		events.append({"type": "receive", "by": p.index, "height": height, "speed": rel, "side": side, "completed_pass_team": completed_pass_team})
@@ -1583,13 +1591,22 @@ func _first_time(p: SimPlayer) -> bool:
 	return false
 
 
+func verified_pass_from(p: SimPlayer) -> int:
+	if ball.owner >= 0 or pass_target != p.index or visual_pass_target != p.index or visual_pass_touch != touch_id:
+		return -1
+	if visual_pass_from < 0 or visual_pass_from >= players.size() or visual_pass_from == p.index or ball.last_touch != visual_pass_from:
+		return -1
+	var passer := players[visual_pass_from] as SimPlayer
+	return passer.index if passer.team == p.team else -1
+
+
 func _gain(p: SimPlayer) -> void:
 	var prev := possession_team()
-	if street_combat and pass_target == p.index and pass_from >= 0 and pass_from != p.index:
-		var passer := players[pass_from] as SimPlayer
-		if passer.team == p.team:
-			passer.gain_power(C.POWER_PASS_GAIN)
-			p.gain_power(C.POWER_PASS_GAIN * 0.5)
+	var completed_from := verified_pass_from(p) if street_combat else -1
+	if completed_from >= 0:
+		var passer := players[completed_from] as SimPlayer
+		passer.gain_power(C.POWER_PASS_GAIN)
+		p.gain_power(C.POWER_PASS_GAIN * 0.5)
 	ball.owner = p.index
 	if ball.last_touch >= 0 and (players[ball.last_touch] as SimPlayer).team != p.team:
 		pass_from = -1
@@ -1638,12 +1655,26 @@ func _steals(dt: float) -> void:
 
 # ------------------------------------------------------------------ street combat
 
-func try_power(p: SimPlayer, aim: Vector2 = Vector2.ZERO) -> bool:
-	if not street_combat or phase != C.PH_PLAY or penalty_lock:
-		return false
-	if not p.active or p.state != C.ST_RUN or p.blocking or p.power_cd > 0.0 or p.power_energy < C.POWER_COST:
-		return false
+func power_status(p: SimPlayer) -> String:
+	if not street_combat:
+		return "disabled"
+	if p.power_t > 0.0:
+		return "active"
+	if p.power_cd > 0.0:
+		return "cooldown"
+	if phase != C.PH_PLAY or penalty_lock or not p.active or p.state != C.ST_RUN:
+		return "state"
+	if p.blocking:
+		return "guard"
+	if p.power_energy < C.POWER_COST:
+		return "energy"
 	if p.power_kind == C.POWER_FIRE and ball.owner != p.index:
+		return "ball"
+	return "ready"
+
+
+func try_power(p: SimPlayer, aim: Vector2 = Vector2.ZERO, aim_z: float = 999.0) -> bool:
+	if power_status(p) != "ready":
 		return false
 	p.power_energy -= C.POWER_COST
 	p.power_cd = C.POWER_CD
@@ -1654,7 +1685,7 @@ func try_power(p: SimPlayer, aim: Vector2 = Vector2.ZERO) -> bool:
 			p.power_t = C.STREET_POWER_SPEED_TIME if field_type == C.FIELD_STREET else C.POWER_SPEED_TIME
 		C.POWER_FIRE:
 			p.charge_t = -1.0
-			shoot(p, aim, 1.0, 999.0, false, true)
+			shoot(p, aim, 1.0, aim_z, false, true)
 	events.append({"type": "power_activate", "by": p.index, "power_kind": p.power_kind})
 	return true
 

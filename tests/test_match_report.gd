@@ -1,0 +1,98 @@
+extends RefCounted
+var runner
+
+
+func _sim(field: int = C.FIELD_COURT) -> MatchSim:
+	var pair := TeamFactory.quick_pair(189)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"field_type": field, "street_combat": true, "traffic": false})
+	sim.phase = C.PH_PLAY
+	return sim
+
+
+func test_report_counts_only_released_shots_and_target_once() -> void:
+	var sim := _sim()
+	var p := sim.players[1] as SimPlayer
+	p.set_state(C.ST_RUN, 0.0)
+	sim.ball.owner = p.index
+	sim.shoot(p, Vector2.RIGHT, 0.8)
+	runner.check(int(sim.stats[0]["released_shots"]) == 0, "windup does not count as a completed shot")
+	sim._release_kick(p, p.pending_v, p.pending_kind)
+	runner.check(int(sim.stats[0]["released_shots"]) == 1 and int(sim.pstats[p.index]["released_shots"]) == 1, "real release recorded")
+	sim._report_target(1)
+	runner.check(int(sim.stats[0]["released_on_target"]) == 0, "wrong team rejected")
+	sim._report_target(0)
+	sim._report_target(0)
+	runner.check(int(sim.stats[0]["released_on_target"]) == 1, "target credit once")
+	sim._release_kick(p, Vector3(12, 1, 0), "shot")
+	sim.touch_id += 1
+	sim._report_target(0)
+	runner.check(int(sim.stats[0]["released_on_target"]) == 1, "later deflection cannot credit stale shot")
+
+
+func test_report_passes_count_release_and_verified_reception() -> void:
+	var sim := _sim()
+	var a := sim.players[1] as SimPlayer
+	var b := sim.players[2] as SimPlayer
+	a.pos = Vector2.ZERO
+	b.pos = Vector2(4, 0)
+	a.set_state(C.ST_RUN, 0.0)
+	sim.ball.owner = a.index
+	sim.ball.pos = C.v3(a.pos, C.BALL_R)
+	sim.pass_to(a, b)
+	runner.check(int(sim.stats[0]["passes"]) == 0, "unreleased pass does not count")
+	sim._release_kick(a, a.pending_v, a.pending_kind)
+	sim._gain(b)
+	sim._gain(b)
+	runner.check(int(sim.stats[0]["passes"]) == 1 and int(sim.stats[0]["completed_passes"]) == 1, "clean pass only credited once")
+	a.set_state(C.ST_RUN, 0.0)
+	sim.ball.owner = a.index
+	sim.pass_to(a, b)
+	sim._release_kick(a, a.pending_v, a.pending_kind)
+	sim.touch_id += 1
+	sim._gain(b)
+	runner.check(int(sim.stats[0]["passes"]) == 2 and int(sim.stats[0]["completed_passes"]) == 1, "interrupted pass remains incomplete")
+	runner.check(MatchReport.percentage(1, 2) == "50%" and MatchReport.percentage(0, 0) == "—", "accurate display")
+
+
+func test_report_excludes_inactive_players_and_stoppage_time() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	sim.phase = C.PH_KICKOFF
+	sim.phase_t = 1.0
+	sim.tick()
+	runner.check(MatchReport.players(sim).is_empty(), "kickoff wait is not play time")
+	sim.phase = C.PH_PLAY
+	sim.tick()
+	var rows := MatchReport.players(sim)
+	runner.check(rows.size() == 6, "only six street players participated")
+	for row in rows:
+		runner.check(int(row["play_ticks"]) == 1 and float(row["seconds"]) > 0.0, "one active tick")
+	runner.check(MatchReport.possession(1, 7) == ["13%", "87%"] and MatchReport.possession(0, 0) == ["—", "—"], "possession totals exactly 100 or unavailable")
+
+
+func test_match_rating_is_bounded_and_prefers_sporting_contribution() -> void:
+	var neutral := {"goals": 0, "passes": 0}
+	runner.check(MatchReport.rating(neutral) == 6.0, "neutral baseline")
+	runner.check(MatchReport.rating({"goals": 2, "assists": 1}) > MatchReport.rating({"passes": 100, "completed_passes": 100}), "goals and assists outweigh pass spam")
+	runner.check(MatchReport.rating({"goals": 999}) == 10.0 and MatchReport.rating({"red": 999}) == 1.0, "bounded rating")
+	var sim := _sim()
+	var p := sim.players[1] as SimPlayer
+	sim.pstats[p.index]["play_ticks"] = 100
+	sim.pstats[p.index]["goals"] = 2
+	sim.pstats[2]["play_ticks"] = 100
+	var best := MatchReport.best(MatchReport.players(sim))
+	runner.check(int(best["index"]) == p.index, "played scorer becomes highlight")
+	var copy := MatchReport.snapshot(sim)
+	copy["teams"][0]["passes"] = 999
+	runner.check(int(sim.stats[0]["passes"]) == 0, "snapshot independent from simulation")
+
+
+func test_career_highlight_survives_save_without_changing_upgrade() -> void:
+	var c := Career.create(193)
+	var fx := c.next_user_fixture()
+	var score := [3, 0] if int(fx[0]) == c.user_team else [0, 3]
+	var summary := c.record_user_match({"score": score, "report": {"best": {"name": "Destaque", "team": 0, "rating": 8.2}}}, c.fixture_token())
+	runner.check(summary["highlight"]["name"] == "Destaque", "match highlight recorded")
+	var restored := Career.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	runner.check(restored.last_summary["highlight"]["rating"] == 8.2 and restored.last_summary["level"] == summary["level"], "highlight persisted, upgrade unchanged")
+	runner.check(MatchReport.compact_result({"aborted": true, "report": {"best": {"name": "X", "rating": 10.0}}}).is_empty(), "no forfeit highlight")

@@ -408,6 +408,7 @@ func record_user_match(result: Dictionary, expected_token: String = "") -> Dicti
 	summary["home"] = h
 	summary["away"] = a
 	summary["score"] = [gh, ga]
+	summary["highlight"] = MatchReport.compact_result(result)
 	if phase == "league":
 		results[user_div()][matchday].append([h, a, gh, ga])
 		_apply_table(user_div(), h, a, gh, ga)

@@ -69,6 +69,9 @@ var shot_id: int = 0
 var touch_id: int = 0          # bumps on every touch; a keeper gets one try per touch
 var shot_by: int = -1
 var shot_live: bool = false
+# Analytics uses a released-kick token, separate from the AI shot intent.
+var report_shooter := -1
+var report_shot_touch := -1
 var ball_path := PackedVector3Array()
 var chase_order: Array = [[], []]
 
@@ -142,10 +145,15 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 				p.active = false
 				p.pos = Vector2(0, 99)
 			players.append(p)
-			pstats.append({"goals": 0, "assists": 0, "shots": 0, "tackles": 0, "saves": 0})
+			pstats.append({"goals": 0, "assists": 0, "shots": 0, "tackles": 0, "saves": 0,
+				"released_shots": 0, "released_on_target": 0, "passes": 0, "completed_passes": 0,
+				"play_ticks": 0, "own_goals": 0, "fouls": 0, "yellow": 0, "red": 0,
+				"skills": 0, "powers": 0, "combat_hits": 0, "guards": 0})
 	stats = []
 	for t in 2:
-		stats.append({"shots": 0, "on_target": 0, "tackles": 0, "saves": 0, "poss": 0, "fouls": 0, "yellow": 0, "red": 0})
+		stats.append({"shots": 0, "on_target": 0, "tackles": 0, "saves": 0, "poss": 0, "fouls": 0, "yellow": 0, "red": 0,
+			"released_shots": 0, "released_on_target": 0, "passes": 0, "completed_passes": 0,
+			"skills": 0, "powers": 0, "combat_hits": 0, "guards": 0})
 	humans.clear()
 	for h in opts.get("humans", []):
 		humans.append({"id": int(h["id"]), "team": int(h["team"]), "player": -1, "input": InputFrame.new(), "switch_cd": 0.0})
@@ -238,6 +246,8 @@ func formation_spot(p: SimPlayer, kickoff: bool) -> Vector2:
 
 
 func start_kickoff(team: int) -> void:
+	report_shooter = -1
+	report_shot_touch = -1
 	visual_pending_receiver = -1
 	visual_pending_kicker = -1
 	visual_pass_target = -1
@@ -512,6 +522,7 @@ func _play_tick(dt: float) -> void:
 		var sp := p as SimPlayer
 		if not sp.active:
 			continue
+		pstats[sp.index]["play_ticks"] += 1
 		if street_combat:
 			sp.combat_tick(dt)
 			sp.power_tick(dt)
@@ -1008,6 +1019,12 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 	ball.pos.y = maxf(ball.pos.y, C.BALL_R)
 	ball.last_touch = p.index
 	touch_id += 1
+	report_shooter = -1
+	report_shot_touch = -1
+	if kind in ["shot", "fire_shot"]:
+		_report_shot(p)
+	elif kind in ["pass", "lob"]:
+		_report_count(p, "passes")
 	if visual_pending_kicker == p.index and kind in ["pass", "lob"] and visual_pending_receiver >= 0:
 		visual_pass_target = visual_pending_receiver
 		visual_pass_from = p.index
@@ -1074,6 +1091,35 @@ func shoot(p: SimPlayer, hint: Vector2, power01: float, aim_z: float = 999.0, fi
 	vy += rng.randfn(0.0, lerpf(1.2, 0.3, s01) * (1.0 if field_type == C.FIELD_COURT else 0.45))
 	kick(p, Vector3(dir.x * speed, vy, dir.y * speed), "fire_shot" if fire else "shot")
 	_register_shot(p)
+
+
+func _report_count(p: SimPlayer, key: String) -> void:
+	pstats[p.index][key] += 1
+	stats[p.team][key] += 1
+
+
+func _report_shot(p: SimPlayer) -> void:
+	_report_count(p, "released_shots")
+	report_shooter = p.index
+	report_shot_touch = touch_id
+
+
+func _report_target(team: int) -> void:
+	# Only a registered shot's uninterrupted touch can earn a target.
+	# Consume the token so a save followed by a goal cannot count twice.
+	if report_shooter < 0 or report_shot_touch != touch_id:
+		return
+	var shooter := players[report_shooter] as SimPlayer
+	if shooter.team != team:
+		return
+	_report_count(shooter, "released_on_target")
+	report_shooter = -1
+	report_shot_touch = -1
+
+
+func _report_pass(from: int) -> void:
+	if from >= 0:
+		_report_count(players[from] as SimPlayer, "completed_passes")
 
 
 func _register_shot(p: SimPlayer) -> void:
@@ -1537,11 +1583,13 @@ func _acquire() -> void:
 	if best == null:
 		return
 	var p := best
+	var pass_author := verified_pass_from(p)
 	# buffered first-time action
 	_instant_kick = true
 	var done := _first_time(p)
 	_instant_kick = false
 	if done:
+		_report_pass(pass_author)
 		return
 	var rel := (Vector2(ball.vel.x, ball.vel.z) - p.vel).length()
 	var limit := 15.0 + p.data.stat("pas") * 0.4
@@ -1602,8 +1650,9 @@ func verified_pass_from(p: SimPlayer) -> int:
 
 func _gain(p: SimPlayer) -> void:
 	var prev := possession_team()
-	var completed_from := verified_pass_from(p) if street_combat else -1
-	if completed_from >= 0:
+	var completed_from := verified_pass_from(p)
+	_report_pass(completed_from)
+	if street_combat and completed_from >= 0:
 		var passer := players[completed_from] as SimPlayer
 		passer.gain_power(C.POWER_PASS_GAIN)
 		p.gain_power(C.POWER_PASS_GAIN * 0.5)
@@ -1686,6 +1735,7 @@ func try_power(p: SimPlayer, aim: Vector2 = Vector2.ZERO, aim_z: float = 999.0) 
 		C.POWER_FIRE:
 			p.charge_t = -1.0
 			shoot(p, aim, 1.0, aim_z, false, true)
+	_report_count(p, "powers")
 	events.append({"type": "power_activate", "by": p.index, "power_kind": p.power_kind})
 	return true
 
@@ -1714,6 +1764,7 @@ func try_skill(p: SimPlayer, movement: Vector2) -> bool:
 	var has_ball := ball.owner == p.index
 	var speed := C.STREET_SKILL_SPEED_MUL if field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
 	p.vel = direction * p.max_speed() * speed * (C.CARRY_SPEED_MUL if has_ball else 1.0)
+	_report_count(p, "skills")
 	events.append({"type": "skill", "by": p.index, "dribble": has_ball, "side": cut_side})
 	return true
 
@@ -1753,6 +1804,9 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 		damage *= attacker.strength_multiplier()
 	target.resistance = maxf(0.0, target.resistance - damage)
 	target.combat_regen_t = C.COMBAT_REGEN_DELAY
+	_report_count(attacker, "combat_hits")
+	if guarded:
+		_report_count(target, "guards")
 	events.append({"type": "combat_hit", "by": attacker.index, "victim": target.index, "blocked": guarded, "damage": damage})
 	if target.resistance <= 0.0:
 		target.knock_down()
@@ -1846,6 +1900,7 @@ func _foul(offender: SimPlayer, victim: SimPlayer, from_behind: bool) -> void:
 	var team := victim.team
 	var spot := ball_flat() if ball.owner == victim.index else victim.pos
 	stats[offender.team]["fouls"] += 1
+	pstats[offender.index]["fouls"] += 1
 	var card := ""
 	if from_behind and rng.randf() < 0.65:
 		card = "yellow"
@@ -1862,6 +1917,7 @@ func _foul(offender: SimPlayer, victim: SimPlayer, from_behind: bool) -> void:
 	if card == "yellow":
 		cards[offender.index] = int(cards.get(offender.index, 0)) + 1
 		stats[offender.team]["yellow"] += 1
+		pstats[offender.index]["yellow"] += 1
 		if cards[offender.index] >= 2:
 			card = "second_yellow"
 	var og := own_goal(offender.team)
@@ -1869,6 +1925,7 @@ func _foul(offender: SimPlayer, victim: SimPlayer, from_behind: bool) -> void:
 	events.append({"type": "foul", "by": offender.index, "victim": victim.index, "card": card, "penalty": penalty})
 	if card == "red" or card == "second_yellow":
 		stats[offender.team]["red"] += 1
+		pstats[offender.index]["red"] += 1
 		_send_off(offender)
 	start_setpiece(team, spot, penalty)
 
@@ -1889,6 +1946,8 @@ func _send_off(p: SimPlayer) -> void:
 
 
 func _start_street_restart() -> void:
+	report_shooter = -1
+	report_shot_touch = -1
 	# Classify the first crossed boundary before reset() clears the ball metadata.
 	var crossing := ball_flat()
 	var axis := ball.exit_axis
@@ -2116,6 +2175,7 @@ func _aerials() -> void:
 		p.set_state(C.ST_AERIAL, C.AERIAL_TIME, kind)
 		if is_shot:
 			_register_shot(p)
+			_report_shot(p)
 		events.append({"type": "aerial", "kind": kind, "by": p.index})
 		return
 
@@ -2361,6 +2421,7 @@ func _keeper_saves() -> void:
 				p.gain_power(C.POWER_SAVE_GAIN)
 			if shot_live and shot_by >= 0 and (players[shot_by] as SimPlayer).team != t:
 				stats[1 - t]["on_target"] += 1
+				_report_target(1 - t)
 			if speed < 14.0 + p.data.stat("kep") * 0.45 and closest < 1.0:
 				_catch(p)
 				events.append({"type": "save", "by": p.index, "catch": true})
@@ -2384,6 +2445,7 @@ func _keeper_saves() -> void:
 
 
 func _catch(p: SimPlayer) -> void:
+	_report_pass(verified_pass_from(p))
 	ball.owner = p.index
 	ball.last_touch = p.index
 	ball.vel = Vector3.ZERO
@@ -2408,6 +2470,9 @@ func _goal_scored(team: int) -> void:
 		pstats[scorer]["goals"] += 1
 		if shot_live:
 			stats[team]["on_target"] += 1
+			_report_target(team)
+	if own:
+		pstats[scorer]["own_goals"] += 1
 	if assist >= 0:
 		pstats[assist]["assists"] += 1
 	goals_log.append({"team": team, "scorer": scorer, "assist": assist, "own": own, "time": time_played})

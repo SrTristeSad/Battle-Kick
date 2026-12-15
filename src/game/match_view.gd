@@ -1049,6 +1049,7 @@ func _result(aborted: bool) -> Dictionary:
 		"stats": sim.stats.duplicate(true),
 		"pstats": sim.pstats.duplicate(true),
 		"goals": sim.goals_log.duplicate(true),
+		"report": MatchReport.snapshot(sim) if not aborted else {},
 		"overtime": sim.overtime,
 	}
 

@@ -713,17 +713,23 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 3)
 	body.add_child(grid)
-	var total_poss: float = maxf(1.0, sim.stats[0]["poss"] + sim.stats[1]["poss"])
+	var possession := MatchReport.possession(int(sim.stats[0]["poss"]), int(sim.stats[1]["poss"]))
 	var rows := [
-		["Chutes", sim.stats[0]["shots"], sim.stats[1]["shots"]],
-		["No alvo", sim.stats[0]["on_target"], sim.stats[1]["on_target"]],
-		["Posse de bola", "%d%%" % roundi(sim.stats[0]["poss"] * 100.0 / total_poss), "%d%%" % roundi(sim.stats[1]["poss"] * 100.0 / total_poss)],
+		["Chutes executados", sim.stats[0]["released_shots"], sim.stats[1]["released_shots"]],
+		["No alvo", sim.stats[0]["released_on_target"], sim.stats[1]["released_on_target"]],
+		["Posse de bola", possession[0], possession[1]],
+		["Passes certos", "%d/%d" % [sim.stats[0]["completed_passes"], sim.stats[0]["passes"]], "%d/%d" % [sim.stats[1]["completed_passes"], sim.stats[1]["passes"]]],
+		["Precisão dos passes", MatchReport.percentage(int(sim.stats[0]["completed_passes"]), int(sim.stats[0]["passes"])), MatchReport.percentage(int(sim.stats[1]["completed_passes"]), int(sim.stats[1]["passes"]))],
 		["Desarmes", sim.stats[0]["tackles"], sim.stats[1]["tackles"]],
 		["Faltas", sim.stats[0]["fouls"], sim.stats[1]["fouls"]],
 		["Cartões (A/V)", "%d / %d" % [sim.stats[0]["yellow"], sim.stats[0]["red"]], "%d / %d" % [sim.stats[1]["yellow"], sim.stats[1]["red"]]],
 	]
 	if sim.field_type == C.FIELD_COURT:
-		rows.insert(4, ["Defesas", sim.stats[0]["saves"], sim.stats[1]["saves"]])
+		rows.insert(6, ["Defesas", sim.stats[0]["saves"], sim.stats[1]["saves"]])
+	if sim.street_combat:
+		for entry in [["Fintas", "skills"], ["Poderes", "powers"], ["Golpes acertados", "combat_hits"], ["Guardas efetivas", "guards"]]:
+			var key: String = entry[1]
+			rows.append([entry[0], sim.stats[0][key], sim.stats[1][key]])
 	for r in rows:
 		var a := UiTheme.label(str(r[1]), 21)
 		a.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -745,12 +751,34 @@ func show_fulltime(sim: MatchSim, extra: String = "") -> void:
 		var nm := "?"
 		if sc >= 0:
 			nm = (sim.players[sc] as SimPlayer).data.name
-		var line := "%s  %s%s" % [(sim.teams[g["team"]] as TeamData).short, nm, " (contra)" if g["own"] else ""]
+		var line := "%s · %s  %s%s" % [MatchReport.time_text(float(g.get("time", 0.0))), (sim.teams[g["team"]] as TeamData).short, nm, " (contra)" if g["own"] else ""]
 		if g["assist"] >= 0:
 			line += " — assistência " + (sim.players[g["assist"]] as SimPlayer).data.name
 		var label := UiTheme.label(line, 17, UiTheme.TEXT)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		body.add_child(label)
+	var athletes := MatchReport.players(sim)
+	var best := MatchReport.best(athletes)
+	if not best.is_empty():
+		body.add_child(Screen.section("Destaque da partida"))
+		var destaque := UiTheme.label("%s · %s · Nota %.1f" % [str(best["name"]), (sim.teams[int(best["team"])] as TeamData).short, float(best["rating"])], 21, UiTheme.ACCENT2)
+		destaque.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(destaque)
+	body.add_child(Screen.section("Desempenho individual"))
+	var explanation := UiTheme.label("Nota de jogo (1–10), calculada pelas ações registradas. Não altera atributos.", 15, UiTheme.MUTED)
+	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(explanation)
+	for row in athletes:
+		var panel := Screen.panel()
+		body.add_child(panel)
+		var stack := VBoxContainer.new()
+		panel.add_child(stack)
+		var title := UiTheme.label("%s · %s · %s · %.1f" % [(sim.teams[int(row["team"])] as TeamData).short, str(row["name"]), MatchReport.time_text(float(row["seconds"])), float(row["rating"])], 18, UiTheme.TEXT)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		stack.add_child(title)
+		var detail := UiTheme.label(MatchReport.athlete_text(row, sim.street_combat), 15, UiTheme.MUTED)
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		stack.add_child(detail)
 	if extra != "":
 		var note := UiTheme.label(extra, 18, UiTheme.ACCENT2)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

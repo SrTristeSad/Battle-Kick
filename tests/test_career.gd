@@ -153,12 +153,12 @@ func test_player_history_and_rating() -> void:
 	var c := _new()
 	var ps: Array = []
 	for i in 12:
-		ps.append({"play_ticks": 100, "goals": 1})
+		ps.append({"play_ticks": 100, "goals": 2})
 	var fx := c.next_user_fixture()
 	var home: bool = fx[0] == c.user_team
 	c.record_user_match({"score": [3, 0] if home else [0, 3], "pstats": ps})
 	var pd: PlayerData = c.user().players[0]
-	runner.check(int(pd.season["rated_matches"]) == 1 and int(pd.career["best_rating"]) == 69, "actual rating recorded")
+	runner.check(int(pd.season["rated_matches"]) == 1 and int(pd.career["best_rating"]) == 77, "actual rating recorded")
 	var prior := pd.stat("sht")
 	c.confirm_upgrades(["sht"])
 	runner.check(int(pd.career["upgrade_points"]) == pd.stat("sht") - prior, "only applied gains counted")
@@ -169,7 +169,7 @@ func test_player_history_and_rating() -> void:
 		pd.archive_season(year, "GK")
 	runner.check(pd.season_records.size() == 10 and int(pd.season_records[0]["year"]) == 3, "bounded season history")
 	var restored := PlayerData.from_dict(JSON.parse_string(JSON.stringify(pd.to_dict())))
-	runner.check(restored.season_records.size() == 10 and PlayerData.average_rating(restored.career) == "6.9", "history survives round trip")
+	runner.check(restored.season_records.size() == 10 and PlayerData.average_rating(restored.career) == "7.7", "history survives round trip")
 	var old := pd.to_dict()
 	old.erase("season_records")
 	old["career"].erase("rated_matches")

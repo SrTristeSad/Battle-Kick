@@ -19,6 +19,7 @@ var settings := {
 	"steering": "stick",      # touch screen: "stick" or "tilt"
 	"pad_tilt": false,        # gamepads with motion sensors steer by tilting
 	"pad_deadzone": 0.20,     # radial analog-stick deadzone
+	"pad_buttons": {},       # optional complete physical button permutation
 	"phone_link": true,       # accept phones as controllers over Wi-Fi
 	"graphics": "auto",       # auto / high / low
 }

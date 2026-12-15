@@ -28,6 +28,68 @@ const JOY_BUTTON_ACTIONS := {
 }
 
 
+const REMAPPABLE := ["pass", "shoot", "lob", "aerial", "switch", "skill", "attack", "power"]
+const REMAP_BUTTONS := [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK]
+const BUTTON_NAMES := {
+	JOY_BUTTON_A: "A / Cruz", JOY_BUTTON_B: "B / Círculo",
+	JOY_BUTTON_X: "X / Quadrado", JOY_BUTTON_Y: "Y / Triângulo",
+	JOY_BUTTON_LEFT_SHOULDER: "LB / L1", JOY_BUTTON_RIGHT_SHOULDER: "RB / R1",
+	JOY_BUTTON_LEFT_STICK: "L3", JOY_BUTTON_RIGHT_STICK: "R3",
+}
+
+
+static func default_pad_bindings() -> Dictionary:
+	var bindings := {}
+	for button in REMAP_BUTTONS:
+		bindings[JOY_BUTTON_ACTIONS[button]] = button
+	return bindings
+
+
+static func pad_bindings(saved: Variant = {}) -> Dictionary:
+	# Validate saved JSON as a complete permutation. Corrupt or old settings
+	# must never disable any gameplay action.
+	var defaults := default_pad_bindings()
+	if not saved is Dictionary or saved.is_empty():
+		return defaults
+	var out := {}
+	var used := []
+	for action in REMAPPABLE:
+		var value: Variant = saved.get(action)
+		if not (value is int or value is float):
+			return defaults
+		var button := int(value)
+		if float(value) != float(button) or not REMAP_BUTTONS.has(button) or used.has(button):
+			return defaults
+		out[action] = button
+		used.append(button)
+	return out
+
+
+static func remap_pad(saved: Variant, action: String, button: int) -> Dictionary:
+	var out := pad_bindings(saved)
+	if not out.has(action) or not REMAP_BUTTONS.has(button):
+		return out
+	var old: int = out[action]
+	for other in REMAPPABLE:
+		if other != action and out[other] == button:
+			out[other] = old
+			break
+	out[action] = button
+	return out
+
+
+static func active_button_map() -> Dictionary:
+	var out := {JOY_BUTTON_START: "pause", JOY_BUTTON_TOUCHPAD: "switch"}
+	var bindings := pad_bindings(Game.settings.get("pad_buttons", {}))
+	for action in bindings:
+		out[bindings[action]] = action
+	return out
+
+
+func read_device(dev: String) -> Dictionary:
+	return _held(dev)
+
+
 static func install_menu_bindings() -> void:
 	# Explicit bindings for menu focus on both platforms. Keep existing
 	# keyboard, mouse and engine defaults, without duplicate mappings.
@@ -82,7 +144,7 @@ func forget_device(dev: String) -> void:
 
 func queue_joy_button(dev: String, button: int, pressed: bool, gameplay: bool = true) -> void:
 	# Store actual button events too, for taps faster than the render loop.
-	var action: String = JOY_BUTTON_ACTIONS.get(button, "")
+	var action: String = active_button_map().get(button, "")
 	if action == "" or (not gameplay and action != "pause"):
 		return
 	if (_blocked.get(dev, {}) as Dictionary).has(action):
@@ -190,9 +252,10 @@ func _held(dev: String) -> Dictionary:
 			float(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_DOWN)) - float(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_UP)))
 		if dpad != Vector2.ZERO:
 			mv = dpad.normalized()
-		for button in JOY_BUTTON_ACTIONS:
+		var actions := active_button_map()
+		for button in actions:
 			if Input.is_joy_button_pressed(id, button):
-				h[JOY_BUTTON_ACTIONS[button]] = true
+				h[actions[button]] = true
 		h["shoot"] = h["shoot"] or Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.5
 		h["block"] = Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT) > 0.5
 		# motion sensors (DualSense, DualShock 4, Switch Pro, Joy-Con): optional tilt steering

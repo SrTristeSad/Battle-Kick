@@ -64,3 +64,23 @@ func test_full_remote_controller_mask_and_disconnect() -> void:
 	runner.check(VirtualPads.get_pad(dev)["pass"] and not VirtualPads.get_pad(dev)["power"], "legacy mask clears new controls")
 	VirtualPads.release_all(dev)
 	VirtualPads.remote_seen.erase(dev)
+
+
+func test_custom_layout_swaps_actions_and_routes_button_edges() -> void:
+	var old: Variant = Game.settings.get("pad_buttons", {})
+	var bindings := InputRouter.remap_pad({}, "pass", JOY_BUTTON_B)
+	runner.check(bindings["pass"] == JOY_BUTTON_B and bindings["shoot"] == JOY_BUTTON_A, "remap swaps occupied buttons")
+	runner.check(InputRouter.pad_bindings({"pass": JOY_BUTTON_START}) == InputRouter.default_pad_bindings(), "invalid incomplete layout restores defaults")
+	var bad := InputRouter.default_pad_bindings()
+	bad["shoot"] = bad["pass"]
+	runner.check(InputRouter.pad_bindings(bad) == InputRouter.default_pad_bindings(), "duplicate buttons rejected")
+	Game.settings["pad_buttons"] = bindings
+	var router := InputRouter.new()
+	router.queue_joy_button("joy99", JOY_BUTTON_B, true)
+	router.queue_joy_button("joy99", JOY_BUTTON_B, false)
+	router.poll(["joy99"])
+	var f := router.consume("joy99", func(v: Vector2) -> Vector2: return v)
+	runner.check(f.pass_pressed and not f.shoot_pressed, "event path uses customized layout")
+	router.queue_joy_button("joy99", JOY_BUTTON_START, true)
+	runner.check(router.pause_pressed("joy99"), "pause remains available")
+	Game.settings["pad_buttons"] = old

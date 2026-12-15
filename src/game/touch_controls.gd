@@ -207,7 +207,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _process(_dt: float) -> void:
-	if tilt and visible:
+	if tilt and is_visible_in_tree():
 		VirtualPads.set_move(device, VirtualPads.tilt_vector())
 		queue_redraw()
 

@@ -342,12 +342,41 @@ func _verify_touch_controls(mv: MatchView) -> bool:
 	var movement: Vector2 = VirtualPads.get_pad("touch")["move"]
 	if movement.x < 0.5 or absf(movement.y) > 0.05:
 		return false
+	# Every action is reachable while the first finger holds the stick.
+	for region in regions:
+		var action: String = region["id"]
+		if action == "pause":
+			continue
+		var tap := InputEventScreenTouch.new()
+		tap.index = 8
+		tap.position = region["at"]
+		tap.pressed = true
+		pad._input(tap)
+		if not VirtualPads.get_pad("touch").get(action, false) or VirtualPads.get_pad("touch")["move"].x < 0.5:
+			return false
+		tap.pressed = false
+		pad._input(tap)
+		if VirtualPads.get_pad("touch").get(action, false):
+			return false
 	stick.pressed = false
 	pad._input(stick)
 	if VirtualPads.get_pad("touch")["move"] != Vector2.ZERO:
 		return false
+	# Fixed stick uses the same real input events and accepts a second finger.
+	pad.fixed_stick = true
+	stick.position = pad._stick_home()
+	stick.pressed = true
+	pad._input(stick)
+	drag.position = stick.position + Vector2(0, -pad._stick_radius() * 0.8)
+	pad._input(drag)
+	if VirtualPads.get_pad("touch")["move"].y > -0.65:
+		return false
+	stick.pressed = false
+	pad._input(stick)
+	pad.fixed_stick = false
 	pad.reset_input()
 	mv.router.discard_actions(["touch"])
+	print("BK_SMOKE_MULTITOUCH_OK")
 	return true
 
 

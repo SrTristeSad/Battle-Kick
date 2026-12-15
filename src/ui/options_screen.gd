@@ -38,23 +38,25 @@ func _ready() -> void:
 		_setv("phone_link", i == 0)
 		Game.start_phone_link()))
 	content.add_child(Screen.section("Controles"))
+	content.add_child(UiTheme.button("Testar e configurar joystick", func(): Game.show_menu(PadSettingsScreen.new()), 0))
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	grid.add_theme_constant_override("h_separation", 28)
 	grid.add_theme_constant_override("v_separation", 6)
+	var bindings := InputRouter.pad_bindings(st.get("pad_buttons", {}))
 	var rows := [
 		["", "Teclado 1", "Teclado 2", "Controle"],
 		["Mover", "W A S D", "Setas", "Analógico esquerdo"],
-		["Passe", "E / J", ",", "A"],
-		["Chute / carrinho", "K, Espaço", ".", "B / RT"],
-		["Passe alto", "X / L", "/", "Y"],
-		["Voleio / bicicleta", "V / I", ";", "X"],
-		["Trocar jogador", "Q", "'", "RB"],
-		["Finta / arrancada", "Shift", "Num 8", "LB"],
-		["Golpe", "F", "Num 4", "R3"],
+		["Passe", "E / J", ",", InputRouter.BUTTON_NAMES[bindings["pass"]]],
+		["Chute / carrinho", "K, Espaço", ".", InputRouter.BUTTON_NAMES[bindings["shoot"]] + " / RT"],
+		["Passe alto", "X / L", "/", InputRouter.BUTTON_NAMES[bindings["lob"]]],
+		["Voleio / bicicleta", "V / I", ";", InputRouter.BUTTON_NAMES[bindings["aerial"]]],
+		["Trocar jogador", "Q", "'", InputRouter.BUTTON_NAMES[bindings["switch"]]],
+		["Finta / arrancada", "Shift", "Num 8", InputRouter.BUTTON_NAMES[bindings["skill"]]],
+		["Golpe", "F", "Num 4", InputRouter.BUTTON_NAMES[bindings["attack"]]],
 		["Defesa", "G", "Num 6", "LT"],
-		["Poder", "R", "Num 7", "L3"],
+		["Poder", "R", "Num 7", InputRouter.BUTTON_NAMES[bindings["power"]]],
 		["Pausa / câmera", "Esc · C", "", "Start / Back"],
 	]
 	var extra := UiTheme.label("Mouse: apontar para mover; clique esquerdo: passe; direito: chute; roda: passe alto; Shift: voleio; Tab: troca; E: finta.\nCelular: direcional à esquerda, ações à direita.", 17, UiTheme.MUTED)

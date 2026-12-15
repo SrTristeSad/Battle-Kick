@@ -149,3 +149,113 @@ func test_counter_prefers_only_safe_forward_lanes_and_preserves_normal_modes() -
 		sim.ball.owner = 1
 		sim._update_transition(C.TICK)
 		runner.check(not sim.counterattacking(0), "practice remains unchanged")
+
+
+func test_manual_presser_requires_engagement_and_stable_handoff() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var h: Dictionary = sim.humans[0]
+		var p := sim.players[1] as SimPlayer
+		var a := sim.players[2] as SimPlayer
+		var b := sim.players[3] as SimPlayer
+		sim._give_control(h, p)
+		p.pos = Vector2(-2, 0)
+		a.pos = Vector2(-3, 0)
+		b.pos = Vector2(-4, 1)
+		sim.ball.owner = 7
+		sim.ball.pos = Vector3(0, C.BALL_R, 0)
+		var order := [1, 2, 3]
+		var times := {1: 0.3, 2: 0.5, 3: 0.8}
+		var inp: InputFrame = h["input"]
+		inp.move = Vector2.ZERO
+		sim._pick_presser(0, order, times)
+		runner.check(sim.presser[0] == a.index and sim.cover[0] == b.index, "idle distant human does not monopolize press")
+		inp.move = Vector2.RIGHT
+		sim._pick_presser(0, order, times)
+		runner.check(sim.presser[0] == p.index and sim.cover[0] != p.index, "engaged human presses; AI covers")
+		inp.move = Vector2.LEFT
+		sim._pick_presser(0, order, times)
+		runner.check(sim.presser[0] == a.index, "retreating human relinquishes press")
+		p.pos = Vector2(-0.5, 0)
+		inp.move = Vector2.ZERO
+		sim._pick_presser(0, order, times)
+		runner.check(sim.presser[0] == p.index, "human in real tackle range can hold pressure")
+		p.pos = Vector2(-2, 0)
+		a.knock_down()
+		sim._pick_presser(0, order, times)
+		runner.check(sim.presser[0] == b.index and sim.cover[0] == -1, "unavailable athlete cannot retain responsibility")
+
+
+func test_defensive_roles_refresh_on_same_tick_controller_transfer() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var h: Dictionary = sim.humans[0]
+		var p := sim.players[1] as SimPlayer
+		var q := sim.players[2] as SimPlayer
+		sim._give_control(h, p)
+		sim.ball.owner = 7
+		sim.ball.pos = Vector3(0, C.BALL_R, 0)
+		p.pos = Vector2(-8, 0)
+		q.pos = Vector2(-2, 0)
+		(sim.players[3] as SimPlayer).pos = Vector2(-3, 1)
+		sim._compute_chase_order()
+		sim._give_control(h, q)
+		sim._refresh_defense_after_input()
+		runner.check(sim.cover[0] != q.index and sim.presser[0] != q.index and not sim._defense_roles_dirty, "newly controlled idle athlete removed before AI moves")
+		var press_id := int(sim.presser[0])
+		runner.check(press_id >= 0, "another athlete takes responsibility")
+		if press_id >= 0:
+			(sim.players[press_id] as SimPlayer).knock_down()
+			sim._refresh_defense_after_input()
+			runner.check(sim.presser[0] != press_id, "unavailable presser replaced within same tick")
+
+
+func test_defence_reads_live_pass_not_stale_destination() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	var q := sim.players[8] as SimPlayer
+	var p := sim.players[1] as SimPlayer
+	sim.ball.owner = -1
+	sim.ball.pos = Vector3(0, C.BALL_R, 0)
+	sim.ball.vel = Vector3(-5, 0, 3)
+	sim.ball.last_touch = 7
+	sim.pass_target = q.index
+	sim.pass_from = 7
+	sim.pass_t = 1.0
+	sim.visual_pass_from = 7
+	sim.visual_pass_target = q.index
+	sim.visual_pass_touch = sim.touch_id
+	q.pos = Vector2(-4, 2)
+	sim.ball_path = PackedVector3Array([Vector3(-3, C.BALL_R, 2)])
+	runner.check(DefensiveTransition.live_pass_receiver(sim) == q.index, "confirmed opponent pass")
+	var live := TeamAI.defensive_cover_spot(sim, p)
+	sim.touch_id += 1
+	runner.check(DefensiveTransition.live_pass_receiver(sim) == -1, "other contact cancels destination")
+	var loose := TeamAI.defensive_cover_spot(sim, p)
+	runner.check(live.distance_to(loose) > 0.1 and live.x <= sim.ball_flat().x, "cover anticipates verified pass while goal side")
+	sim.visual_pass_touch = sim.touch_id
+	q.knock_down()
+	runner.check(DefensiveTransition.live_pass_receiver(sim) == -1, "unavailable receiver cannot reserve a lane")
+
+
+func test_press_and_mark_targets_keep_inside_lane_and_flank() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		for team in 2:
+			var sim := _sim(field)
+			var p := sim.players[team * 6 + 2] as SimPlayer
+			var rival := sim.players[(1 - team) * 6 + 1] as SimPlayer
+			var direction := sim.attack_dir(team)
+			rival.pos = Vector2.ZERO
+			rival.vel = Vector2(-direction * 3.0, 0)
+			sim.ball.owner = rival.index
+			sim.ball.pos = Vector3(0, C.BALL_R, 0)
+			p.pos = Vector2(direction * 4.0, 1.0)
+			var press := DefensiveTransition.press_spot(sim, p)
+			runner.check(press.x * direction < 0.0 and press.y > 0.0, "far wrong-side presser approaches inside shoulder")
+			p.pos = Vector2(direction * 0.8, 0)
+			var close := DefensiveTransition.press_spot(sim, p)
+			runner.check(is_equal_approx(close.y, 0.0), "close presser targets ball without detour")
+			var cover_spot := Vector2(-direction * 3.0, 0)
+			var desired := cover_spot + Vector2(0, 0.5)
+			var mark := DefensiveTransition.separate_from_cover(sim, p, desired, cover_spot)
+			runner.check(mark.y > 0.0 and mark.distance_to(cover_spot) >= (2.48 if field == C.FIELD_STREET else 2.78), "mark keeps flank and separates from cover")
+			runner.check(absf(mark.x) < sim.half_length() and absf(mark.y) < sim.half_width(), "mark inside field")

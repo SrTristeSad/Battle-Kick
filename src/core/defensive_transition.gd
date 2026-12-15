@@ -13,6 +13,104 @@ static func enabled(sim: MatchSim) -> bool:
 	return not sim.humans.is_empty() and not sim.practice
 
 
+# Reserve an attacking lane only for a verified, still-live directed pass.
+static func live_pass_receiver(sim: MatchSim) -> int:
+	if sim.ball.owner >= 0 or sim.shot_live or sim.pass_t <= 0.0 or sim.pass_target < 0 or sim.pass_target >= sim.players.size():
+		return -1
+	var p := sim.players[sim.pass_target] as SimPlayer
+	return p.index if p.can_act() and not p.is_gk() and sim.verified_pass_from(p) >= 0 else -1
+
+
+static func human_pressing(sim: MatchSim, p: SimPlayer) -> bool:
+	if p.human < 0 or not p.can_act():
+		return false
+	var h := sim.human_of(p.human)
+	if h.is_empty() or int(h["player"]) != p.index:
+		return false
+	var to_ball := sim.ball_flat() - p.pos
+	if to_ball.length() <= C.STEAL_DIST:
+		return true
+	var input: InputFrame = h["input"]
+	var toward := sim.intercept_point(p) - p.pos
+	if toward.length_squared() < 0.01:
+		toward = to_ball
+	return input.move.length_squared() >= 0.09 and input.move.normalized().dot(toward.normalized()) >= 0.35
+
+
+static func choose_presser(sim: MatchSim, team: int, order: Array, times: Dictionary, previous: int) -> int:
+	var eligible: Array[int] = []
+	var fastest := INF
+	for id in order:
+		var p := sim.players[int(id)] as SimPlayer
+		if p.team != team or p.is_gk() or not p.can_act() or not times.has(p.index):
+			continue
+		if p.human >= 0 and not human_pressing(sim, p):
+			continue
+		eligible.append(p.index)
+		fastest = minf(fastest, float(times[p.index]))
+	var best := -1
+	var best_time := INF
+	var best_manual := false
+	for id in eligible:
+		var p := sim.players[id] as SimPlayer
+		var time := float(times[id])
+		var manual := p.human >= 0
+		if manual and time > fastest + 0.60:
+			continue
+		if best < 0 or (manual and not best_manual) or (manual == best_manual and (time < best_time or (is_equal_approx(time, best_time) and id < best))):
+			best = id
+			best_time = time
+			best_manual = manual
+	# Hysteresis only retains eligible, genuinely participating players.
+	if best >= 0 and not best_manual and eligible.has(previous) and float(times[previous]) <= best_time + 0.35:
+		return previous
+	return best
+
+
+static func press_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
+	var target := sim.intercept_point(p)
+	if sim.ball.owner >= 0:
+		var carrier := sim.players[sim.ball.owner] as SimPlayer
+		if carrier.team != p.team:
+			var future := sim.ball_flat() + (carrier.vel * 0.18).limit_length(0.90)
+			var toward_goal := (sim.own_goal(p.team) - future).normalized()
+			target = future
+			var relative := p.pos - future
+			# Far wrong-side defender approaches the inside shoulder.
+			# At actual tackle distance, return to the exposed ball.
+			if relative.length() > 2.0 and relative.dot(toward_goal) < -0.7:
+				var side := signf(relative.dot(toward_goal.orthogonal()))
+				if is_zero_approx(side):
+					side = -1.0 if p.slot % 2 == 0 else 1.0
+				target += toward_goal * minf(0.85, future.distance_to(sim.own_goal(p.team)) * 0.25)
+				target += toward_goal.orthogonal() * side * 0.60
+	return TeamAI._street_position(sim, target) if sim.field_type == C.FIELD_STREET else TeamAI.court_position(sim, target)
+
+
+static func separate_from_cover(sim: MatchSim, p: SimPlayer, desired: Vector2, cover_spot: Vector2) -> Vector2:
+	var street := sim.field_type == C.FIELD_STREET
+	var minimum := 2.5 if street else 2.8
+	if desired.distance_to(cover_spot) >= minimum:
+		return desired
+	var preferred_side := signf(desired.y - cover_spot.y)
+	if is_zero_approx(preferred_side):
+		preferred_side = -1.0 if p.slot % 2 == 0 else 1.0
+	var best := desired
+	var cost := INF
+	for side: float in [preferred_side, -preferred_side]:
+		for depth: float in [0.0, minimum * 0.65, minimum]:
+			var lateral := sqrt(maxf(0.0, minimum * minimum - depth * depth)) + 0.12
+			var candidate := cover_spot + Vector2(-sim.attack_dir(p.team) * depth, side * lateral)
+			candidate = TeamAI._street_position(sim, candidate) if street else TeamAI.court_position(sim, candidate)
+			if candidate.distance_to(cover_spot) < minimum - 0.02:
+				continue
+			var value := candidate.distance_to(desired) + (0.15 if side != preferred_side else 0.0)
+			if value < cost:
+				cost = value
+				best = candidate
+	return best
+
+
 static func cover_cost(sim: MatchSim, p: SimPlayer, spot: Vector2) -> float:
 	var travel := p.pos.distance_to(spot) / maxf(p.max_speed(), 0.1)
 	var forward := maxf(0.0, (p.pos.x - sim.ball_flat().x) * sim.attack_dir(p.team))

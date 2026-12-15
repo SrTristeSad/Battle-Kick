@@ -28,7 +28,9 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 	var spread := true
 	var is_presser: bool = sim.presser[p.team] == p.index
 	var is_cover: bool = sim.cover[p.team] == p.index
-	var incoming_team_pass := owner < 0 and sim.pass_target >= 0 and (sim.players[sim.pass_target] as SimPlayer).team == p.team
+	var coordinated := DefensiveTransition.enabled(sim)
+	var pass_receiver := DefensiveTransition.live_pass_receiver(sim) if coordinated else sim.pass_target
+	var incoming_team_pass := owner < 0 and pass_receiver >= 0 and (sim.players[pass_receiver] as SimPlayer).team == p.team
 	if sim.street_combat and is_presser and not team_has and not incoming_team_pass:
 		if street_press(sim, p):
 			return
@@ -41,7 +43,7 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 		elif sim.street_support_targets.has(p.index) or sim.court_support_targets.has(p.index):
 			spread = false
 			mul = OffensiveCombination.support_pace(sim, p, sim.players[owner] as SimPlayer, target)
-	elif sim.pass_target == p.index and owner < 0:
+	elif incoming_team_pass and pass_receiver == p.index:
 		target = sim.intercept_point(p)
 		mul = 1.0
 		spread = false
@@ -52,7 +54,7 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 		if sim.street_support_targets.has(p.index) or sim.court_support_targets.has(p.index):
 			spread = false
 	elif is_presser:
-		target = sim.intercept_point(p)
+		target = DefensiveTransition.press_spot(sim, p) if coordinated else sim.intercept_point(p)
 		mul = float(lvl["pace"])
 		spread = false
 		if opp_has:
@@ -68,7 +70,7 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 				if sim.rng.randf() < float(lvl["tackle"]) * dt:
 					sim.start_slide(p, delta)
 					return
-	elif is_cover and p.pos.distance_to(bf) < 18.0:
+	elif is_cover and (coordinated or p.pos.distance_to(bf) < 18.0):
 		# cover: goal-side of the ball, 5 m behind the presser, on the inside lane
 		var g := sim.own_goal(p.team)
 		target = bf + (g - bf).normalized() * minf(5.0, bf.distance_to(g) * 0.45)
@@ -77,7 +79,7 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 		if sim.field_type == C.FIELD_STREET:
 			target = street_cover_spot(sim, p)
 			spread = false
-		elif opp_has and not sim.humans.is_empty() and not sim.practice:
+		elif coordinated:
 			target = defensive_cover_spot(sim, p)
 			spread = false
 	else:
@@ -93,6 +95,8 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 				var rival := sim.players[int(sim.court_mark_assignments[p.index])] as SimPlayer
 				if rival.can_act() and rival.index != owner:
 					target = DefensiveTransition.mark_spot(sim, p, rival)
+					if sim.cover[p.team] >= 0:
+						target = DefensiveTransition.separate_from_cover(sim, p, target, defensive_cover_spot(sim, p))
 			spread = false
 	if not team_has and not incoming_team_pass and not is_presser and sim.recovering_shape(p.team):
 		mul = maxf(mul, 0.92)
@@ -406,7 +410,7 @@ static func street_support_plan(sim: MatchSim, anchor: SimPlayer) -> Dictionary:
 
 
 static func street_cover_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
-	if sim.ball.owner >= 0 and (sim.players[sim.ball.owner] as SimPlayer).team != p.team and not sim.humans.is_empty() and not sim.practice:
+	if DefensiveTransition.enabled(sim):
 		return defensive_cover_spot(sim, p)
 	var ball := sim.ball_flat()
 	var goal := sim.own_goal(p.team)
@@ -436,10 +440,15 @@ static func street_mark_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 		if danger > best_score:
 			best_score = danger
 			best = rival
-	var target := defend_spot(sim, p)
+	var coordinated := DefensiveTransition.enabled(sim)
+	var target := defend_spot(sim, p, not coordinated)
 	if best != null:
-		target = DefensiveTransition.mark_spot(sim, p, best) if DefensiveTransition.enabled(sim) else best.pos + (goal - best.pos).normalized() * 1.25
-		target = target.lerp(cover_spot, 0.12)
+		target = DefensiveTransition.mark_spot(sim, p, best) if coordinated else best.pos + (goal - best.pos).normalized() * 1.25
+		if not coordinated:
+			target = target.lerp(cover_spot, 0.12)
+	if coordinated:
+		target = _street_position(sim, target)
+		return DefensiveTransition.separate_from_cover(sim, p, target, cover_spot) if sim.cover[p.team] >= 0 else target
 	var delta := target - cover_spot
 	if delta.length() < 2.5:
 		var side := signf(delta.y)
@@ -945,6 +954,12 @@ static func defensive_cover_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 	if sim.ball.owner >= 0:
 		var carrier := sim.players[sim.ball.owner] as SimPlayer
 		predicted += (carrier.vel * 0.26).limit_length(1.5)
+	elif DefensiveTransition.enabled(sim):
+		var receiver := DefensiveTransition.live_pass_receiver(sim)
+		if receiver >= 0:
+			var rival := sim.players[receiver] as SimPlayer
+			if rival.team != p.team:
+				predicted += ((sim.intercept_point(rival) - origin) * 0.60).limit_length(3.0 if sim.field_type == C.FIELD_STREET else 5.0)
 	var goal := sim.own_goal(p.team)
 	var street := sim.field_type == C.FIELD_STREET
 	var toward := goal - predicted

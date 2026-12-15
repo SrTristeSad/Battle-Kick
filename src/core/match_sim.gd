@@ -367,6 +367,7 @@ func _give_control(h: Dictionary, p: SimPlayer) -> void:
 		previous.clear_buffer()
 	h["player"] = p.index
 	p.human = h["id"]
+	_defense_roles_dirty = true
 	p.clear_combat_read()
 	p.clear_footwork()
 	p.cancel_skill()
@@ -589,6 +590,7 @@ func _play_tick(dt: float) -> void:
 		if penalty_lock and h["player"] != sp_taker:
 			continue
 		_human_control(h, dt)
+	_refresh_defense_after_input()
 	for p in players:
 		var sp := p as SimPlayer
 		if not sp.active:
@@ -661,6 +663,7 @@ var transition_team := -1
 var transition_remaining := 0.0
 var transition_loose := 0.0
 var presser := [-1, -1]          # per team: the one player who goes for the ball
+var _defense_roles_dirty := false
 var cover := [-1, -1]            # per team: the one player who covers behind the presser
 var street_support_targets: Dictionary = {}
 var street_support_anchor := -1
@@ -863,6 +866,7 @@ func _update_street_support(dt: float) -> void:
 
 
 func _compute_chase_order() -> void:
+	_defense_roles_dirty = false
 	for t in 2:
 		var arr: Array = []
 		for sp in team_players(t, true):
@@ -879,6 +883,28 @@ func _compute_chase_order() -> void:
 			times[a[1]] = a[0]
 		chase_order[t] = order
 		_pick_presser(t, order, times)
+
+
+func _refresh_defense_after_input() -> void:
+	if not DefensiveTransition.enabled(self) or phase != C.PH_PLAY or penalty_lock:
+		return
+	var dirty := _defense_roles_dirty
+	for team in 2:
+		var press_id := int(presser[team])
+		var cover_id := int(cover[team])
+		if press_id >= 0 and not (players[press_id] as SimPlayer).can_act():
+			dirty = true
+		if cover_id >= 0:
+			var p := players[cover_id] as SimPlayer
+			if p.human >= 0 or not p.can_act():
+				dirty = true
+	if not dirty:
+		return
+	_compute_chase_order()
+	if field_type == C.FIELD_STREET:
+		_update_street_support(0.0)
+	else:
+		_update_court_tactics(0.0)
 
 
 func _pick_presser(t: int, order: Array, times: Dictionary) -> void:
@@ -901,6 +927,11 @@ func _pick_presser(t: int, order: Array, times: Dictionary) -> void:
 			presser[t] = -1
 			cover[t] = -1
 			return
+	if DefensiveTransition.enabled(self):
+		var selected := DefensiveTransition.choose_presser(self, t, order, times, int(presser[t]))
+		presser[t] = selected
+		cover[t] = DefensiveTransition.choose_cover(self, t, order, selected, int(cover[t]))
+		return
 	var best: int = order[0]
 	for h in humans:
 		if h["team"] == t and h["player"] >= 0 and order.has(h["player"]) and times.has(h["player"]):
@@ -911,11 +942,6 @@ func _pick_presser(t: int, order: Array, times: Dictionary) -> void:
 		if float(times[cur]) <= float(times[best]) + 0.35 and (players[cur] as SimPlayer).can_act():
 			best = cur
 	presser[t] = best
-	# Interactive coverage protects the goal-side lane instead of simply
-	# assigning the second athlete closest to the ball.
-	if DefensiveTransition.enabled(self):
-		cover[t] = DefensiveTransition.choose_cover(self, t, order, best, int(cover[t]))
-		return
 	# Classic cover: the next quickest defender or midfielder.
 	cover[t] = -1
 	for idx in order:

@@ -243,7 +243,8 @@ func _ready() -> void:
 		hud.training_reset_requested.connect(_request_training_ball)
 	elif career_drill != null:
 		hud.configure_training(false)
-	hud.camera_requested.connect(_cycle_camera)
+	hud.camera_requested.connect(_open_camera_menu)
+	hud.camera_selected.connect(_select_camera_mode)
 	hud.tactic_requested.connect(_cycle_career_tactic)
 	hud.set_career_tactic_choice(sim.can_change_career_tactic(), sim.career_user_style)
 	hud.quit_requested.connect(_quit)
@@ -1620,6 +1621,9 @@ func _toggle_pause() -> void:
 	if in_replay:
 		_end_replay()
 		return
+	if paused and hud.close_camera_menu():
+		_clear_gameplay_inputs()
+		return
 	if paused and human_device.values().has(""):
 		hud.flash("", "Conecte um controle para continuar.", 2.0)
 		return
@@ -1654,10 +1658,34 @@ func _camera_name() -> String:
 	return ("Atrás do cobrador" if career_drill != null and career_drill.precision else "Atrás do goleiro") if cam.keeper_view else CameraRig.name_for(cam.mode)
 
 
+func _special_camera_drill() -> bool:
+	return career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing)
+
+
+func _open_camera_menu() -> void:
+	if not paused or in_replay or done or match_intro != null or match_finale != null:
+		return
+	if _special_camera_drill():
+		_cycle_camera()
+		return
+	_clear_gameplay_inputs()
+	hud.show_camera_menu(CameraRig.modes_for(sim.field_type, _camera_human_count()), cam.mode)
+
+
+func _select_camera_mode(mode: int) -> void:
+	if not paused or not hud.camera_menu_open() or in_replay or done or match_intro != null or match_finale != null or _special_camera_drill():
+		return
+	if not CameraRig.modes_for(sim.field_type, _camera_human_count()).has(mode):
+		return
+	hud.close_camera_menu()
+	if mode != cam.mode:
+		_apply_camera_mode(mode)
+
+
 func _cycle_camera() -> void:
 	if in_replay or done or match_intro != null or match_finale != null:
 		return
-	if career_drill != null and (career_drill.sequence or career_drill.precision or career_drill.passing):
+	if _special_camera_drill():
 		cam.keeper_view = not cam.keeper_view
 		cam.shake = 0.0
 		cam.frame_action(_camera_points(sim.ball.pos, false), 0.0, true)
@@ -1666,7 +1694,13 @@ func _cycle_camera() -> void:
 		if paused:
 			hud.show_pause(true, _camera_name())
 		return
-	cam.mode = CameraRig.next_mode(sim.field_type, cam.mode, _camera_human_count())
+	_apply_camera_mode(CameraRig.next_mode(sim.field_type, cam.mode, _camera_human_count()))
+
+
+func _apply_camera_mode(mode: int) -> void:
+	if not CameraRig.modes_for(sim.field_type, _camera_human_count()).has(mode):
+		return
+	cam.mode = mode
 	_pose_from_sim(1.0, 0.0)
 	_frame_live_camera(ball_view.mesh.position, sim.phase == C.PH_TRAFFIC, 0.0, true)
 	_update_mouse_anchor()
@@ -1676,7 +1710,9 @@ func _cycle_camera() -> void:
 		notice += " · N/M, analógico direito ou arrastar"
 	hud.flash("", notice, 2.5 if cam.mode == CameraRig.CAM_ORBIT else 1.0)
 	if paused:
-		hud.show_pause(true, _camera_name())
+		hud.cam_btn.text = "Câmera: " + _camera_name()
+		if hud.cam_btn.is_inside_tree():
+			hud.cam_btn.grab_focus()
 	if Game and not in_replay and career_drill == null:
 		Game.settings["camera_street" if sim.field_type == C.FIELD_STREET else "camera_court"] = cam.mode
 		if sim.field_type == C.FIELD_COURT:

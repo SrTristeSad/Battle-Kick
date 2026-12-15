@@ -136,6 +136,22 @@ static func name_for(which: int) -> String:
 	return str(STREET_NAMES[clampi(which, 0, STREET_NAMES.size() - 1)])
 
 
+static func description_for(which: int) -> String:
+	match which:
+		CAM_BROADCAST: return "Visão lateral da jogada."
+		CAM_LOW: return "Lateral mais baixa, próxima da ação."
+		CAM_END: return "Ângulo diagonal acompanhando a bola."
+		CAM_TOP: return "Visão de todo o campo, quase de cima."
+		CAM_FIRST_PERSON: return "Na altura dos olhos do atleta."
+		CAM_SECOND_PERSON: return "Vista frontal do atleta controlado."
+		CAM_THIRD_PERSON: return "Atrás do atleta, acompanhando seus movimentos."
+		CAM_LONGITUDINAL: return "Vista elevada ao longo do campo."
+		CAM_ORBIT: return "Gire a visão: N/M, analógico direito ou arrasto."
+		CAM_MOBILE: return "Vista individual elevada e próxima."
+		CAM_TACTICAL: return "Perspectiva elevada de toda a equipe."
+		_: return ""
+
+
 static func names_for(field: int) -> Array:
 	var names := []
 	for which in modes_for(field):

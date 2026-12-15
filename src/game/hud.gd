@@ -6,6 +6,7 @@ signal resume_requested
 signal replay_requested
 signal highlight_requested(id: int)
 signal camera_requested
+signal camera_selected(mode: int)
 signal tactic_requested
 signal quit_requested
 signal continue_requested
@@ -53,6 +54,12 @@ var training_title: Label
 var training_text: Label
 var _training_success := false
 var cam_btn: Button
+var camera_panel: PanelContainer
+var camera_grid: GridContainer
+var camera_scroll: ScrollContainer
+var camera_current: Label
+var camera_back: Button
+var camera_choices: Array = []
 var tactic_btn: Button
 var device_btn: Button
 var ft_panel: PanelContainer
@@ -620,6 +627,7 @@ func _build_pause() -> void:
 			replay_requested.emit())
 	vb.add_child(replay_btn)
 	cam_btn = UiTheme.button("Câmera", func(): camera_requested.emit())
+	cam_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	vb.add_child(cam_btn)
 	device_btn = UiTheme.button("Controle", func(): device_requested.emit(), 340)
 	device_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -630,6 +638,109 @@ func _build_pause() -> void:
 	tactic_btn.hide()
 	vb.add_child(tactic_btn)
 	vb.add_child(UiTheme.button(quit_text, func(): quit_requested.emit()))
+	_build_camera_menu(cc)
+
+
+func _build_camera_menu(center: CenterContainer) -> void:
+	camera_panel = PanelContainer.new()
+	camera_panel.hide()
+	center.add_child(camera_panel)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 8)
+	camera_panel.add_child(stack)
+	var heading := UiTheme.label("Escolher câmera", 27, UiTheme.TEXT)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stack.add_child(heading)
+	camera_current = UiTheme.label("", 17, UiTheme.ACCENT2)
+	camera_current.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	camera_current.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	stack.add_child(camera_current)
+	camera_scroll = ScrollContainer.new()
+	camera_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	camera_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	camera_scroll.follow_focus = true
+	stack.add_child(camera_scroll)
+	camera_grid = GridContainer.new()
+	camera_grid.columns = 2
+	camera_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	camera_grid.add_theme_constant_override("h_separation", 8)
+	camera_grid.add_theme_constant_override("v_separation", 6)
+	camera_scroll.add_child(camera_grid)
+	camera_back = UiTheme.button("Voltar à pausa", func(): close_camera_menu(), 0)
+	stack.add_child(camera_back)
+	root.resized.connect(_layout_camera_menu)
+
+
+static func camera_menu_extent(area: Rect2) -> Vector2:
+	return Vector2(maxf(1.0, minf(760.0, area.size.x - 16.0)),
+		maxf(1.0, minf(620.0, area.size.y - 16.0)))
+
+
+func _layout_camera_menu() -> void:
+	if camera_panel == null or root.size.x < 1.0 or root.size.y < 1.0:
+		return
+	var extent := camera_menu_extent(_safe_area())
+	camera_grid.columns = 2 if extent.x >= 660.0 else 1
+	camera_panel.custom_minimum_size = extent
+	camera_panel.reset_size()
+
+
+func camera_menu_open() -> bool:
+	return camera_panel != null and pause_layer.visible and camera_panel.visible
+
+
+func show_camera_menu(modes: Array, current: int) -> void:
+	if camera_panel == null or not pause_layer.visible or modes.is_empty():
+		return
+	camera_choices = modes.duplicate()
+	for child in camera_grid.get_children():
+		camera_grid.remove_child(child)
+		child.queue_free()
+	camera_current.text = "Atual: " + CameraRig.name_for(current)
+	var selected: Button = null
+	for id in camera_choices:
+		var mode := int(id)
+		var entry := VBoxContainer.new()
+		entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		entry.add_theme_constant_override("separation", 1)
+		camera_grid.add_child(entry)
+		var button := UiTheme.button(("• " if mode == current else "") + CameraRig.name_for(mode), _select_camera.bind(mode), 0)
+		button.add_theme_font_size_override("font_size", 19)
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		button.tooltip_text = CameraRig.description_for(mode)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		entry.add_child(button)
+		var description := UiTheme.label(CameraRig.description_for(mode), 15, UiTheme.MUTED)
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		description.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		entry.add_child(description)
+		if mode == current:
+			UiTheme.primary(button)
+			selected = button
+	pause_panel.hide()
+	camera_panel.show()
+	_layout_camera_menu()
+	camera_scroll.scroll_vertical = 0
+	if selected == null:
+		selected = camera_grid.get_child(0).get_child(0) as Button
+	if selected.is_inside_tree():
+		selected.grab_focus()
+
+
+func _select_camera(mode: int) -> void:
+	if camera_menu_open() and camera_choices.has(mode):
+		camera_selected.emit(mode)
+
+
+func close_camera_menu() -> bool:
+	if not camera_menu_open():
+		return false
+	camera_panel.hide()
+	camera_choices.clear()
+	pause_panel.show()
+	if cam_btn.is_inside_tree():
+		cam_btn.grab_focus()
+	return true
 
 
 func set_device_choice(dev: String, single: bool, can_cycle: bool) -> void:
@@ -657,6 +768,11 @@ func set_quit_text(t: String) -> void:
 
 
 func show_pause(on: bool, cam_name: String) -> void:
+	# All other pause transitions close the submenu, including replays and
+	# app backgrounding. It is not a second pause state in the simulation.
+	camera_panel.hide()
+	camera_choices.clear()
+	pause_panel.show()
 	pause_layer.visible = on
 	cam_btn.text = "Câmera: " + cam_name
 	if on:

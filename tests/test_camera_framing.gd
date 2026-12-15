@@ -376,3 +376,47 @@ func test_personal_lens_smooths_with_asymmetric_rates() -> void:
 		current = CameraRig.advance_personal_fov(current, base, base, C.TICK)
 	runner.check(current >= base and current - base < 0.002, "smooth return")
 	runner.check(CameraRig.advance_personal_fov(90.0, 200.0, base, 0.0, true) == 82.0, "reset respects lens cap")
+
+
+func test_camera_picker_catalog_and_responsive_size() -> void:
+	for field: int in [C.FIELD_STREET, C.FIELD_COURT]:
+		for count: int in [0, 1, 2]:
+			var modes := CameraRig.modes_for(field, count)
+			for id in modes:
+				runner.check(not CameraRig.description_for(int(id)).is_empty(), "every selectable view has explanation")
+				runner.check(CameraRig.available_mode(field, int(id), count) == id, "menu offers only available modes")
+			runner.check(modes.has(CameraRig.CAM_LONGITUDINAL) and modes.has(CameraRig.CAM_TACTICAL), "shared views always selectable")
+	for size: Vector2 in [Vector2(640, 360), Vector2(960, 540), Vector2(1280, 720), Vector2(1600, 720)]:
+		var area := MatchHud.safe_rect(size, Vector4(10, 4, 10, 4))
+		var extent := MatchHud.camera_menu_extent(area)
+		runner.check(extent.x <= area.size.x - 16.0 and extent.y <= area.size.y - 16.0 and extent.x <= 760.0 and extent.y <= 620.0, "camera menu fits usable display")
+
+
+func test_pause_camera_picker_direct_ids_and_cancel() -> void:
+	var hud := MatchHud.new()
+	hud.root = Control.new()
+	hud.add_child(hud.root)
+	hud.root.size = Vector2(1280, 720)
+	hud._build_pause()
+	hud.pause_layer.show()
+	var emitted := []
+	hud.camera_selected.connect(func(mode): emitted.append(mode))
+	var court := CameraRig.modes_for(C.FIELD_COURT, 1)
+	hud.show_camera_menu(court, CameraRig.CAM_ORBIT)
+	runner.check(hud.camera_menu_open() and not hud.pause_panel.visible and hud.camera_grid.get_child_count() == 8, "court menu contains eight direct choices")
+	runner.check(hud.camera_grid.columns == 2 and hud.camera_current.text.ends_with(CameraRig.name_for(CameraRig.CAM_ORBIT)), "current mode identified")
+	var orbit := hud.camera_grid.get_child(court.find(CameraRig.CAM_ORBIT)).get_child(0) as Button
+	var tactical := hud.camera_grid.get_child(court.find(CameraRig.CAM_TACTICAL)).get_child(0) as Button
+	runner.check(orbit.text.begins_with("• "), "active view marked")
+	tactical.pressed.emit()
+	runner.check(emitted == [CameraRig.CAM_TACTICAL], "button emits persistent sparse ID rather than row index")
+	hud._select_camera(CameraRig.CAM_FIRST_PERSON)
+	runner.check(emitted.size() == 1, "unavailable choice rejected")
+	runner.check(hud.close_camera_menu() and hud.pause_layer.visible and hud.pause_panel.visible and not hud.camera_menu_open(), "back returns to pause without resuming")
+	hud._select_camera(CameraRig.CAM_ORBIT)
+	runner.check(emitted.size() == 1, "closed menu cannot change camera")
+	hud.root.size = Vector2(640, 360)
+	hud.show_camera_menu(CameraRig.modes_for(C.FIELD_STREET, 2), CameraRig.CAM_LONGITUDINAL)
+	runner.check(hud.camera_grid.columns == 1 and hud.camera_grid.get_child_count() == 6, "small shared screen uses scroll and available modes only")
+	hud.close_camera_menu()
+	hud.free()

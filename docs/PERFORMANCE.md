@@ -18,3 +18,11 @@ Os relatórios registram plataforma, renderizador, versão, modo, superfície, p
 No mesmo dispositivo, use o mesmo perfil de gráficos, limite de FPS e duração. Faça uma partida de aquecimento, depois três partidas de Fut Fight e três de Gozinho. Compare FPS, travamentos, tempo de carga e memória **antes da carga** em partidas consecutivas. Repita no perfil baixo e alto. Compare apenas sessões de configuração equivalente; uma tendência de memória crescente merece investigação, mas não prova vazamento. Não trate o pico amostrado como máximo absoluto.
 
 Os testes automatizados cobrem contadores e limites, não medem FPS de um dispositivo real. A validação visual e a coleta em Windows/Android ainda são necessárias.
+
+## Testes prolongados da simulação
+
+O fluxo de validação executa seis partidas de 120 segundos de jogo ativo: Fut Fight, Gozinho no asfalto e Gozinho na terra, cada um em CPU contra CPU e com um controle automatizado contra a IA. As sementes são fixas, as dificuldades variam e o combate está habilitado. O controle usa InputFrame e as ações normais, sem atalhos de posse ou teletransporte.
+
+Para executar localmente: `godot --headless --script res://tools/run_match_soak.gd -- user://battle_kick_soak.json 120`. No GitHub, o artefato match-stability-report contém JSON e log, inclusive em caso de falha, quando produzidos.
+
+Falhas rígidas incluem valores não finitos, proprietário inválido da bola, saída grosseira do campo, recursos de combate inválidos, atribuição de controle inconsistente, placar divergente, relógio invertido, trânsito que modifica a simulação congelada e partida que não termina. Ausência de chutes/trânsito, amostras de borda, bola parada e IA com velocidade mas pouco deslocamento são alertas investigativos, não prova automática de bug. O relatório contém semente, configuração, tick, contadores e até 16 eventos recentes. Teste headless não comprova desempenho gráfico ou estabilidade de um dispositivo físico.

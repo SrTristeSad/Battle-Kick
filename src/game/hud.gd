@@ -869,7 +869,8 @@ func show_highlight_replay(on: bool, title: String = "") -> void:
 		_highlight_hidden.clear()
 		for child in root.get_children():
 			if child is Control and child.visible:
-				_highlight_hidden.append(child as Control)
+				if child != replay_lbl:
+					_highlight_hidden.append(child as Control)
 				child.hide()
 		highlight_overlay = PanelContainer.new()
 		root.add_child(highlight_overlay)
@@ -892,6 +893,8 @@ func show_highlight_replay(on: bool, title: String = "") -> void:
 			if is_instance_valid(child):
 				child.show()
 		_highlight_hidden.clear()
+		if replay_lbl != null:
+			replay_lbl.hide()
 		if is_instance_valid(_highlight_focus) and _highlight_focus.is_visible_in_tree():
 			_highlight_focus.grab_focus.call_deferred()
 		elif ft_continue != null:

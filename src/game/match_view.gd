@@ -1273,6 +1273,8 @@ func _end_replay() -> void:
 	hud.update_interruption(false, false)
 	if was_highlight:
 		hud.show_highlight_replay(false)
+		hud.show_commentary("")
+		arena.set_crowd_context(false, false)
 	elif paused:
 		hud.show_pause(true, CameraRig.NAMES[cam.mode])
 

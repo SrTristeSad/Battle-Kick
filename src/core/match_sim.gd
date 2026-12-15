@@ -85,6 +85,7 @@ const REPLAY_HEADER := 5
 const REPLAY_PLAYER_STRIDE := 7
 const REPLAY_EFFECT_HEADER := 5 # fire, owner, velocity xyz
 const REPLAY_EFFECT_STRIDE := 3 # active, power, guard
+const REPLAY_SKILL_STRIDE := 4 # remaining, technique, side, dribble
 
 const PATH_N := 40
 const PATH_DT := 0.05
@@ -285,7 +286,7 @@ func start_kickoff(team: int) -> void:
 		sp.gk_dive_touch = -1
 		sp.touch_cd = 0.0
 		sp.blocking = false
-		sp.skill_t = 0.0
+		sp.cancel_skill()
 		sp.skill_cd = 0.0
 		sp.combat_guard_t = 0.0
 		sp.power_t = 0.0
@@ -350,13 +351,14 @@ func _give_control(h: Dictionary, p: SimPlayer) -> void:
 		previous.clear_footwork()
 		previous.charge_t = -1.0
 		previous.blocking = false
-		previous.skill_t = 0.0
+		previous.cancel_skill()
 		previous.buf_action = C.ACT_NONE
 		previous.buf_t = 0.0
 	h["player"] = p.index
 	p.human = h["id"]
 	p.clear_combat_read()
 	p.clear_footwork()
+	p.cancel_skill()
 	p.charge_t = -1.0
 	p.blocking = false
 
@@ -369,7 +371,7 @@ func clear_human_commands() -> void:
 			var p := players[idx] as SimPlayer
 			p.charge_t = -1.0
 			p.blocking = false
-			p.skill_t = 0.0
+			p.cancel_skill()
 			p.clear_footwork()
 			p.buf_action = C.ACT_NONE
 			p.buf_t = 0.0
@@ -844,9 +846,11 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	p.control_move = mv
 	if not has_ball:
 		p.dribble_phase = 0.0
+		if p.skill_dribble:
+			p.cancel_skill()
 	var mul := C.CARRY_SPEED_MUL if has_ball else 1.0
 	if street_combat and p.blocking:
-		p.skill_t = 0.0
+		p.cancel_skill()
 		mul *= 0.55
 	var direct_action := DribbleControl.football_priority(inp, p.charge_t)
 	if inp.skill_pressed and not direct_action:
@@ -856,9 +860,10 @@ func _human_control(h: Dictionary, dt: float) -> void:
 			# Change direction immediately but stay on the physical pitch and
 			# preserve collisions. No teleport, stun or invulnerability.
 			var burst := C.STREET_SKILL_SPEED_MUL if field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
-			p.steer(p.skill_dir * p.max_speed() * burst * mul, dt, burst)
+			var technique_speed := SkillTechnique.speed_factor(p.skill_kind, p.skill_t)
+			p.steer(p.skill_dir * p.max_speed() * burst * mul * technique_speed, dt, burst)
 			return
-		p.skill_t = 0.0
+		p.cancel_skill()
 	p.steer_controlled(mv * p.max_speed() * mul, dt)
 	var dir := human_pass_direction(p, mv)
 	if has_ball:
@@ -1524,8 +1529,9 @@ func _keep_ball_with_owner() -> void:
 	if footwork:
 		target = DribbleControl.target(p, field_type)
 	if p.skill_t > 0.0:
-		# Close ball control during the feint; retain the ordinary ball clamp.
-		target = p.pos + p.skill_dir * 0.43
+		# Directional techniques change the path of the close touch,
+		# not the ownership or maximum reach of the ball.
+		target = SkillTechnique.target(p)
 	# A guarded foot or interrupted kick must not score by merely touching the end.
 	var can_roll_goal := field_type == C.FIELD_COURT or (phase == C.PH_PLAY and p.state == C.ST_RUN and not is_shielding(p) and p.facing.x * signf(target.x) > 0.25)
 	# dribbling into the goal mouth releases the ball so it can roll in
@@ -1549,6 +1555,11 @@ func _keep_ball_with_owner() -> void:
 		var next := controlled_ball_step(ball_flat(), target, p.pos, p.vel)
 		if footwork:
 			next = DribbleControl.arc_follow(ball_flat(), target, p.pos, p.vel, next, C.TICK)
+		ball.pos.x = clampf(next.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
+		ball.pos.z = clampf(next.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
+	elif p.human >= 0 and p.skill_t > 0.0 and p.skill_dribble and p.skill_kind != SkillTechnique.LEGACY and not p.blocking and not penalty_lock:
+		var next := controlled_ball_step(ball_flat(), target, p.pos, p.vel)
+		next = DribbleControl.arc_follow(ball_flat(), target, p.pos, p.vel, next, C.TICK)
 		ball.pos.x = clampf(next.x, -half_length() + C.BALL_R, half_length() - C.BALL_R)
 		ball.pos.z = clampf(next.y, -half_width() + C.BALL_R, half_width() - C.BALL_R)
 	else:
@@ -1673,6 +1684,10 @@ func verified_pass_from(p: SimPlayer) -> int:
 
 func _gain(p: SimPlayer) -> void:
 	var prev := possession_team()
+	if ball.owner >= 0 and ball.owner != p.index:
+		var former := players[ball.owner] as SimPlayer
+		if former.human >= 0 and former.skill_dribble:
+			former.cancel_skill()
 	var completed_from := verified_pass_from(p)
 	_report_pass(completed_from)
 	if street_combat and completed_from >= 0:
@@ -1781,15 +1796,18 @@ func try_skill(p: SimPlayer, movement: Vector2) -> bool:
 	p.skill_cd = C.SKILL_COOLDOWN
 	p.skill_t = C.SKILL_TIME
 	p.skill_dir = direction
-	var cut_side := p.facing.orthogonal().dot(direction)
+	p.skill_origin = p.facing
+	var has_ball := ball.owner == p.index
+	p.skill_kind = SkillTechnique.choose(p.facing, movement, has_ball, p.human >= 0)
+	p.skill_side = SkillTechnique.side_for(p.facing, direction, p.slot)
+	p.skill_dribble = has_ball
 	p.resistance -= C.SKILL_COST
 	p.combat_regen_t = C.COMBAT_REGEN_DELAY
 	p.facing = direction
-	var has_ball := ball.owner == p.index
 	var speed := C.STREET_SKILL_SPEED_MUL if field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
-	p.vel = direction * p.max_speed() * speed * (C.CARRY_SPEED_MUL if has_ball else 1.0)
+	p.vel = direction * p.max_speed() * speed * (C.CARRY_SPEED_MUL if has_ball else 1.0) * SkillTechnique.speed_factor(p.skill_kind, p.skill_t)
 	_report_count(p, "skills")
-	events.append({"type": "skill", "by": p.index, "dribble": has_ball, "side": cut_side})
+	events.append({"type": "skill", "by": p.index, "dribble": has_ball, "side": p.skill_side, "technique": p.skill_kind})
 	return true
 
 
@@ -1800,7 +1818,7 @@ func try_combat_attack(attacker: SimPlayer, preferred_target: int = -1) -> bool:
 		return false
 	if attacker.combat_cd > 0.0 or attacker.resistance < C.COMBAT_COST:
 		return false
-	attacker.skill_t = 0.0
+	attacker.cancel_skill()
 	attacker.combat_cd = C.COMBAT_COOLDOWN
 	attacker.resistance -= C.COMBAT_COST
 	attacker.combat_regen_t = C.COMBAT_REGEN_DELAY
@@ -2566,6 +2584,14 @@ static func replay_has_effects(frame: PackedFloat32Array, count: int) -> bool:
 	return frame.size() >= replay_effect_offset(count) + REPLAY_EFFECT_HEADER + count * REPLAY_EFFECT_STRIDE
 
 
+static func replay_skill_offset(count: int) -> int:
+	return replay_effect_offset(count) + REPLAY_EFFECT_HEADER + count * REPLAY_EFFECT_STRIDE
+
+
+static func replay_has_skills(frame: PackedFloat32Array, count: int) -> bool:
+	return frame.size() >= replay_skill_offset(count) + count * REPLAY_SKILL_STRIDE
+
+
 static func interpolate_replay(first: PackedFloat32Array, second: PackedFloat32Array, fraction: float, count: int) -> PackedFloat32Array:
 	# Keep the old snapshot fields intact. Interpolate kinematics, never
 	# blend discrete states, possession, power flags or inactive players.
@@ -2587,6 +2613,7 @@ static func interpolate_replay(first: PackedFloat32Array, second: PackedFloat32A
 		frame[2] = at.z
 		frame[3] = lerpf(first[3], second[3], f)
 	var effects := replay_has_effects(first, count)
+	var skills := replay_has_skills(first, count)
 	var offset := replay_effect_offset(count)
 	if effects and first[offset + 1] == second[offset + 1]:
 		for j in range(2, 5):
@@ -2607,13 +2634,18 @@ static func interpolate_replay(first: PackedFloat32Array, second: PackedFloat32A
 		frame[i + 5] = lerpf(first[i + 5], second[i + 5], f)
 		if first[i + 3] == second[i + 3] and first[i + 4] == second[i + 4]:
 			frame[i + 6] = lerpf(first[i + 6], second[i + 6], f)
+		if skills:
+			var skill := replay_skill_offset(count) + k * REPLAY_SKILL_STRIDE
+			if first[skill] > 0.0 and second[skill] > 0.0 and first[skill + 1] == second[skill + 1] and first[skill + 2] == second[skill + 2] and first[skill + 3] == second[skill + 3]:
+				frame[skill] = lerpf(first[skill], second[skill], f)
 	return frame
 
 
 func _record() -> void:
 	var snap := PackedFloat32Array()
 	var effect_offset := replay_effect_offset(players.size())
-	snap.resize(effect_offset + REPLAY_EFFECT_HEADER + players.size() * REPLAY_EFFECT_STRIDE)
+	var skill_offset := replay_skill_offset(players.size())
+	snap.resize(skill_offset + players.size() * REPLAY_SKILL_STRIDE)
 	snap[0] = ball.pos.x
 	snap[1] = ball.pos.y
 	snap[2] = ball.pos.z
@@ -2626,6 +2658,7 @@ func _record() -> void:
 	snap[effect_offset + 4] = ball.vel.z
 	var i := REPLAY_HEADER
 	var e := effect_offset + REPLAY_EFFECT_HEADER
+	var k := skill_offset
 	for sp in players:
 		var p := sp as SimPlayer
 		snap[i] = p.pos.x
@@ -2639,8 +2672,14 @@ func _record() -> void:
 		snap[e] = float(p.active)
 		snap[e + 1] = float(street_combat and phase == C.PH_PLAY and (p.power_t > 0.0 or winding_fire))
 		snap[e + 2] = float(street_combat and phase == C.PH_PLAY and p.blocking)
+		var skill_on := street_combat and phase == C.PH_PLAY and SkillTechnique.sample_valid(p.skill_kind, p.skill_t, p.state, p.active)
+		snap[k] = p.skill_t if skill_on else 0.0
+		snap[k + 1] = float(p.skill_kind) if skill_on else 0.0
+		snap[k + 2] = p.skill_side if skill_on else 0.0
+		snap[k + 3] = float(skill_on and p.skill_dribble)
 		i += REPLAY_PLAYER_STRIDE
 		e += REPLAY_EFFECT_STRIDE
+		k += REPLAY_SKILL_STRIDE
 	if replay_buf.size() < REPLAY_TICKS:
 		replay_buf.append(snap)
 	else:

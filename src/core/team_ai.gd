@@ -19,7 +19,7 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 	p.ai_run_dir = Vector2.ZERO
 	if not sim.humans.is_empty() and not sim.practice:
 		# A lost ball cancels an AI dribble; human input remains independent.
-		p.skill_t = 0.0
+		p.cancel_skill()
 	var team_has := owner >= 0 and (sim.players[owner] as SimPlayer).team == p.team
 	var opp_has := owner >= 0 and not team_has
 	var bf := sim.ball_flat()
@@ -772,7 +772,7 @@ static func _individual_skill(sim: MatchSim, p: SimPlayer, direction: Vector2, p
 
 static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Dictionary) -> void:
 	if p.blocking:
-		p.skill_t = 0.0
+		p.cancel_skill()
 	elif p.skill_t > 0.0:
 		var burst := C.STREET_SKILL_SPEED_MUL if sim.field_type == C.FIELD_STREET else C.SKILL_SPEED_MUL
 		p.steer(p.skill_dir * p.max_speed() * burst * C.CARRY_SPEED_MUL, dt, burst)

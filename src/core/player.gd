@@ -29,6 +29,10 @@ var blocking := false
 var skill_t := 0.0
 var skill_cd := 0.0
 var skill_dir := Vector2.ZERO
+var skill_kind := SkillTechnique.LEGACY
+var skill_origin := Vector2.RIGHT
+var skill_side := 1.0
+var skill_dribble := false
 var control_move := Vector2.ZERO
 var dribble_phase := 0.0
 var power_kind := C.POWER_STRENGTH
@@ -48,7 +52,10 @@ func gain_power(amount: float) -> void:
 
 
 func combat_tick(dt: float) -> void:
-	skill_t = maxf(0.0, skill_t - dt)
+	if skill_t > 0.0:
+		skill_t = maxf(0.0, skill_t - dt)
+		if skill_t <= 0.0:
+			cancel_skill()
 	skill_cd = maxf(0.0, skill_cd - dt)
 	combat_cd = maxf(0.0, combat_cd - dt)
 	combat_regen_t = maxf(0.0, combat_regen_t - dt)
@@ -97,6 +104,14 @@ var gk_dive_touch: int = -1
 var gk_read_err: float = 0.0     # how far off the keeper reads the shot (metres along the line)
 
 
+func cancel_skill() -> void:
+	skill_t = 0.0
+	skill_kind = SkillTechnique.LEGACY
+	skill_origin = Vector2.RIGHT
+	skill_side = 1.0
+	skill_dribble = false
+
+
 func clear_footwork() -> void:
 	control_move = Vector2.ZERO
 	dribble_phase = 0.0
@@ -138,7 +153,7 @@ func can_touch() -> bool:
 
 func set_state(s: int, t: float, sub: int = 0) -> void:
 	if s != C.ST_RUN:
-		skill_t = 0.0
+		cancel_skill()
 		clear_footwork()
 	if s != C.ST_KICK:
 		kick_t = 0.0

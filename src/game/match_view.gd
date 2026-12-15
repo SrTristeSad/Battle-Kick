@@ -492,9 +492,10 @@ func _handle_events() -> void:
 				(views[e["by"]] as PlayerView).begin_receive(float(e["height"]), float(e["speed"]), float(e["side"]))
 			"skill":
 				var p := sim.players[e["by"]] as SimPlayer
-				(views[p.index] as PlayerView).begin_feint(float(e.get("side", 0.0)), bool(e["dribble"]))
+				var kind := int(e.get("technique", SkillTechnique.LEGACY))
+				(views[p.index] as PlayerView).begin_feint(float(e.get("side", 0.0)), bool(e["dribble"]), kind)
 				if p.human >= 0 and bool(e["dribble"]):
-					_combat_popup(p.pos, "FINTA", Color("a5e9f3"))
+					_combat_popup(p.pos, SkillTechnique.name_for(kind).to_upper(), Color("a5e9f3"))
 			"combat_attack":
 				(views[e["by"]] as PlayerView).begin_combat_swing(bool(e.get("contact", false)))
 			"combat_hit":
@@ -926,7 +927,7 @@ func _pose_from_sim(f: float, dt: float) -> void:
 		if sim.phase != C.PH_PLAY:
 			v.clear_transient_pose()
 		v.combat_blocking = sim.phase == C.PH_PLAY and sim.street_combat and p.blocking
-		v.skill_visual = p.skill_t if sim.phase == C.PH_PLAY else 0.0
+		v.set_feint_sample(p.skill_t if sim.phase == C.PH_PLAY and p.state == C.ST_RUN else 0.0, p.skill_kind, p.skill_side, p.skill_dribble)
 		var winding_fire := p.power_kind == C.POWER_FIRE and p.state == C.ST_KICK and p.kick_t > 0.0 and p.pending_kind == "fire_shot" and sim.ball.owner == p.index
 		var ability_on := p.power_t > 0.0 or winding_fire
 		var before: Vector4 = prev_pose[i]
@@ -985,6 +986,8 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 	var bp := Vector3(s[0], s[1], s[2])
 	var effect_offset := MatchSim.replay_effect_offset(views.size())
 	var effects := MatchSim.replay_has_effects(s, views.size())
+	var skills := MatchSim.replay_has_skills(s, views.size())
+	var skill_offset := MatchSim.replay_skill_offset(views.size())
 	var velocity := Vector3.ZERO
 	var owner := -1
 	var held := false
@@ -1000,6 +1003,11 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 		v.visible = v.model != null and (s[e] > 0.5 if effects else (sim.players[k] as SimPlayer).active)
 		if v.visible:
 			v.combat_blocking = effects and s[e + 2] > 0.5
+			if skills:
+				var skill := skill_offset + k * MatchSim.REPLAY_SKILL_STRIDE
+				v.set_feint_sample(s[skill], int(s[skill + 1]), s[skill + 2], s[skill + 3] > 0.5)
+			else:
+				v.set_feint_sample(0.0, SkillTechnique.LEGACY, 1.0, false)
 			v.pose(Vector2(s[i], s[i + 1]), s[i + 2], int(s[i + 3]), int(s[i + 4]), s[i + 5], s[i + 6], dt)
 			v.set_power_visual(effects and s[e + 1] > 0.5, s[i + 5], dt)
 			v.set_controller(-1)

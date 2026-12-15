@@ -39,6 +39,7 @@ var ability_glowing := false
 var skill_visual := 0.0
 var feint_side := 1.0
 var feint_dribble := false
+var feint_kind := SkillTechnique.LEGACY
 const RECEIVE_FOOT_TIME := 0.24
 const RECEIVE_CHEST_TIME := 0.32
 var receive_t := 0.0
@@ -282,10 +283,25 @@ func begin_receive(height: float, speed: float, side: float) -> void:
 	receive_strength = profile["strength"]
 
 
-func begin_feint(side: float, dribble: bool) -> void:
+func begin_feint(side: float, dribble: bool, kind: int = SkillTechnique.LEGACY) -> void:
 	feint_side = reaction_side(side, -1.0 if shot_clip == "Kick_Shot2" else 1.0)
 	feint_dribble = dribble
+	feint_kind = clampi(kind, SkillTechnique.LEGACY, SkillTechnique.STEP_OVER)
 	receive_t = 0.0
+
+
+func set_feint_sample(remaining: float, kind: int, side: float, dribble: bool) -> void:
+	if remaining > 0.0:
+		if skill_visual <= 0.0 or kind != feint_kind:
+			begin_feint(side, dribble, kind)
+		else:
+			feint_side = reaction_side(side)
+			feint_dribble = dribble
+		skill_visual = clampf(remaining, 0.0, C.SKILL_TIME)
+	else:
+		skill_visual = 0.0
+		feint_kind = SkillTechnique.LEGACY
+		feint_dribble = false
 
 
 var run_lean := 0.0
@@ -298,6 +314,9 @@ func clear_transient_pose() -> void:
 	facing_sample_valid = false
 	receive_t = 0.0
 	skill_visual = 0.0
+	feint_kind = SkillTechnique.LEGACY
+	feint_dribble = false
+	feint_side = 1.0
 	combat_swing_t = 0.0
 	combat_contact = false
 	combat_guard_recoil = 0.0
@@ -460,7 +479,26 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			[b["spine_03"], Vector3.UP, 0.14 * side * bend],
 			[b["upperarm_l"], Vector3.BACK, -0.23 * bend],
 			[b["upperarm_r"], Vector3.BACK, 0.23 * bend]]
-		if feint_dribble:
+		match feint_kind:
+			SkillTechnique.BURST:
+				rots.append([b["spine_02"], X, 0.18 * bend])
+				rots.append([b["pelvis"], X, 0.10 * bend])
+			SkillTechnique.CUT:
+				rots.append([b["pelvis"], Vector3.UP, -0.24 * side * bend])
+				rots.append([b["thigh_" + leg], Vector3.BACK, -0.16 * side * bend])
+			SkillTechnique.TURN:
+				rots.append([b["spine_03"], Vector3.UP, -0.42 * side * bend])
+				rots.append([b["pelvis"], Vector3.UP, 0.22 * side * bend])
+				rots.append([b["thigh_" + leg], X, 0.18 * bend])
+			SkillTechnique.STEP_OVER:
+				var phase := SkillTechnique.progress(skill_visual)
+				var alternate := sin(TAU * phase)
+				rots.append([b["thigh_r"], X, -0.38 * maxf(0.0, alternate)])
+				rots.append([b["thigh_l"], X, -0.38 * maxf(0.0, -alternate)])
+				rots.append([b["calf_r"], X, 0.32 * maxf(0.0, alternate)])
+				rots.append([b["calf_l"], X, 0.32 * maxf(0.0, -alternate)])
+				rots.append([b["pelvis"], Vector3.BACK, 0.13 * alternate])
+		if feint_dribble and feint_kind != SkillTechnique.STEP_OVER:
 			rots.append([b["thigh_" + leg], X, -0.32 * bend])
 			rots.append([b["calf_" + leg], X, 0.24 * bend])
 		want_w = 0.9

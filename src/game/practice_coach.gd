@@ -218,7 +218,7 @@ func instruction(sim: MatchSim, device: String, settings: Dictionary = {}) -> St
 		"shoot":
 			return "Aponte para o gol, segure %s para carregar e solte para chutar." % control
 		"skill":
-			return "Escolha uma direção e pressione %s para fintar." % control
+			return "Com a bola, use %s: para frente, lateral, para trás ou sem direção (pedalada)." % control
 		"block":
 			return "Mantenha %s pressionado para fazer a guarda. %d%%" % [control, roundi(clampf(guarding / GUARD_SECONDS, 0.0, 1.0) * 100.0)]
 		"power":

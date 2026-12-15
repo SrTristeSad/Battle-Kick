@@ -80,7 +80,10 @@ const IDLE_SAMPLE_INTERVAL := 1.0 / 30.0
 func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0, 0, 0), style_index: int = -1, outfit_index: int = Looks.OUTFIT_LEGACY) -> void:
 	var game := get_node_or_null("/root/Game") if is_inside_tree() else null
 	var low_detail: bool = game != null and game.low_graphics()
-	compact_animation = low_detail
+	# Street athletes use the lighter, matte body material even on PC.
+	# Preserve skeleton, shape, hair and all action animation sampling.
+	var compact_body: bool = low_detail or style_index >= 0
+	compact_animation = compact_body
 	var is_gk := gk_kit.a > 0.0
 	street_style = -1 if is_gk else style_index
 	outfit = outfit_index
@@ -101,7 +104,7 @@ func build(kit1: Color, kit2: Color, pd: PlayerData, gk_kit: Color = Color(0, 0,
 			var mi := c as MeshInstance3D
 			if mi.name.begins_with("SuperHero"):
 				mi.mesh = CharacterLib.body_mesh(mi.mesh, street_style, is_gk, outfit, body_shape, face_shape)
-				var kit := CharacterLib.body_material(shirt, shorts, socks, skin, is_gk, street_style, Looks.power_color(street_style), low_detail, outfit, Looks.footwear(outfit, pd.number, shirt))
+				var kit := CharacterLib.body_material(shirt, shorts, socks, skin, is_gk, street_style, Looks.power_color(street_style), compact_body, outfit, Looks.footwear(outfit, pd.number, shirt))
 				mi.material_override = kit
 				kit_materials.append(kit)
 			elif mi.name.begins_with("Eyebrows"):

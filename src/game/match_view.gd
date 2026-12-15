@@ -1349,7 +1349,8 @@ func _frame_live_camera(bp: Vector3, traffic_now: bool, dt: float, immediate: bo
 		if cam.mode == CameraRig.CAM_FIRST_PERSON:
 			view.hide()
 		return
-	cam.frame_action(_camera_points(bp, traffic_now), dt, immediate, CameraRig.CAM_BROADCAST if CameraRig.personal_mode(cam.mode) else -1)
+	var framing_mode := CameraRig.CAM_TACTICAL if traffic_now else (CameraRig.CAM_BROADCAST if CameraRig.personal_mode(cam.mode) else -1)
+	cam.frame_action(_camera_points(bp, traffic_now), dt, immediate, framing_mode)
 	arena.set_personal_camera_scenery(false)
 
 
@@ -1395,7 +1396,7 @@ func _camera_points(bp: Vector3, traffic_now: bool) -> PackedVector3Array:
 	if cam.keeper_view:
 		return CameraRig.keeper_points(sim.own_goal(0), sim.keeper(0).pos, bp)
 	if traffic_now or cam.mode in [CameraRig.CAM_TOP, CameraRig.CAM_TACTICAL]:
-		var full := CameraRig.field_points(sim.field_type, traffic_now)
+		var full := CameraRig.traffic_district_points() if traffic_now and sim.field_type == C.FIELD_STREET else CameraRig.field_points(sim.field_type, traffic_now)
 		full.append(bp)
 		return full
 	var points := PackedVector3Array([bp, Vector3(bp.x, 0, bp.z)])

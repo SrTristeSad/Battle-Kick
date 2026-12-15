@@ -540,3 +540,12 @@ func test_personal_transfer_near_boundaries_keeps_new_player_visible() -> void:
 			var cross := CameraRig.personal_follow_layout(field, CameraRig.CAM_ORBIT, lateral - Vector3(0, 0, side * 2.0), lateral, side, PI / 2.0, 4.0 / 3.0, 1.0, C.TICK, false, true)
 			var cross_layout: Dictionary = cross["layout"]
 			runner.check(CameraRig.personal_safe_point(field, cross_layout["position"]) and CameraRig.personal_actor_fits(cross_layout, lateral, 4.0 / 3.0), "lateral boundary transfer remains safe")
+
+
+func test_traffic_district_camera_includes_junctions_and_rear_houses() -> void:
+	var points := CameraRig.traffic_district_points()
+	for point in CameraRig.field_points(C.FIELD_STREET, true):
+		runner.check(points.has(point), "full original car and retreat envelope preserved")
+	runner.check(points.has(Vector3(-29.0, 5.0, -35.0)) and points.has(Vector3(29.0, 5.0, -35.0)), "first rear block framed")
+	for aspect: float in [4.0 / 3.0, 16.0 / 9.0, 20.0 / 9.0]:
+		_check_fit(points, aspect, C.FIELD_STREET, CameraRig.CAM_TACTICAL)

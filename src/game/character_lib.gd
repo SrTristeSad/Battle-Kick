@@ -469,6 +469,8 @@ void fragment() {
 	vec3 tex = texture(albedo_tex, UV).rgb;
 	float lum = dot(tex, vec3(0.299, 0.587, 0.114));
 	float shade = clamp(lum / 0.28, 0.6, 1.35);
+	// A softer skin finish avoids the exaggerated superhero texture contrast.
+	if (street_style >= 0) { shade = mix(1.0, shade, 0.42); }
 	vec3 c = skin_tone * shade;
 	float accent_mask = 0.0;
 	float rough = 0.82;
@@ -614,7 +616,7 @@ void fragment() {
 	EMISSION = ability_accent * accent_mask * ability_active * 0.72;
 	ROUGHNESS = rough;
 	NORMAL_MAP = nm;
-	SPECULAR = 0.28;
+	SPECULAR = street_style >= 0 ? 0.16 : 0.28;
 }
 """
 	if low_detail and _compact_body_shader == null:

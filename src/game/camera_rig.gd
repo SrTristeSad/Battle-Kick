@@ -450,6 +450,16 @@ static func field_points(field: int, traffic: bool = false) -> PackedVector3Arra
 	return points
 
 
+static func traffic_district_points() -> PackedVector3Array:
+	# The interruption is also an establishing shot. Include the full
+	# driving corridor, retreat space, junctions and the first rear block.
+	var points := field_points(C.FIELD_STREET, true)
+	for x: float in [-29.0, 29.0]:
+		points.append(Vector3(x, 0.0, -35.0))
+		points.append(Vector3(x, 5.0, -35.0))
+	return points
+
+
 static func camera_basis(which: int, direction: float = 1.0) -> Basis:
 	var pitch := deg_to_rad(35.0)
 	var yaw := 0.0

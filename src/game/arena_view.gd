@@ -32,6 +32,17 @@ var marker_types: Array[int] = []
 var goal_markers: Array[Node3D] = []
 var neighborhood_near: Node3D
 var neighborhood_models: Array[Node3D] = []
+var district_house_count := 0
+var district_batches: Array[MultiMeshInstance3D] = []
+var district_roads: MultiMeshInstance3D
+const DISTRICT_HALF_LENGTH := 45.0
+const DISTRICT_CROSS_X := 22.5
+const DISTRICT_ROAD_WIDTH := 5.8
+const DISTRICT_REAR_STREETS := [24.0, 40.0]
+const DISTRICT_HOUSE_ROWS := [32.0, 49.0]
+const DISTRICT_FRONT_X := [-39.5, -31.0, -12.75, -4.25, 4.25, 12.75, 31.0, 39.5]
+static var _street_surface_textures := {}
+static var _street_surface_shader: Shader
 var fence_mat: ShaderMaterial
 var city_mat: ShaderMaterial
 var surface_detail: Node3D
@@ -80,8 +91,8 @@ func build(home: TeamData, away: TeamData, street_court: bool = false, field: in
 		_build_neighborhood()
 		_build_street_detail()
 		_build_street_identity()
-		if not (game and game.dbg("no_crowd")):
-			_build_street_spectators(home, away)
+		# The neighborhood is intentionally unpopulated. Keep the actual six
+		# footballers, but no generic standing spectators or their animation.
 	elif street:
 		_street_surroundings()
 		_build_court_identity(home, away, not (game and game.dbg("no_crowd")))
@@ -240,7 +251,81 @@ func _build_line_texture() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
+# Bake two reusable, seamless detail textures once. The street shader
+# samples the surface and the existing goal chalk, instead of evaluating
+# several procedural noise functions per visible fragment every frame.
+static func street_surface_color(surface: int) -> Color:
+	return Color("a47d54") if surface == C.SURFACE_DIRT else Color("777c7e")
+
+
+static func street_surface_texture(surface: int) -> ImageTexture:
+	var key := clampi(surface, C.SURFACE_ASPHALT, C.SURFACE_DIRT)
+	if _street_surface_textures.has(key):
+		return _street_surface_textures[key] as ImageTexture
+	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
+	var base := street_surface_color(key)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1843 + key
+	for y in 128:
+		for x in 128:
+			# Integer-frequency periodic variation, fine grain and no seams.
+			var broad := sin(TAU * float(x) / 64.0) * cos(TAU * float(y) / 64.0) * 0.045
+			var grain := rng.randf_range(-0.038, 0.038)
+			var k := 1.0 + broad + grain
+			img.set_pixel(x, y, Color(base.r * k, base.g * k, base.b * k))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_street_surface_textures[key] = tex
+	return tex
+
+
+func _street_pitch() -> void:
+	if _street_surface_shader == null:
+		_street_surface_shader = Shader.new()
+		_street_surface_shader.code = """
+shader_type spatial;
+uniform sampler2D ground_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D lines : filter_linear_mipmap, repeat_disable;
+uniform vec2 field_size = vec2(28.0, 10.0);
+varying vec2 world_xz;
+void vertex() { world_xz = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
+void fragment() {
+	vec3 base = texture(ground_tex, world_xz * 0.45).rgb;
+	vec2 uv = world_xz / field_size + vec2(0.5);
+	float inside = step(abs(world_xz.x), field_size.x * 0.5 + 0.05) * step(abs(world_xz.y), field_size.y * 0.5 + 0.05);
+	float chalk = texture(lines, clamp(uv, vec2(0.001), vec2(0.999))).a * inside;
+	ALBEDO = mix(base, vec3(0.86, 0.88, 0.84), chalk * 0.92);
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.12;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = _street_surface_shader
+	material.set_shader_parameter("ground_tex", street_surface_texture(surface_type))
+	material.set_shader_parameter("lines", _line_texture())
+	material.set_shader_parameter("field_size", Vector2(hx * 2.0, hz * 2.0))
+	var road := PlaneMesh.new()
+	road.size = Vector2(DISTRICT_HALF_LENGTH * 2.0, hz * 2.0 + 0.18)
+	var view := MeshInstance3D.new()
+	view.name = "CourtSurface"
+	view.mesh = road
+	view.material_override = material
+	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(view)
+	var floor_mesh := PlaneMesh.new()
+	floor_mesh.size = Vector2(160, 120)
+	var floor_view := MeshInstance3D.new()
+	floor_view.mesh = floor_mesh
+	floor_view.position.y = -0.025
+	floor_view.material_override = Looks.mat(Color("899474") if surface_type == C.SURFACE_DIRT else Color("a5a099"), 1.0)
+	floor_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(floor_view)
+
+
 func _pitch() -> void:
+	if field_type == C.FIELD_STREET:
+		_street_pitch()
+		return
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
@@ -769,15 +854,25 @@ void fragment() {
 	return material
 
 
+static func sidewalk_segments() -> Array[Vector2]:
+	var gap := DISTRICT_ROAD_WIDTH * 0.5
+	return [Vector2(-DISTRICT_HALF_LENGTH, -DISTRICT_CROSS_X - gap),
+		Vector2(-DISTRICT_CROSS_X + gap, DISTRICT_CROSS_X - gap),
+		Vector2(DISTRICT_CROSS_X + gap, DISTRICT_HALF_LENGTH)]
+
+
 func _open_street_surroundings() -> void:
 	var sidewalk := _sidewalk_material()
 	var curb := Looks.mat(Color("c0bcb0"), 0.95)
 	for side: float in [-1.0, 1.0]:
-		# Narrow pedestrian sidewalk starts immediately after the curb.
-		# All asphalt between the two curbs is playable football space.
-		var z := side * (hz + 1.17)
-		_box_at(Vector3(72.0, 0.10, 2.16), Vector3(0, 0.025, z), 0, sidewalk)
-		_box_at(Vector3(72.0, 0.17, 0.18), Vector3(0, 0.08, side * (hz + 0.09)), 0, curb)
+		# Leave both junctions open; the central playable street is unchanged.
+		for segment in sidewalk_segments():
+			var x := (segment.x + segment.y) * 0.5
+			var length := segment.y - segment.x
+			var walk := _box_at(Vector3(length, 0.10, 2.16), Vector3(x, 0.025, side * (hz + 1.17)), 0, sidewalk)
+			walk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var edge := _box_at(Vector3(length, 0.17, 0.18), Vector3(x, 0.08, side * (hz + 0.09)), 0, curb)
+			edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _build_street_detail() -> void:
@@ -814,6 +909,7 @@ func _add_neighborhood_model(model: Node3D, parent: Node3D, at: Vector3, yaw: fl
 	model.name = id
 	model.position = at
 	model.rotation.y = yaw
+	NeighborhoodModels.disable_shadows(model)
 	parent.add_child(model)
 	neighborhood_models.append(model)
 
@@ -827,11 +923,15 @@ func _build_neighborhood() -> void:
 	add_child(neighborhood_near)
 	# Keep the sidewalks free for players during the traffic interruption.
 	# Near-side houses can be hidden by the match camera, not by the simulation.
-	var count := 8 if not _low else 6
+	# The detailed frontage leaves two cross streets between the blocks.
+	# Preserve imported houses near the pitch; farther rows are inexpensive
+	# static batches rather than dozens of imported multi-surface scenes.
 	for side: float in [-1.0, 1.0]:
 		var parent := far if side < 0.0 else neighborhood_near
-		for i in count:
-			var x := (float(i) - float(count - 1) * 0.5) * 8.5
+		for i in DISTRICT_FRONT_X.size():
+			if _low and i in [0, DISTRICT_FRONT_X.size() - 1]:
+				continue
+			var x: float = DISTRICT_FRONT_X[i]
 			var index := (i + (0 if side < 0.0 else 2)) % NeighborhoodModels.HOUSES.size()
 			var house := NeighborhoodModels.house(index, 6.3 + float(i % 3) * 0.35)
 			if house == null:
@@ -851,8 +951,72 @@ func _build_neighborhood() -> void:
 		_add_neighborhood_model(wall, parent, Vector3(-4.25, 0.075, side * (hz + 2.58)), 0.0, "BrickWall")
 		var fence := NeighborhoodModels.prop(3, 2.8, 0)
 		_add_neighborhood_model(fence, parent, Vector3(12.75, 0.075, side * (hz + 2.58)), 0.0, "MetalFence")
-	# No parked vehicles on the carriageway: both travel lanes stay clear.
+	_build_district_roads()
+	_build_district_houses(far, -1.0)
+	_build_district_houses(neighborhood_near, 1.0)
+	# No parked vehicles or decorative obstacles in the carriageway.
 	neighborhood_near.hide()
+
+
+func _build_district_roads() -> void:
+	var roads := SceneryBatch.new()
+	# Asphalt/earth stays visually connected past the original traffic path.
+	var color := street_surface_color(surface_type)
+	for x: float in [-DISTRICT_CROSS_X, DISTRICT_CROSS_X]:
+		# Split at the main road to avoid overlapping the playing surface.
+		for side: float in [-1.0, 1.0]:
+			var length := 55.0 - hz
+			roads.add_piece(Vector3(x, 0.004, side * (hz + length * 0.5)), Vector3(DISTRICT_ROAD_WIDTH, 0.018, length), color)
+	for z: float in DISTRICT_REAR_STREETS:
+		for side: float in [-1.0, 1.0]:
+			# Junctions share the same height/material and join seamlessly.
+			for segment in sidewalk_segments():
+				var length := segment.y - segment.x
+				roads.add_piece(Vector3((segment.x + segment.y) * 0.5, 0.004, side * z), Vector3(length, 0.018, DISTRICT_ROAD_WIDTH), color)
+	district_roads = roads.attach(self, "DistrictRoadNetwork")
+	if district_roads != null:
+		district_roads.set_meta("cross_streets", 2)
+		district_roads.set_meta("parallel_streets", 4)
+
+
+func _build_district_houses(parent: Node3D, side: float) -> void:
+	var walls := SceneryBatch.new()
+	var roofs := SceneryBatch.new()
+	var details := SceneryBatch.new()
+	var ordinal := 0
+	# Two rows on each side, beyond the original imported facade. The same
+	# three meshes/materials are reused for every distant building.
+	for row in DISTRICT_HOUSE_ROWS.size():
+		for i in DISTRICT_FRONT_X.size():
+			var x: float = DISTRICT_FRONT_X[i]
+			var z: float = side * float(DISTRICT_HOUSE_ROWS[row])
+			var width := 5.7 + float((i + row) % 3) * 0.35
+			var depth := 5.6 + float((i * 2 + row) % 3) * 0.40
+			var height := 3.0 + float((i + row * 2) % 4) * 0.85
+			var palette := posmod(i + row * 2 + (3 if side > 0.0 else 0), NeighborhoodModels.HOUSE_PAINT.size())
+			var paint: Color = NeighborhoodModels.HOUSE_PAINT[palette]
+			var roof: Color = NeighborhoodModels.ROOF_PAINT[palette % NeighborhoodModels.ROOF_PAINT.size()]
+			var base := Vector3(x, height * 0.5 + 0.06, z)
+			walls.add_piece(base, Vector3(width, height, depth), paint)
+			var roof_height := 0.65 + float(i % 3) * 0.18
+			if (i + row) % 3 == 0:
+				walls.add_piece(Vector3(x, height + 0.18, z), Vector3(width + 0.24, 0.24, depth + 0.28), roof.darkened(0.18))
+			else:
+				roofs.add_piece(Vector3(x, height + 0.06 + roof_height * 0.5, z), Vector3(width + 0.5, roof_height, depth + 0.5), roof)
+			var face := z - side * (depth * 0.5 + 0.035)
+			# Readable windows and doors, no texture/rig/physics per house.
+			details.add_piece(Vector3(x - width * 0.21, 1.0, face), Vector3(0.86, 1.9, 0.10), Color("625247"))
+			details.add_piece(Vector3(x + width * 0.21, 1.62, face), Vector3(1.35, 1.0, 0.10), Color("4b6470"))
+			if height > 4.0:
+				for wx: float in [-0.23, 0.23]:
+					details.add_piece(Vector3(x + width * wx, height - 1.0, face), Vector3(1.18, 0.90, 0.10), Color("546c75"))
+			ordinal += 1
+	var gable := PrismMesh.new()
+	gable.size = Vector3.ONE
+	for batch in [walls.attach(parent, "DistrictWalls"), roofs.attach(parent, "DistrictRoofs", gable), details.attach(parent, "DistrictFacadeDetails")]:
+		if batch != null:
+			district_batches.append(batch)
+	district_house_count += ordinal
 
 
 func _dirt_surroundings() -> void:
@@ -865,8 +1029,11 @@ func _dirt_surroundings() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 194
 	for side: float in [-1.0, 1.0]:
-		_box_at(Vector3(74.0, 0.035, 9.0), Vector3(0, 0.0, side * (hz + 6.75)), 0, grass)
-		_box_at(Vector3(72.0, 0.05, 2.16), Vector3(0, 0.005, side * (hz + 1.17)), 0, Looks.mat(Color("a79777"), 1.0))
+		for segment in sidewalk_segments():
+			var length := segment.y - segment.x
+			var x := (segment.x + segment.y) * 0.5
+			_box_at(Vector3(length, 0.035, 9.0), Vector3(x, 0.0, side * (hz + 6.75)), 0, grass)
+			_box_at(Vector3(length, 0.05, 2.16), Vector3(x, 0.005, side * (hz + 1.17)), 0, Looks.mat(Color("a79777"), 1.0))
 	for i in 12:
 		var x := -42.0 + i * 7.6
 		var z := -hz - rng.randf_range(16.0, 20.0)
@@ -1243,7 +1410,7 @@ func _lights() -> void:
 	key.light_color = Color("ffebd0") if field_type == C.FIELD_STREET else Color("f4f6ff")
 	key.shadow_enabled = not _low
 	key.shadow_blur = 1.5
-	key.directional_shadow_max_distance = 80.0
+	key.directional_shadow_max_distance = 36.0 if field_type == C.FIELD_STREET else 80.0
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(key)
 	if not _low:
@@ -1341,7 +1508,7 @@ func _build_street_identity() -> void:
 	var planted := 0
 	for i in range(count - 1):
 		var x := (float(i) - float(count - 2) * 0.5) * 8.5
-		if absf(x + 17.0) < 1.5 or absf(x) < 1.5 or absf(x - 17.0) < 1.5 or absf(x - 8.1) < 1.5:
+		if absf(absf(x) - DISTRICT_CROSS_X) < DISTRICT_ROAD_WIDTH * 0.5 + 0.9 or absf(x + 17.0) < 1.5 or absf(x) < 1.5 or absf(x - 17.0) < 1.5 or absf(x - 8.1) < 1.5:
 			continue
 		if _low and planted >= 2:
 			break

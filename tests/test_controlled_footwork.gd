@@ -77,7 +77,7 @@ func test_court_footwork_keeps_stationary_offset_and_alternates() -> void:
 	runner.check(absf(second.y - first.y) > 0.01, "running feet alternate with simulation time")
 
 
-func test_shield_and_windup_keep_original_follow() -> void:
+func test_windup_keeps_original_follow_and_manual_guard_uses_new_footwork() -> void:
 	for field in [C.FIELD_COURT, C.FIELD_STREET]:
 		var sim := _sim(field)
 		var p := sim.players[1] as SimPlayer
@@ -98,7 +98,14 @@ func test_shield_and_windup_keep_original_follow() -> void:
 			target = sim._street_dribble_target(p)
 			sim.ball.pos = C.v3(start, C.BALL_R)
 			sim._keep_ball_with_owner()
-			runner.check(sim.ball_flat().is_equal_approx(start.lerp(target, 0.55)), "shield retains original geometry")
+			var expected := MatchSim.controlled_ball_step(start, target, p.pos, p.vel)
+			expected = DribbleControl.arc_follow(start, target, p.pos, p.vel, expected, C.TICK)
+			runner.check(sim.ball_flat().is_equal_approx(expected), "manual guard uses bounded footwork")
+			p.human = -1
+			target = sim._street_dribble_target(p)
+			sim.ball.pos = C.v3(start, C.BALL_R)
+			sim._keep_ball_with_owner()
+			runner.check(sim.ball_flat().is_equal_approx(start.lerp(target, 0.55)), "AI guard retains original follow")
 
 
 func test_pressure_touch_requires_deliberate_escape_and_preserves_reach() -> void:

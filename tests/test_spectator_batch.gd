@@ -37,18 +37,16 @@ func test_spectator_mesh_regions_and_quality_budget() -> void:
 		runner.check(SpectatorBatch.geometry(standing, false) == high, "mesh reused")
 
 
-func test_street_spectators_keep_expanded_bounds_outside_traffic() -> void:
+func test_street_spectators_removed_without_removing_court_audience() -> void:
 	var teams := TeamFactory.quick_pair(967)
 	for surface in [C.SURFACE_ASPHALT, C.SURFACE_DIRT]:
 		var arena := ArenaView.new()
 		arena.build(teams[0], teams[1], true, C.FIELD_STREET, surface)
-		var view := arena.street_identity.get_node_or_null("NeighborhoodSpectators") as MultiMeshInstance3D
-		runner.check(view != null and arena.street_spectators == SpectatorBatch.STREET_BUDGET, "actual street crowd")
-		if view != null:
-			var bounds: AABB = view.get_meta("scenery_bounds")
-			runner.check(bounds.size.length_squared() > 0.0 and bounds.end.z < -C.TRAFFIC_CLEAR_RADIUS, "all animated geometry outside retreat zone")
-			runner.check(view.multimesh.custom_aabb == bounds and bool(view.get_meta("standing")), "standing mesh and explicit culling bounds")
-			runner.check(view.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "no spectator shadows")
+		runner.check(arena.street_identity.get_node_or_null("NeighborhoodSpectators") == null and arena.street_spectators == 0, "no generic street spectators")
+		runner.check(arena.crowd_mat == null and not arena.detailed_crowd, "no spectator shader or animation")
+		arena.cheer()
+		arena._process(0.1)
+		runner.check(arena.crowd_time == 0.0, "no street audience animation work")
 		runner.check(arena.goal_markers.size() == 4 and arena.nets.is_empty(), "street rules unchanged")
 		arena.free()
 

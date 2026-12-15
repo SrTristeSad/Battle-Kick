@@ -150,3 +150,13 @@ static func car(index: int, length: float = 4.0) -> Node3D:
 
 static func prop(index: int, size: float, axis: int) -> Node3D:
 	return instantiate("props/" + PROPS[posmod(index, PROPS.size())], size, axis)
+
+
+# Imported background geometry can have many surfaces. Keep it visible
+# but exclude it from the directional shadow pass; the distant district
+# uses unshadowed batches as well.
+static func disable_shadows(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		disable_shadows(child)

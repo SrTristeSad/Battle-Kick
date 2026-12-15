@@ -488,3 +488,55 @@ func test_orbit_recenter_gesture_hysteresis_and_taps() -> void:
 	pad._finish_look_tap(at, 630, true)
 	runner.check(resets.size() == 1 and pad.last_look_tap_ms == -1, "canceled touch clears gesture")
 	pad.free()
+
+
+func test_personal_transfer_smooths_nearby_switch_and_cuts_distant_switch() -> void:
+	for field: int in [C.FIELD_STREET, C.FIELD_COURT]:
+		var near := Vector3(0.85, 0, 0.35)
+		var distant := Vector3(8.0, 0, 0)
+		for side: float in [-1.0, 1.0]:
+			for mode: int in [CameraRig.CAM_SECOND_PERSON, CameraRig.CAM_THIRD_PERSON, CameraRig.CAM_ORBIT, CameraRig.CAM_MOBILE]:
+				var previous := Vector3.ZERO
+				var follow := CameraRig.personal_follow_layout(field, mode, previous, near, side, 0.0, 16.0 / 9.0, 1.0, C.TICK, false, true)
+				var anchor: Vector3 = follow["anchor"]
+				var layout: Dictionary = follow["layout"]
+				runner.check(not follow["cut"] and anchor.distance_to(near) > 0.01 and anchor.distance_to(near) < previous.distance_to(near), "nearby transfer moves partway rather than snapping")
+				runner.check(CameraRig.personal_actor_fits(layout, near, 16.0 / 9.0), "new subject visible")
+				var axes: Basis = layout["basis"]
+				var original := CameraRig.personal_layout(mode, Vector3.ZERO, side, field)
+				var original_axes: Basis = original["basis"]
+				runner.check(CameraRig.world_stick(axes, Vector2.UP).dot(CameraRig.world_stick(original_axes, Vector2.UP)) > 0.999, "subject transfer leaves horizontal controls unchanged")
+				for i in 45:
+					follow = CameraRig.personal_follow_layout(field, mode, anchor, near, side, 0.0, 16.0 / 9.0, float(follow["arm"]), C.TICK, false, false)
+					anchor = follow["anchor"]
+				runner.check(anchor.distance_to(near) < 0.002, "translation converges on current athlete")
+				var far := CameraRig.personal_follow_layout(field, mode, anchor, distant, side, 0.0, 16.0 / 9.0, 1.0, C.TICK, false, true)
+				runner.check(far["cut"] and far["anchor"] == distant, "distant switch immediately frames correct player")
+				var paused := CameraRig.personal_follow_layout(field, mode, Vector3.ZERO, near, side, 0.0, 16.0 / 9.0, 1.0, 0.0, false, true)
+				runner.check(paused["cut"] and paused["anchor"] == near, "paused switch cannot leave old subject")
+		var first := CameraRig.personal_follow_layout(field, CameraRig.CAM_FIRST_PERSON, Vector3.ZERO, near, 1.0, 0.0, 16.0 / 9.0, 1.0, C.TICK, false, true)
+		runner.check(first["cut"] and first["anchor"] == near, "first person remains attached to actual eyes")
+		var reset := CameraRig.personal_follow_layout(field, CameraRig.CAM_ORBIT, Vector3.ZERO, near, 1.0, 0.0, 16.0 / 9.0, 1.0, C.TICK, true, true)
+		runner.check(reset["cut"] and reset["anchor"] == near, "explicit camera change remains immediate")
+
+
+func test_personal_transfer_near_boundaries_keeps_new_player_visible() -> void:
+	for field: int in [C.FIELD_STREET, C.FIELD_COURT]:
+		var hx := C.field_half_length(field)
+		var hz := C.field_half_width(field)
+		for side: float in [-1.0, 1.0]:
+			var actor := Vector3(side * (hx - C.PLAYER_R), 0, 0)
+			var previous := actor - Vector3(side * 2.2, 0, 0)
+			for mode: int in [CameraRig.CAM_SECOND_PERSON, CameraRig.CAM_THIRD_PERSON, CameraRig.CAM_ORBIT, CameraRig.CAM_MOBILE]:
+				for yaw: float in [0.0, PI / 2.0, PI, -PI / 2.0]:
+					var follow := CameraRig.personal_follow_layout(field, mode, previous, actor, side, yaw, 4.0 / 3.0, 1.0, C.TICK, false, true)
+					var layout: Dictionary = follow["layout"]
+					var eye: Vector3 = layout["position"]
+					var anchor: Vector3 = follow["anchor"]
+					runner.check(CameraRig.personal_safe_point(field, eye), "new lens remains inside safe camera region")
+					runner.check(CameraRig.personal_actor_fits(layout, actor, 4.0 / 3.0), "new player fits even with shortened arm")
+					runner.check(anchor.distance_to(actor) <= (1.15 if field == C.FIELD_STREET else 1.6) + 0.001, "maximum lag bounded")
+			var lateral := Vector3(0, 0, side * (hz - C.PLAYER_R))
+			var cross := CameraRig.personal_follow_layout(field, CameraRig.CAM_ORBIT, lateral - Vector3(0, 0, side * 2.0), lateral, side, PI / 2.0, 4.0 / 3.0, 1.0, C.TICK, false, true)
+			var cross_layout: Dictionary = cross["layout"]
+			runner.check(CameraRig.personal_safe_point(field, cross_layout["position"]) and CameraRig.personal_actor_fits(cross_layout, lateral, 4.0 / 3.0), "lateral boundary transfer remains safe")

@@ -361,22 +361,65 @@ static func advance_personal_fov(current: float, desired: float, base: float, dt
 	return lerpf(current, desired, 1.0 - exp(-maxf(dt, 0.0) * rate))
 
 
-func frame_personal(which: int, athlete: Vector3, attack: float, subject: int, dt: float, immediate: bool = false, ball_world: Vector3 = Vector3.INF) -> void:
-	var reset := immediate or not _framed or _last_mode != which or player_subject != subject
-	# Smooth only translation. Rotating around a fixed anchor does not
-	# interpolate through the athlete or rotate movement without look input.
-	_personal_anchor = athlete if reset or which == CAM_FIRST_PERSON else _personal_anchor.lerp(athlete, 1.0 - exp(-maxf(dt, 0.0) * 14.0))
-	_personal_anchor = safe_personal_anchor(field_type, _personal_anchor)
-	var layout := personal_layout(which, _personal_anchor, attack, field_type, orbit_yaw)
+# A short transfer is a translation, not a pan toward a new direction.
+# Bound the lag so the newly controlled player remains the visual subject.
+static func personal_transfer_cut(field: int, which: int, previous: Vector3, athlete: Vector3, dt: float, reset: bool, switched: bool) -> bool:
+	var cut_distance := 3.5 if field == C.FIELD_STREET else 5.0
+	return reset or which == CAM_FIRST_PERSON or not previous.is_finite() or previous.distance_to(athlete) > cut_distance or (switched and dt <= 0.0)
+
+
+static func personal_follow_anchor(field: int, previous: Vector3, athlete: Vector3, dt: float, cut: bool) -> Vector3:
+	if cut:
+		return safe_personal_anchor(field, athlete)
+	var max_lag := 1.15 if field == C.FIELD_STREET else 1.6
+	var next := previous.lerp(athlete, 1.0 - exp(-maxf(dt, 0.0) * 14.0))
+	return safe_personal_anchor(field, athlete + (next - athlete).limit_length(max_lag))
+
+
+static func personal_actor_fits(layout: Dictionary, athlete: Vector3, aspect: float) -> bool:
+	var axes: Basis = layout["basis"]
+	var eye: Vector3 = layout["position"]
+	var tangent := tan(deg_to_rad(float(layout["fov"])) * 0.5)
+	for point: Vector3 in [athlete, athlete + Vector3.UP * PLAYER_HEIGHT]:
+		var local := axes.transposed() * (point - eye)
+		var depth := -local.z
+		if depth <= 0.1 or absf(local.y) > depth * tangent or absf(local.x) > depth * tangent * maxf(aspect, 0.45):
+			return false
+	return true
+
+
+static func personal_follow_layout(field: int, which: int, previous: Vector3, athlete: Vector3, attack: float, yaw: float, aspect: float, arm: float, dt: float, reset: bool, switched: bool) -> Dictionary:
+	var cut := personal_transfer_cut(field, which, previous, athlete, dt, reset, switched)
+	var anchor := personal_follow_anchor(field, previous, athlete, dt, cut)
+	var layout := personal_layout(which, anchor, attack, field, yaw)
 	var desired: Vector3 = layout["position"]
-	var allowed := personal_clearance(field_type, _personal_anchor, desired)
-	_personal_arm = advance_personal_arm(_personal_arm, allowed, dt, reset or which == CAM_FIRST_PERSON)
-	layout = constrained_personal_layout(layout, _personal_anchor, _personal_arm)
+	var allowed := personal_clearance(field, anchor, desired)
+	var next_arm := advance_personal_arm(arm, allowed, dt, cut)
+	layout = constrained_personal_layout(layout, anchor, next_arm)
+	# At a boundary a retracted arm may make even modest lag unsafe. Prefer
+	# showing the current player immediately to prolonging a smooth transfer.
+	if not cut and not personal_actor_fits(layout, athlete, aspect):
+		cut = true
+		anchor = safe_personal_anchor(field, athlete)
+		layout = personal_layout(which, anchor, attack, field, yaw)
+		desired = layout["position"]
+		next_arm = personal_clearance(field, anchor, desired)
+		layout = constrained_personal_layout(layout, anchor, next_arm)
+	return {"anchor": anchor, "arm": next_arm, "layout": layout, "cut": cut}
+
+
+func frame_personal(which: int, athlete: Vector3, attack: float, subject: int, dt: float, immediate: bool = false, ball_world: Vector3 = Vector3.INF) -> void:
+	var reset := immediate or not _framed or _last_mode != which or player_subject < 0
+	var vp := get_viewport().get_visible_rect().size
+	var aspect := vp.x / maxf(vp.y, 1.0)
+	var follow := personal_follow_layout(field_type, which, _personal_anchor, athlete, attack, orbit_yaw, aspect, _personal_arm, dt, reset, player_subject != subject)
+	_personal_anchor = follow["anchor"]
+	_personal_arm = float(follow["arm"])
+	reset = bool(follow["cut"])
+	var layout: Dictionary = follow["layout"]
 	var axes: Basis = layout["basis"]
 	var position_now: Vector3 = layout["position"]
 	projection = Camera3D.PROJECTION_PERSPECTIVE
-	var vp := get_viewport().get_visible_rect().size
-	var aspect := vp.x / maxf(vp.y, 1.0)
 	var base_fov := float(layout["fov"])
 	var wanted_fov := personal_ball_fov(which, layout, athlete, ball_world, aspect, field_type)
 	_personal_fov = advance_personal_fov(_personal_fov, wanted_fov, base_fov, dt, reset or which == CAM_FIRST_PERSON)

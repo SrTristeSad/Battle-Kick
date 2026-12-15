@@ -82,7 +82,7 @@ static func choose_contact(sim: MatchSim) -> int:
 	var best := INF
 	for obj in sim.players:
 		var p := obj as SimPlayer
-		if p.buf_action != C.ACT_AERIAL or not p.can_act() or p.is_gk() or p.touch_cd > 0.0:
+		if p.buf_action != C.ACT_AERIAL or not p.buffer_valid(sim.touch_id, sim.ball.owner) or p.buf_possession or not p.can_act() or p.is_gk() or p.touch_cd > 0.0:
 			continue
 		var distance := p.pos.distance_to(sim.ball_flat())
 		if distance > C.AERIAL_REACH:

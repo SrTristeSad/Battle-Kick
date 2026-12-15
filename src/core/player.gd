@@ -75,6 +75,8 @@ func combat_protected() -> bool:
 var buf_action: int = C.ACT_NONE
 var buf_t: float = 0.0
 var buf_dir := Vector2.ZERO
+var buf_touch := -1 # human intent belongs to this ball contact, not a later rebound
+var buf_possession := false # queued carrier action, not a first-time contact
 
 # Shot charge (human hold)
 var charge_t: float = -1.0
@@ -169,8 +171,7 @@ func stagger_from_hit(direction: Vector2, empowered: bool) -> bool:
 	set_state(C.ST_STAGGER, C.COMBAT_STRONG_STAGGER_TIME if empowered else C.COMBAT_STAGGER_TIME)
 	blocking = false
 	charge_t = -1.0
-	buf_action = C.ACT_NONE
-	buf_t = 0.0
+	clear_buffer()
 	pending_kind = ""
 	pending_v = Vector3.ZERO
 	combat_guard_t = maxf(combat_guard_t, C.COMBAT_HIT_GRACE)
@@ -186,14 +187,33 @@ func knock_down() -> void:
 	pending_kind = ""
 	pending_v = Vector3.ZERO
 	vel *= 0.3
-	buf_action = C.ACT_NONE
+	clear_buffer()
 	charge_t = -1.0
 
 
-func buffer(action: int, dir: Vector2) -> void:
+func clear_buffer() -> void:
+	buf_action = C.ACT_NONE
+	buf_t = 0.0
+	buf_dir = Vector2.ZERO
+	buf_touch = -1
+	buf_possession = false
+
+
+func buffer(action: int, dir: Vector2, contact: int = -1, possession: bool = false) -> void:
 	buf_action = action
 	buf_t = C.BUFFER_TIME
 	buf_dir = dir
+	buf_touch = contact
+	buf_possession = possession
+
+
+func buffer_valid(contact: int, owner: int) -> bool:
+	if buf_action == C.ACT_NONE or buf_t <= 0.0:
+		return false
+	# Unbound AI / legacy buffers retain their original rules.
+	if buf_touch < 0:
+		return true
+	return buf_touch == contact and (owner == index if buf_possession else owner < 0)
 
 
 func steer(desired: Vector2, dt: float, speed_mul: float = 1.0, response_mul: float = 1.0) -> void:

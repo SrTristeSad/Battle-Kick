@@ -284,7 +284,7 @@ func start_kickoff(team: int) -> void:
 			continue
 		sp.vel = Vector2.ZERO
 		sp.set_state(C.ST_RUN, 0.0)
-		sp.buf_action = C.ACT_NONE
+		sp.clear_buffer()
 		sp.charge_t = -1.0
 		sp.ai_run_dir = Vector2.ZERO
 		sp.clear_combat_read()
@@ -364,13 +364,13 @@ func _give_control(h: Dictionary, p: SimPlayer) -> void:
 		previous.charge_t = -1.0
 		previous.blocking = false
 		previous.cancel_skill()
-		previous.buf_action = C.ACT_NONE
-		previous.buf_t = 0.0
+		previous.clear_buffer()
 	h["player"] = p.index
 	p.human = h["id"]
 	p.clear_combat_read()
 	p.clear_footwork()
 	p.cancel_skill()
+	p.clear_buffer()
 	p.charge_t = -1.0
 	p.blocking = false
 
@@ -385,8 +385,7 @@ func clear_human_commands() -> void:
 			p.blocking = false
 			p.cancel_skill()
 			p.clear_footwork()
-			p.buf_action = C.ACT_NONE
-			p.buf_t = 0.0
+			p.clear_buffer()
 
 
 # ------------------------------------------------------------------ main tick
@@ -498,6 +497,9 @@ func _begin_traffic() -> void:
 	traffic_count = 2 if traffic_rng.randf() < C.TRAFFIC_DOUBLE_CHANCE else 1
 	for h in humans:
 		(h["input"] as InputFrame).clear_edges()
+		var idx: int = h["player"]
+		if idx >= 0:
+			(players[idx] as SimPlayer).clear_buffer()
 	events.append({"type": "traffic_begin", "count": traffic_count})
 
 
@@ -554,8 +556,8 @@ func _play_tick(dt: float) -> void:
 		sp.steal_guard = maxf(0.0, sp.steal_guard - dt)
 		if sp.buf_action != C.ACT_NONE:
 			sp.buf_t -= dt
-			if sp.buf_t <= 0.0:
-				sp.buf_action = C.ACT_NONE
+			if not sp.buffer_valid(touch_id, ball.owner):
+				sp.clear_buffer()
 	pass_t -= dt
 	if pass_t <= 0.0:
 		pass_target = -1
@@ -995,6 +997,77 @@ func intercept_point(p: SimPlayer) -> Vector2:
 
 # ------------------------------------------------------------------ humans
 
+# Keep only the most recent football intent. Recovery cannot synthesize
+# a tackle, a power activation, a feint, or an extra kick during wind-up.
+static func football_command(inp: InputFrame) -> int:
+	if inp.pass_pressed:
+		return C.ACT_PASS
+	if inp.lob_pressed:
+		return C.ACT_LOB
+	if inp.aerial_pressed:
+		return C.ACT_AERIAL
+	if inp.shoot_pressed:
+		return C.ACT_SHOOT
+	return C.ACT_NONE
+
+
+func _incoming_for(p: SimPlayer) -> bool:
+	if ball.owner >= 0:
+		return false
+	var displacement := p.pos - ball_flat()
+	return pass_target == p.index or (displacement.length() < 7.0 and Vector2(ball.vel.x, ball.vel.z).dot(displacement) > 0.0)
+
+
+func _buffer_recovery_command(p: SimPlayer, inp: InputFrame) -> void:
+	# Do not shorten actual animation states or accept commands during a
+	# pending kick, tackle, knockdown, stagger or celebration.
+	if not p.active or p.state not in [C.ST_RECOVER, C.ST_KICK] or p.kick_t > 0.0 or p.state_t > C.BUFFER_TIME:
+		return
+	if inp.block_held or inp.attack_pressed or inp.power_pressed or inp.skill_pressed:
+		p.clear_buffer()
+		return
+	var action := football_command(inp)
+	if action == C.ACT_NONE:
+		return
+	var movement := inp.move.limit_length(1.0)
+	var dir := human_pass_direction(p, movement)
+	if ball.owner == p.index:
+		p.buffer(action, movement if action == C.ACT_SHOOT else dir, touch_id, true)
+	elif _incoming_for(p):
+		# A high incoming ball still needs the normal aerial reach and
+		# contact checks once recovery ends. No forced reception.
+		if ball.pos.y > C.AERIAL_MIN_Y and action in [C.ACT_SHOOT, C.ACT_LOB]:
+			action = C.ACT_AERIAL
+		p.buffer(action, movement if action == C.ACT_SHOOT else dir, touch_id)
+
+
+func _execute_carrier_command(p: SimPlayer, action: int, dir: Vector2, held: bool, dt: float) -> void:
+	if action == C.ACT_NONE:
+		return
+	p.clear_buffer()
+	p.charge_t = -1.0
+	match action:
+		C.ACT_PASS:
+			var target := choose_pass_target(p, dir)
+			if target >= 0:
+				pass_to(p, players[target])
+			else:
+				kick(p, C.v3(dir * 12.0, 0.3), "pass")
+		C.ACT_LOB:
+			var target := choose_pass_target(p, dir, true)
+			if target >= 0:
+				directed_lob(p, players[target] as SimPlayer)
+			else:
+				lob_to(p, p.pos + dir * 14.0, -1)
+		C.ACT_AERIAL:
+			flick_up(p, dir)
+		C.ACT_SHOOT:
+			p.charge_t = 0.0
+			if not held:
+				shoot(p, dir, minf(dt / C.SHOT_CHARGE_TIME, 1.0))
+				p.charge_t = -1.0
+
+
 func _human_control(h: Dictionary, dt: float) -> void:
 	var idx: int = h["player"]
 	if idx < 0:
@@ -1002,13 +1075,20 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	var p := players[idx] as SimPlayer
 	var inp: InputFrame = h["input"]
 	p.control_move = Vector2.ZERO
+	if p.buf_action != C.ACT_NONE and not p.buffer_valid(touch_id, ball.owner):
+		p.clear_buffer()
 	# Switching is a controller command, not an athlete action.
 	if inp.switch_pressed and not roleplay and ball.owner != p.index:
 		if _switch_to_nearest(h):
 			return
 	if not p.can_act() or p.state == C.ST_HOLD:
 		p.charge_t = -1.0
+		_buffer_recovery_command(p, inp)
 		return
+	var command := football_command(inp)
+	if p.buf_possession and (command != C.ACT_NONE or inp.block_held or inp.attack_pressed or inp.power_pressed or inp.skill_pressed):
+		p.clear_buffer()
+	var queued_carrier := p.buf_possession and p.buffer_valid(touch_id, ball.owner)
 	if street_combat:
 		p.blocking = inp.block_held and p.state == C.ST_RUN
 		if inp.power_pressed and not p.blocking and try_power(p, inp.move):
@@ -1028,7 +1108,7 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	if street_combat and p.blocking:
 		p.cancel_skill()
 		mul *= 0.55
-	var direct_action := DribbleControl.football_priority(inp, p.charge_t)
+	var direct_action := queued_carrier or DribbleControl.football_priority(inp, p.charge_t)
 	if inp.skill_pressed and not direct_action:
 		try_skill(p, mv)
 	if p.skill_t > 0.0:
@@ -1045,24 +1125,12 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	if has_ball:
 		# A different football action cancels any unfinished shot; otherwise a
 		# simultaneous button release could replace a pass during its wind-up.
-		if inp.pass_pressed or inp.lob_pressed or inp.aerial_pressed:
-			p.charge_t = -1.0
-		if inp.pass_pressed:
-			var t := choose_pass_target(p, dir)
-			if t >= 0:
-				pass_to(p, players[t])
-			else:
-				kick(p, C.v3(dir * 12.0, 0.3), "pass")
-		elif inp.lob_pressed:
-			var lt := choose_pass_target(p, dir, true)
-			if lt >= 0:
-				directed_lob(p, players[lt] as SimPlayer)
-			else:
-				lob_to(p, p.pos + dir * 14.0, -1)
-		elif inp.aerial_pressed:
-			flick_up(p, dir)
-		elif inp.shoot_pressed:
-			p.charge_t = 0.0
+		if queued_carrier and command == C.ACT_NONE:
+			var queued_action := p.buf_action
+			var queued_dir := p.buf_dir
+			_execute_carrier_command(p, queued_action, queued_dir, inp.shoot_held, dt)
+		elif command != C.ACT_NONE:
+			_execute_carrier_command(p, command, mv if command == C.ACT_SHOOT else dir, inp.shoot_held, dt)
 		if p.charge_t >= 0.0 and ball.owner == p.index:
 			# Saturate the meter but let the human choose when to shoot.
 			p.charge_t = minf(p.charge_t + dt, C.SHOT_CHARGE_TIME)
@@ -1075,28 +1143,27 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	var near := p.pos.distance_to(bf)
 	var loose := ball.owner < 0
 	var airborne := loose and ball.pos.y > C.AERIAL_MIN_Y
-	var to_me := p.pos - bf
-	var incoming := loose and (pass_target == p.index or (near < 7.0 and Vector2(ball.vel.x, ball.vel.z).dot(to_me) > 0.0))
+	var incoming := _incoming_for(p)
 	var opp_has := ball.owner >= 0 and (players[ball.owner] as SimPlayer).team != p.team
 	var aerial_window := loose and AerialPlay.can_buffer(self, p) if (inp.aerial_pressed or inp.shoot_pressed or inp.lob_pressed) else false
 	if inp.aerial_pressed or ((inp.shoot_pressed or inp.lob_pressed) and ((airborne and near < 4.0) or (is_cross_for(p) and aerial_window))):
 		if aerial_window or (airborne and near < 5.0):
-			p.buffer(C.ACT_AERIAL, dir)
+			p.buffer(C.ACT_AERIAL, dir, touch_id)
 		else:
 			_start_aerial_anim(p, dir)
 	elif inp.shoot_pressed:
 		if incoming and not opp_has:
-			p.buffer(C.ACT_SHOOT, mv)
+			p.buffer(C.ACT_SHOOT, mv, touch_id)
 		elif not (ball.owner >= 0 and not opp_has):
 			start_slide(p, dir)
 	elif inp.pass_pressed:
 		if incoming:
-			p.buffer(C.ACT_PASS, dir)
+			p.buffer(C.ACT_PASS, dir, touch_id)
 		elif not roleplay:
 			_switch_to_nearest(h)
 	elif inp.lob_pressed:
 		if incoming:
-			p.buffer(C.ACT_LOB, dir)
+			p.buffer(C.ACT_LOB, dir, touch_id)
 
 
 func _switch_candidate(p: SimPlayer, h: Dictionary) -> bool:
@@ -1203,7 +1270,7 @@ func kick(p: SimPlayer, v: Vector3, kind: String, visual_receiver: int = -1, is_
 		p.kick_t = C.KICK_WINDUP
 		p.pending_v = v
 		p.pending_kind = kind
-		p.buf_action = C.ACT_NONE
+		p.clear_buffer()
 		if kind not in ["shot", "fire_shot"]:
 			shot_live = false
 		events.append({"type": "windup", "kind": kind, "by": p.index})
@@ -1252,7 +1319,7 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 	visual_pending_kicker = -1
 	penalty_lock = false
 	p.touch_cd = C.TOUCH_COOLDOWN
-	p.buf_action = C.ACT_NONE
+	p.clear_buffer()
 	p.kick_t = 0.0
 	if p.state == C.ST_RUN or p.state == C.ST_HOLD:
 		p.set_state(C.ST_KICK, C.KICK_RECOVERY_TIME)
@@ -1877,6 +1944,10 @@ func _acquire() -> void:
 	if done:
 		_report_pass(pass_author)
 		return
+	# An unusable one-touch command must not fire later on an unrelated
+	# possession. The player can still trap or deflect the ball normally.
+	if p.human >= 0:
+		p.clear_buffer()
 	var rel := (Vector2(ball.vel.x, ball.vel.z) - p.vel).length()
 	var limit := 15.0 + p.data.stat("pas") * 0.4
 	var verified := interactive and not shot_live and pass_t > 0.0 and pass_author >= 0
@@ -1918,6 +1989,9 @@ func _acquire() -> void:
 
 func _first_time(p: SimPlayer) -> bool:
 	## Buffered first-time action (pressed before the ball arrived). Returns true if used.
+	if not p.buffer_valid(touch_id, ball.owner) or p.buf_possession:
+		p.clear_buffer()
+		return false
 	if p.buf_action == C.ACT_SHOOT:
 		ball.owner = p.index
 		shoot(p, p.buf_dir, 0.75, 999.0, true)
@@ -2436,7 +2510,7 @@ func _start_street_setpiece(team: int, spot: Vector2, facing: Vector2, kind: int
 		if not p.active:
 			continue
 		p.vel = Vector2.ZERO
-		p.buf_action = C.ACT_NONE
+		p.clear_buffer()
 		p.charge_t = -1.0
 		p.blocking = false
 		if p.state != C.ST_DOWN or p == taker:
@@ -2503,7 +2577,7 @@ func start_setpiece(team: int, spot: Vector2, penalty: bool) -> void:
 		if not p.active:
 			continue
 		p.vel = Vector2.ZERO
-		p.buf_action = C.ACT_NONE
+		p.clear_buffer()
 		p.charge_t = -1.0
 		if p.state != C.ST_DOWN:
 			p.set_state(C.ST_RUN, 0.0)
@@ -2574,7 +2648,7 @@ func _aerials() -> void:
 		var p := sp as SimPlayer
 		if interactive and p.index != selected:
 			continue
-		if p.buf_action != C.ACT_AERIAL or not p.can_act() or p.touch_cd > 0.0:
+		if p.buf_action != C.ACT_AERIAL or not p.buffer_valid(touch_id, ball.owner) or p.buf_possession or not p.can_act() or p.touch_cd > 0.0:
 			continue
 		if ball.pos.y < C.AERIAL_MIN_Y or ball.pos.y > C.AERIAL_MAX_Y:
 			continue
@@ -2973,7 +3047,7 @@ func _goal_scored(team: int) -> void:
 	goal_celebrant = MatchCelebration.leader(self, team, scorer, own)
 	for sp in players:
 		var p := sp as SimPlayer
-		p.buf_action = C.ACT_NONE
+		p.clear_buffer()
 		p.charge_t = -1.0
 		if not p.active or p.state == C.ST_DOWN:
 			continue

@@ -155,3 +155,132 @@ func test_restart_does_not_switch_from_already_controlled_first_taker() -> void:
 	sim._give_control(sim.humans[1], q)
 	sim._assign_restart_controller(p)
 	runner.check(sim.humans[0]["player"] == p.index and sim.humans[1]["player"] == q.index and p.human == 0, "first taker keeps controller")
+
+
+func test_recovery_buffers_pass_and_releases_only_after_animation() -> void:
+	for field in [C.FIELD_COURT, C.FIELD_STREET]:
+		var sim := _sim(field)
+		var p := sim.players[1] as SimPlayer
+		var h: Dictionary = sim.humans[0]
+		p.set_state(C.ST_RECOVER, 0.10)
+		var inp := InputFrame.new()
+		inp.pass_pressed = true
+		inp.move = Vector2.RIGHT
+		h["input"] = inp
+		sim._human_control(h, C.TICK)
+		runner.check(p.buf_action == C.ACT_PASS and p.buf_possession and p.buf_touch == sim.touch_id, "carrier remembers recovery command")
+		runner.check(p.state == C.ST_RECOVER and sim.ball.owner == p.index, "does not skip recovery or release possession")
+		h["input"] = InputFrame.new()
+		sim._update_state(p, 0.11)
+		sim._human_control(h, C.TICK)
+		runner.check(p.state == C.ST_KICK and p.pending_kind == "pass" and p.buf_action == C.ACT_NONE, "stored aim becomes ordinary pass windup")
+		runner.check(sim.ball.owner == p.index and p.kick_t > 0.0, "normal kick timing preserved")
+		sim._human_control(h, C.TICK)
+		runner.check(p.buf_action == C.ACT_NONE, "command consumed once")
+
+
+func test_buffered_recovery_shot_holds_or_taps_and_new_input_wins() -> void:
+	var sim := _sim()
+	var p := sim.players[1] as SimPlayer
+	var h: Dictionary = sim.humans[0]
+	p.set_state(C.ST_RECOVER, 0.1)
+	var inp := InputFrame.new()
+	inp.shoot_pressed = true
+	inp.shoot_held = true
+	h["input"] = inp
+	sim._human_control(h, C.TICK)
+	sim._update_state(p, 0.11)
+	inp.shoot_pressed = false
+	sim._human_control(h, C.TICK)
+	runner.check(p.charge_t > 0.0 and p.state == C.ST_RUN, "held shot charges after recovery")
+	inp.shoot_held = false
+	inp.shoot_released = true
+	sim._human_control(h, C.TICK)
+	runner.check(p.pending_kind == "shot" and p.state == C.ST_KICK, "release shoots normally")
+	sim = _sim()
+	p = sim.players[1] as SimPlayer
+	h = sim.humans[0]
+	p.set_state(C.ST_RECOVER, 0.1)
+	inp = InputFrame.new()
+	inp.shoot_pressed = true
+	inp.shoot_released = true
+	h["input"] = inp
+	sim._human_control(h, C.TICK)
+	sim._update_state(p, 0.11)
+	h["input"] = InputFrame.new()
+	sim._human_control(h, C.TICK)
+	runner.check(p.pending_kind == "shot" and p.state == C.ST_KICK, "brief tap survives recovery without requiring release again")
+	sim = _sim()
+	p = sim.players[1] as SimPlayer
+	h = sim.humans[0]
+	p.set_state(C.ST_RECOVER, 0.1)
+	h["input"] = inp
+	sim._human_control(h, C.TICK)
+	sim._update_state(p, 0.11)
+	inp = InputFrame.new()
+	inp.pass_pressed = true
+	inp.move = Vector2.RIGHT
+	h["input"] = inp
+	sim._human_control(h, C.TICK)
+	runner.check(p.pending_kind == "pass" and p.charge_t < 0.0, "new command replaces queued shot")
+
+
+func test_recovery_incoming_ball_buffer_is_bound_to_contact() -> void:
+	var sim := _sim(C.FIELD_STREET)
+	var p := sim.players[1] as SimPlayer
+	var h: Dictionary = sim.humans[0]
+	sim.ball.owner = -1
+	sim.ball.pos = Vector3(0.4, C.BALL_R, 0)
+	sim.ball.vel = Vector3(-4, 0, 0)
+	p.set_state(C.ST_KICK, 0.10)
+	p.kick_t = 0.0
+	var inp := InputFrame.new()
+	inp.pass_pressed = true
+	inp.move = Vector2.RIGHT
+	h["input"] = inp
+	sim._human_control(h, C.TICK)
+	runner.check(p.buf_action == C.ACT_PASS and not p.buf_possession and p.buf_touch == sim.touch_id, "incoming pass armed during follow-through")
+	sim._update_state(p, 0.11)
+	sim._acquire()
+	runner.check(sim.ball.owner < 0 and p.buf_action == C.ACT_NONE and sim.events.any(func(e): return e.get("type") == "kick" and e.get("kind") == "pass"), "genuine contact executes first-time pass")
+	sim = _sim(C.FIELD_STREET)
+	p = sim.players[1] as SimPlayer
+	h = sim.humans[0]
+	sim.ball.owner = -1
+	sim.ball.pos = Vector3(0.4, C.BALL_R, 0)
+	sim.ball.vel = Vector3(-4, 0, 0)
+	p.set_state(C.ST_RECOVER, 0.1)
+	h["input"] = inp
+	sim._human_control(h, C.TICK)
+	sim._invalidate_tackle_path()
+	sim._update_state(p, 0.11)
+	sim._acquire()
+	runner.check(sim.ball.owner == p.index and p.buf_action == C.ACT_NONE, "new contact cancels previous intent, ordinary trap remains")
+
+
+func test_recovery_buffer_never_bypasses_hits_switch_or_interruptions() -> void:
+	var sim := _sim()
+	var p := sim.players[1] as SimPlayer
+	var h: Dictionary = sim.humans[0]
+	var inp := InputFrame.new()
+	inp.pass_pressed = true
+	h["input"] = inp
+	for state in [C.ST_DOWN, C.ST_STAGGER, C.ST_SLIDE, C.ST_AERIAL]:
+		p.set_state(state, 0.1)
+		sim._human_control(h, C.TICK)
+		runner.check(p.buf_action == C.ACT_NONE, "locked state cannot arm a recovery kick")
+	p.set_state(C.ST_KICK, 0.2)
+	p.kick_t = 0.1
+	sim._human_control(h, C.TICK)
+	runner.check(p.buf_action == C.ACT_NONE, "windup cannot queue extra kick")
+	p.set_state(C.ST_RECOVER, C.BUFFER_TIME + 0.1)
+	sim._human_control(h, C.TICK)
+	runner.check(p.buf_action == C.ACT_NONE, "long recovery does not retain stale press")
+	p.set_state(C.ST_RECOVER, 0.1)
+	sim._human_control(h, C.TICK)
+	sim._begin_traffic()
+	runner.check(p.buf_action == C.ACT_NONE and p.buf_touch == -1, "traffic clears queued human action")
+	var q := sim.players[2] as SimPlayer
+	q.buffer(C.ACT_SHOOT, Vector2.ZERO)
+	sim._give_control(h, q)
+	runner.check(q.buf_action == C.ACT_NONE and q.buf_touch == -1, "control transfer discards AI intent")

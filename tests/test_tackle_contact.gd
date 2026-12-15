@@ -117,7 +117,7 @@ func test_steal_opportunities_are_bounded_and_reward_once() -> void:
 	var exposed := TackleContact.access(a, at)
 	a.facing = Vector2.LEFT
 	var back := TackleContact.access(a, at)
-	runner.check(exposed == 1.0 and back > 0.0 and back < exposed, "facing is a soft modifier")
+	runner.check(is_equal_approx(exposed, 1.0) and is_equal_approx(back, 0.65) and back < exposed, "facing is a soft modifier")
 	runner.check(TackleContact.access(a, Vector2(3, 0)) == 0.0, "no increased reach")
 	a.facing = Vector2.RIGHT
 	var rival := sim.players[7] as SimPlayer

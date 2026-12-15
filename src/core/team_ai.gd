@@ -54,9 +54,14 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 			var c := sim.players[owner] as SimPlayer
 			var d := p.pos.distance_to(c.pos)
 			var from_behind := (c.pos - p.pos).dot(c.facing) > 0.2
-			if d < 1.8 and d > 0.7 and p.facing.dot((c.pos - p.pos).normalized()) > 0.6 and (not from_behind or sim.rng.randf() < 0.03):
+			var aim := c.pos + c.vel * 0.15
+			if DefensiveTransition.enabled(sim):
+				aim = bf + (c.vel * 0.12).limit_length(0.75)
+			var delta := aim - p.pos
+			var exposed := not DefensiveTransition.enabled(sim) or (delta.length() <= 2.0 and (not sim.fouls_on or not from_behind))
+			if exposed and d < 1.8 and d > 0.7 and p.facing.dot((c.pos - p.pos).normalized()) > 0.6 and (not from_behind or sim.rng.randf() < 0.03):
 				if sim.rng.randf() < float(lvl["tackle"]) * dt:
-					sim.start_slide(p, c.pos + c.vel * 0.15 - p.pos)
+					sim.start_slide(p, delta)
 					return
 	elif is_cover and p.pos.distance_to(bf) < 18.0:
 		# cover: goal-side of the ball, 5 m behind the presser, on the inside lane
@@ -71,13 +76,21 @@ static func think(sim: MatchSim, p: SimPlayer, dt: float) -> void:
 			target = defensive_cover_spot(sim, p)
 			spread = false
 	else:
-		target = defend_spot(sim, p)
+		# Unassigned interactive defenders hold their zone rather than
+		# independently marking a rival already assigned to a teammate.
+		target = defend_spot(sim, p, not DefensiveTransition.enabled(sim))
 		if sim.field_type == C.FIELD_STREET:
 			target = street_mark_spot(sim, p)
 			spread = false
 		elif sim.court_mark_targets.has(p.index):
 			target = sim.court_mark_targets[p.index]
+			if DefensiveTransition.enabled(sim) and sim.court_mark_assignments.has(p.index):
+				var rival := sim.players[int(sim.court_mark_assignments[p.index])] as SimPlayer
+				if rival.can_act() and rival.index != owner:
+					target = DefensiveTransition.mark_spot(sim, p, rival)
 			spread = false
+	if not team_has and not incoming_team_pass and not is_presser and sim.recovering_shape(p.team):
+		mul = maxf(mul, 0.92)
 	if spread:
 		target = _spread(sim, p, target)
 	# aerial chance: high loose ball dropping near this player
@@ -293,6 +306,8 @@ static func _street_options(sim: MatchSim, anchor: SimPlayer, p: SimPlayer, adva
 			var score := lane_open * 1.35 + clear * 0.9 - p.pos.distance_to(spot) * 0.22
 			score -= absf(offset.length() - (4.0 if advance else 3.2)) * 0.32
 			score += clampf(offset.x * dirx * (1.0 if advance else -1.0), 0.0, 4.0) * 0.24
+			if advance and sim.counterattacking(p.team):
+				score += DefensiveTransition.counter_bonus(offset.x * dirx, lane_open, clear, C.FIELD_STREET)
 			if p.role == "DEF" and not advance:
 				score += 0.35
 			if p.role == "FWD" and advance:
@@ -387,12 +402,14 @@ static func street_mark_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 		var danger := -rival.pos.distance_to(goal) * 0.45
 		danger += sim.lane_open(ball, rival.pos, rival.team) * 0.8
 		danger -= rival.pos.distance_to(p.pos) * 0.2
+		if DefensiveTransition.enabled(sim):
+			danger += DefensiveTransition.threat(sim, p.team, rival)
 		if danger > best_score:
 			best_score = danger
 			best = rival
 	var target := defend_spot(sim, p)
 	if best != null:
-		target = best.pos + (goal - best.pos).normalized() * 1.25
+		target = DefensiveTransition.mark_spot(sim, p, best) if DefensiveTransition.enabled(sim) else best.pos + (goal - best.pos).normalized() * 1.25
 		target = target.lerp(cover_spot, 0.12)
 	var delta := target - cover_spot
 	if delta.length() < 2.5:
@@ -555,7 +572,10 @@ static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPla
 					var rival := obj as SimPlayer
 					if rival.can_act():
 						clearance = minf(clearance, rival.pos.distance_to(spot))
-				var score := sim.lane_open(carrier.pos, spot, carrier.team) * 1.4 + clearance * 0.8
+				var lane_clear := sim.lane_open(carrier.pos, spot, carrier.team)
+				var score := lane_clear * 1.4 + clearance * 0.8
+				if ahead and sim.counterattacking(p.team):
+					score += DefensiveTransition.counter_bonus((spot.x - carrier.pos.x) * direction, lane_clear, clearance, C.FIELD_COURT)
 				score -= p.pos.distance_to(spot) * 0.34
 				score -= absf(spot.distance_to(carrier.pos) - 7.0) * 0.16
 				if p.role == "DEF":
@@ -602,7 +622,9 @@ static func court_support_plan(sim: MatchSim, carrier: SimPlayer) -> Dictionary:
 	return result
 
 
-static func court_mark_plan(sim: MatchSim, team: int, anchor: int) -> Dictionary:
+static func court_mark_plan(sim: MatchSim, team: int, anchor: int, previous: Dictionary = {}) -> Dictionary:
+	if DefensiveTransition.enabled(sim):
+		return DefensiveTransition.court_marks(sim, team, anchor, previous)
 	# The presser and cover already have explicit responsibilities. Allocate
 	# remaining runners once, so two AI defenders don't independently mark
 	# the same opponent. Keep humans, keepers and unavailable players untouched.
@@ -686,6 +708,8 @@ static func individual_pass_option(sim: MatchSim, p: SimPlayer, pressure: float)
 				score += 0.55
 		if lane < 0.65:
 			score -= 4.0
+		if sim.counterattacking(p.team):
+			score += DefensiveTransition.counter_bonus(gain, lane, space, sim.field_type)
 		if sim.pass_from == mate.index and gain < 0.5 and pressure > 2.5:
 			score -= 1.1 # discourage needless immediate return passes
 		if score > best:
@@ -811,7 +835,8 @@ static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Di
 		var mate := sim.players[int(pass_option["index"])] as SimPlayer
 		var gain := float(pass_option["gain"])
 		var forward_open := gain > (1.8 if street else 3.0) and float(pass_option["lane"]) > 1.6
-		if pressure < 2.5 or (can_shoot and not clear_shot) or (forward_open and sim.rng.randf() < 0.72):
+		var counter_open := sim.counterattacking(p.team) and DefensiveTransition.counter_bonus(gain, float(pass_option["lane"]), float(pass_option["space"]), sim.field_type) > 0.0
+		if pressure < 2.5 or (can_shoot and not clear_shot) or counter_open or (forward_open and sim.rng.randf() < 0.72):
 			sim.pass_to(p, mate)
 			return
 	if _individual_skill(sim, p, p.ai_run_dir, pressure, lvl):

@@ -248,6 +248,8 @@ func formation_spot(p: SimPlayer, kickoff: bool) -> Vector2:
 
 
 func start_kickoff(team: int) -> void:
+	if DefensiveTransition.enabled(self):
+		reset_transition(team)
 	goal_celebrant = -1
 	report_shooter = -1
 	report_shot_touch = -1
@@ -453,6 +455,8 @@ func tick(inputs: Dictionary = {}) -> void:
 
 
 func _full_time() -> void:
+	if DefensiveTransition.enabled(self):
+		reset_transition()
 	phase = C.PH_FULLTIME
 	events.append({"type": "fulltime"})
 
@@ -476,6 +480,8 @@ func _can_start_traffic() -> bool:
 
 
 func _begin_traffic() -> void:
+	if DefensiveTransition.enabled(self):
+		reset_transition(possession_team())
 	phase = C.PH_TRAFFIC
 	phase_t = C.TRAFFIC_TOTAL_TIME
 	traffic_direction = 1.0 if traffic_rng.randi_range(0, 1) == 0 else -1.0
@@ -545,6 +551,7 @@ func _play_tick(dt: float) -> void:
 		pass_target = -1
 	if ball.owner < 0:
 		ball_path = ball.predict(PATH_N, PATH_DT)
+	_update_transition(dt)
 	_compute_chase_order()
 	if field_type == C.FIELD_STREET:
 		_update_street_support(dt)
@@ -623,6 +630,10 @@ func _play_tick(dt: float) -> void:
 	_auto_switch()
 
 
+var transition_owner := -1       # last confirmed possession, not a pass destination
+var transition_team := -1
+var transition_remaining := 0.0
+var transition_loose := 0.0
 var presser := [-1, -1]          # per team: the one player who goes for the ball
 var cover := [-1, -1]            # per team: the one player who covers behind the presser
 var street_support_targets: Dictionary = {}
@@ -636,6 +647,57 @@ var court_tactics_anchor := -1
 var court_tactics_mask := 0
 var court_tactics_roles := Vector2i(-1, -1)
 var court_tactics_refresh := 0.0
+
+
+func reset_transition(team: int = -1) -> void:
+	transition_owner = team
+	transition_team = -1
+	transition_remaining = 0.0
+	transition_loose = 0.0
+	court_tactics_refresh = 0.0
+	street_support_refresh = 0.0
+
+
+func _update_transition(dt: float) -> void:
+	if not DefensiveTransition.enabled(self):
+		return
+	if phase != C.PH_PLAY or penalty_lock:
+		reset_transition()
+		return
+	var active_before := transition_team
+	transition_remaining = maxf(0.0, transition_remaining - maxf(0.0, dt))
+	if transition_remaining <= 0.0:
+		transition_team = -1
+	var owner := possession_team()
+	if owner < 0:
+		transition_loose += maxf(0.0, dt)
+		if transition_loose > DefensiveTransition.LOOSE_MEMORY:
+			transition_owner = -1
+	else:
+		if transition_owner >= 0 and transition_owner != owner:
+			transition_team = owner
+			transition_remaining = DefensiveTransition.COUNTER_SECONDS
+		transition_owner = owner
+		transition_loose = 0.0
+	if active_before != transition_team:
+		court_tactics_refresh = 0.0
+		street_support_refresh = 0.0
+
+
+func counterattacking(team: int) -> bool:
+	if not DefensiveTransition.enabled(self) or phase != C.PH_PLAY or penalty_lock or transition_remaining <= 0.0 or transition_team != team:
+		return false
+	if ball.owner >= 0:
+		return possession_team() == team
+	# A directed pass must actually have been released and remain intact.
+	if pass_target >= 0 and pass_target < players.size():
+		var receiver := players[pass_target] as SimPlayer
+		return receiver.team == team and receiver.can_act() and verified_pass_from(receiver) >= 0
+	return false
+
+
+func recovering_shape(team: int) -> bool:
+	return counterattacking(1 - team)
 
 
 func _clear_court_tactics() -> void:
@@ -667,8 +729,11 @@ func _update_court_tactics(dt: float) -> void:
 	court_tactics_refresh -= dt
 	if anchor == court_tactics_anchor and mask == court_tactics_mask and roles == court_tactics_roles and court_tactics_refresh > 0.0:
 		return
+	var previous_marks := court_mark_assignments.duplicate()
 	if anchor != court_tactics_anchor:
 		court_support_targets.clear()
+		if court_tactics_anchor < 0 or (players[court_tactics_anchor] as SimPlayer).team != carrier.team:
+			previous_marks.clear()
 	court_tactics_anchor = anchor
 	court_tactics_mask = mask
 	court_tactics_roles = roles
@@ -676,7 +741,7 @@ func _update_court_tactics(dt: float) -> void:
 	court_support_targets = TeamAI.court_support_plan(self, carrier)
 	court_mark_targets.clear()
 	court_mark_assignments.clear()
-	var plan := TeamAI.court_mark_plan(self, defending, anchor)
+	var plan := TeamAI.court_mark_plan(self, defending, anchor, previous_marks)
 	for index in plan:
 		court_mark_targets[index] = plan[index]["spot"]
 		court_mark_assignments[index] = plan[index]["rival"]
@@ -755,7 +820,12 @@ func _pick_presser(t: int, order: Array, times: Dictionary) -> void:
 		if float(times[cur]) <= float(times[best]) + 0.35 and (players[cur] as SimPlayer).can_act():
 			best = cur
 	presser[t] = best
-	# cover: the next quickest defender or midfielder, if he is reasonably near
+	# Interactive coverage protects the goal-side lane instead of simply
+	# assigning the second athlete closest to the ball.
+	if DefensiveTransition.enabled(self):
+		cover[t] = DefensiveTransition.choose_cover(self, t, order, best, int(cover[t]))
+		return
+	# Classic cover: the next quickest defender or midfielder.
 	cover[t] = -1
 	for idx in order:
 		if idx == best:
@@ -2109,6 +2179,8 @@ func _start_street_restart() -> void:
 
 
 func _start_street_setpiece(team: int, spot: Vector2, facing: Vector2, kind: int, crossing: Vector2) -> void:
+	if DefensiveTransition.enabled(self):
+		reset_transition(team)
 	phase = C.PH_SETPIECE
 	phase_t = C.FIELD_RESTART_DELAY
 	sp_team = team
@@ -2175,6 +2247,8 @@ func _street_restart_space(at: Vector2, spot: Vector2) -> Vector2:
 
 
 func start_setpiece(team: int, spot: Vector2, penalty: bool) -> void:
+	if DefensiveTransition.enabled(self):
+		reset_transition(team)
 	sp_street_kind = C.RESTART_NONE
 	phase = C.PH_SETPIECE
 	phase_t = C.SETPIECE_DELAY + (0.6 if penalty else 0.0)
@@ -2585,6 +2659,8 @@ func _catch(p: SimPlayer) -> void:
 # ------------------------------------------------------------------ goals
 
 func _goal_scored(team: int) -> void:
+	if DefensiveTransition.enabled(self):
+		reset_transition()
 	score[team] += 1
 	var scorer := ball.last_touch
 	var own := scorer >= 0 and (players[scorer] as SimPlayer).team != team

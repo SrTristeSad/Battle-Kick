@@ -15,6 +15,8 @@ def load(name):
 
 
 build = load("alpha_build_info")
+import sys
+sys.modules["alpha_build_info"] = build
 android = load("android_test")
 
 
@@ -55,6 +57,30 @@ class AlphaTools(unittest.TestCase):
         command = android.adb_command("adb", "device1", "install", "-r", Path("Battle Kick.apk"))
         self.assertEqual(command, ["adb", "-s", "device1", "install", "-r", "Battle Kick.apk"])
         self.assertEqual(android.PACKAGE, build.PACKAGE)
+
+
+    def test_install_preflight_rejects_tampered_or_incomplete_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            apk = folder / build.FILES["android"]
+            apk.write_bytes(b"apk candidate")
+            self.assertEqual(android.validate_apk(apk), apk.resolve())
+            with self.assertRaises(ValueError):
+                android.validate_apk(apk, require_manifest=True)
+            build.create_info(folder, "android", "a" * 40)
+            self.assertEqual(android.validate_apk(apk, require_manifest=True), apk.resolve())
+            apk.write_bytes(b"corrupt")
+            with self.assertRaises(ValueError):
+                android.validate_apk(apk)
+            (folder / "BUILD-INFO.json").write_text("{broken", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                android.validate_apk(apk)
+
+
+    def test_install_failure_preserves_existing_app(self):
+        self.assertIn("mesma assinatura", android.installation_error("INSTALL_FAILED_UPDATE_INCOMPATIBLE"))
+        self.assertIn("não desinstale", android.installation_error("INSTALL_FAILED_VERSION_DOWNGRADE"))
+        self.assertIn("sem apagar", android.installation_error("INSTALL_FAILED_INSUFFICIENT_STORAGE"))
 
 
 if __name__ == "__main__":

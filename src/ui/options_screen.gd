@@ -1,11 +1,16 @@
 class_name OptionsScreen
 extends Screen
 ## Settings, controls reference and league files.
+var settings_notice: Label
 
 
 func _ready() -> void:
 	base("Opções", "", 760.0, true)
 	var st := Game.settings
+	settings_notice = UiTheme.label("", 17, UiTheme.MUTED)
+	settings_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(settings_notice)
+	_refresh_settings_notice()
 	var vols := ["Desativado", "20%", "40%", "60%", "80%", "100%"]
 	content.add_child(Screen.cycler("Volume geral", vols, clampi(roundi(float(st.get("volume", 0.8)) * 5.0), 0, 5), func(i): _setv("volume", i / 5.0)))
 	content.add_child(Screen.cycler("Efeitos sonoros", vols, clampi(roundi(float(st.get("effects_volume", 1.0)) * 5.0), 0, 5), func(i): _setv("effects_volume", i / 5.0)))
@@ -139,6 +144,21 @@ func _ready() -> void:
 func _setv(k: String, v) -> void:
 	Game.settings[k] = v
 	Game.save_settings()
+	_refresh_settings_notice()
+
+
+func _refresh_settings_notice() -> void:
+	if settings_notice == null:
+		return
+	var message := ""
+	if Game.settings_save_error:
+		message = "Não foi possível salvar as opções. Verifique espaço e permissões; as alterações continuam na memória."
+	elif Game.settings_status == "recovered":
+		message = "Opções recuperadas de uma cópia local. A próxima alteração salvará a versão recuperada."
+	elif Game.settings_status == "corrupt":
+		message = "As opções anteriores estão ilegíveis. Valores padrão carregados; arquivos antigos preservados."
+	settings_notice.text = message
+	settings_notice.visible = message != ""
 
 
 static func _nearest(vals: Array, v: float) -> int:

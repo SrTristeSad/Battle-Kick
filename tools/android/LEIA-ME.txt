@@ -3,3 +3,5 @@ BATTLE KICK - ALFA ANDROID ARM64
 Extraia o arquivo ZIP baixado do GitHub Actions e copie BattleKick.apk para o celular. Instale o APK, permitindo a instalacao desta fonte apenas se necessario. Fut Fight e Gozinho usam controles de toque e tela em paisagem. O APK de teste usa OpenGL ES 3; a compatibilidade depende do aparelho. Esta versao e assinada com uma chave de depuracao e nao e destinada a Google Play. Se o Android recusar uma atualizacao por assinatura diferente, nao desinstale sem considerar a perda dos dados locais. A validacao do pacote nao substitui teste de partida no celular.
 
 Consulte BUILD-INFO.json e ALPHA_TEST.md. Opcional: Instalar-com-ADB.bat instala/atualiza e abre o APK usando Python 3 e ADB, sem limpar os dados. Se houver mais de um dispositivo, informe --serial.
+
+O BAT verifica BUILD-INFO.json e SHA256SUMS.txt antes de instalar. Extraia o ZIP inteiro. Se a assinatura for diferente ou a versao for anterior, a instalacao e interrompida sem desinstalar o jogo.

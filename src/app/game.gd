@@ -41,6 +41,8 @@ var settings := {
 	"fps_limit": "auto",      # auto / 30 / 45 / 60 / 120 / unlimited
 	"performance_diagnostics": false, # opt-in, local reports only
 }
+var settings_status := "empty"
+var settings_save_error := false
 var remote: RemoteLink
 var career = null          # Career, when one is open
 var career_slot := 0
@@ -119,19 +121,22 @@ func _process(dt: float) -> void:
 
 
 func load_settings() -> void:
-	if not FileAccess.file_exists(SETTINGS_PATH):
-		return
-	var txt := FileAccess.get_file_as_string(SETTINGS_PATH)
-	var d = JSON.parse_string(txt)
-	if d is Dictionary:
-		for k in d:
-			settings[k] = d[k]
+	var inspection := SettingsStore.inspect(SETTINGS_PATH)
+	settings_status = str(inspection["status"])
+	settings = SettingsStore.sanitize(inspection["data"], settings)
+	if settings_status == "recovered":
+		push_warning("Configurações recuperadas de uma cópia local.")
+	elif settings_status == "corrupt":
+		push_warning("Configurações ilegíveis; usando valores padrão sem apagar os arquivos.")
 
 
-func save_settings() -> void:
-	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(settings, "  "))
+func save_settings() -> bool:
+	settings_save_error = not SettingsStore.save(SETTINGS_PATH, settings)
+	if settings_save_error:
+		push_warning("Não foi possível salvar as configurações. Os valores atuais permanecem na memória.")
+	else:
+		settings_status = "ok"
+	return not settings_save_error
 
 
 func _apply_window() -> void:

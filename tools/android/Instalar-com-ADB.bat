@@ -6,5 +6,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-python "%~dp0android_test.py" --apk "%~dp0BattleKick.apk" %*
+python "%~dp0android_test.py" --apk "%~dp0BattleKick.apk" --require-manifest %*
 if errorlevel 1 pause

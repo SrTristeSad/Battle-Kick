@@ -111,7 +111,7 @@ jobs:
           PY
           cp LICENSE UPSTREAM.md assets/neighborhood/LICENSES.md build/android/
           cp tools/android/LEIA-ME.txt build/android/
-          cp docs/ALPHA_TEST.md tools/android_test.py build/android/
+          cp docs/ALPHA_TEST.md tools/android_test.py tools/alpha_build_info.py build/android/
           cp tools/android/Instalar-com-ADB.bat build/android/
           python3 tools/alpha_build_info.py build/android --platform android
           python3 tools/alpha_build_info.py build/android --verify

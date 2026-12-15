@@ -11,10 +11,16 @@ func test_immutable_geometry_is_reused() -> void:
 	fx.build(C.POWER_FIRE, true)
 	var ball := BallView.new()
 	ball.build(C.FIELD_STREET)
-	runner.check(fx.accents[0].mesh == ball.trail[0].mesh, "fire and ability use one sphere geometry")
+	var second := AbilityFx.new()
+	second.build(C.POWER_FIRE, true)
+	# Embers and the rounded trail now use distinct, cached meshes.
+	runner.check(fx.accents[0].mesh == second.accents[0].mesh and fx.accents[0].mesh == Looks.cone(0.0, 0.45, 1.0, 5), "ember geometry shared")
+	runner.check(ball.trail[0].mesh == Looks.sphere(0.5, 1.0, 8, 4) and ball.trail[0].mesh == ball.trail[1].mesh, "trail geometry shared")
+	runner.check(fx.accents[0].mesh != ball.trail[0].mesh, "distinct art keeps distinct meshes")
 	fx.accents[0].position = Vector3(2, 0, 0)
-	runner.check(ball.trail[0].position == Vector3.ZERO, "instances retain independent transforms")
+	runner.check(second.accents[0].position == Vector3.ZERO and ball.trail[0].position == Vector3.ZERO, "instances retain independent transforms")
 	fx.free()
+	second.free()
 	ball.free()
 
 

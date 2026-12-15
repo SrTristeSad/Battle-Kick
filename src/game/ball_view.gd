@@ -5,7 +5,8 @@ extends Node3D
 var mesh: MeshInstance3D
 var blob: MeshInstance3D
 var locator: MeshInstance3D
-var _axis := Vector3.RIGHT
+var _motion_pos := Vector3.ZERO
+var _motion_valid := false
 var ball_material: StandardMaterial3D
 const TRAIL_COUNT := 8
 const TRAIL_STEP := 1.0 / 35.0
@@ -141,13 +142,18 @@ func set_fire(enabled: bool, dt: float = 0.0) -> void:
 		from = to
 
 
-func show_at(p: Vector3, vel: Vector3, dt: float) -> void:
+func reset_motion() -> void:
+	_motion_valid = false
+
+
+func show_at(p: Vector3, _vel: Vector3, dt: float, held: bool = false) -> void:
+	if _motion_valid:
+		var turn := KickPresentation.ball_rotation(_motion_pos, p, dt, held)
+		if not turn.is_equal_approx(Quaternion.IDENTITY):
+			mesh.quaternion = (turn * mesh.quaternion).normalized()
+	_motion_pos = p
+	_motion_valid = true
 	mesh.position = p
-	var h := Vector3(vel.x, 0, vel.z)
-	var sp := h.length()
-	if sp > 0.05:
-		_axis = Vector3.UP.cross(h / sp)
-		mesh.rotate(_axis.normalized(), -sp * dt / C.BALL_R)
 	blob.position = Vector3(p.x, 0.012, p.z)
 	locator.position = Vector3(p.x, 0.025, p.z)
 	var s := clampf(1.0 - (p.y - C.BALL_R) / 6.0, 0.35, 1.0)

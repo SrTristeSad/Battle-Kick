@@ -478,6 +478,13 @@ func _handle_events() -> void:
 			"power_activate":
 				var p := sim.players[e["by"]] as SimPlayer
 				_combat_popup(p.pos, C.POWER_NAMES[p.power_kind], Looks.power_color(p.power_kind))
+			"kick":
+				if str(e.get("kind", "")) == "shot":
+					var shooter := sim.players[int(e["by"])] as SimPlayer
+					if shooter.human >= 0:
+						var strength := KickPresentation.feedback_strength(sim.field_type, float(e["power"]))
+						if strength > 0.45:
+							cam.shake = maxf(cam.shake, lerpf(0.04, 0.14, strength))
 			"fire_shot":
 				fire_touch = int(e["touch_id"])
 				cam.shake = maxf(cam.shake, 0.20)
@@ -907,10 +914,8 @@ func _pose_from_sim(f: float, dt: float) -> void:
 	if sim.phase == C.PH_TRAFFIC:
 		_pose_traffic(dt)
 		return
-	var bp := prev_ball.lerp(sim.ball.pos, f)
-	if sim.ball.owner >= 0 and (sim.players[sim.ball.owner] as SimPlayer).state == C.ST_HOLD:
-		bp = (views[sim.ball.owner] as PlayerView).hands_pos()
-	ball_view.show_at(bp, sim.ball.vel, 0.0 if paused or done else dt)
+	var bp := sim.ball.pos if prev_ball.distance_to(sim.ball.pos) > KickPresentation.MAX_CONTINUOUS_DISTANCE else prev_ball.lerp(sim.ball.pos, f)
+	var held := false
 	for i in sim.players.size():
 		var p := sim.players[i] as SimPlayer
 		var v := views[i] as PlayerView
@@ -927,13 +932,17 @@ func _pose_from_sim(f: float, dt: float) -> void:
 		var before: Vector4 = prev_pose[i]
 		var facing := lerp_angle(before.x, p.facing.angle(), f)
 		var speed := lerpf(before.y, p.vel.length(), f)
-		var state_time := lerpf(before.z, p.state_t, f) if int(before.w) == p.state else p.state_t
+		var state_time := KickPresentation.state_time(before, p.state, p.state_t, f)
 		v.pose(pos, facing, p.state, p.anim, speed, state_time, 0.0 if paused or done else dt)
 		v.set_power_visual(sim.street_combat and sim.phase == C.PH_PLAY and ability_on and not paused and not done, p.vel.length(), dt)
 		var slot := -1
 		if p.human >= 0:
 			slot = _human_slot(p.human)
 		v.set_controller(slot)
+		if sim.ball.owner == i and p.state == C.ST_HOLD:
+			bp = v.hands_pos()
+			held = true
+	ball_view.show_at(bp, sim.ball.vel, 0.0 if paused or done else dt, held)
 
 
 func _human_slot(id: int) -> int:
@@ -978,6 +987,7 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 	var effects := MatchSim.replay_has_effects(s, views.size())
 	var velocity := Vector3.ZERO
 	var owner := -1
+	var held := false
 	var fire := false
 	if effects:
 		fire = s[effect_offset] > 0.5
@@ -995,14 +1005,16 @@ func _pose_from_snapshot(s: PackedFloat32Array, dt: float) -> void:
 			v.set_controller(-1)
 			if owner == k and int(s[i + 3]) == C.ST_HOLD:
 				bp = v.hands_pos()
+				held = true
 		i += MatchSim.REPLAY_PLAYER_STRIDE
-	ball_view.show_at(bp, velocity, dt)
+	ball_view.show_at(bp, velocity, dt, held)
 	ball_view.set_fire(fire, dt)
 
 
 func _reset_replay_presentation() -> void:
 	if effects != null:
 		effects.clear()
+	ball_view.reset_motion()
 	ball_view.set_fire(false)
 	cam.shake = 0.0
 	for obj in views:

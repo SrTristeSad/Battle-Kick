@@ -1045,10 +1045,13 @@ func _release_kick(p: SimPlayer, v: Vector3, kind: String) -> void:
 		p.set_state(C.ST_KICK, C.KICK_RECOVERY_TIME)
 	if kind not in ["shot", "fire_shot"]:
 		shot_live = false
-	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index})
+	# Capture contact before the ball is integrated or deflected.
+	events.append({"type": "kick", "kind": kind, "power": v.length(), "by": p.index,
+		"position": ball.pos, "velocity": v, "touch_id": touch_id})
 	if kind == "fire_shot":
 		replay_fire_touch = touch_id
-		events.append({"type": "fire_shot", "by": p.index, "touch_id": touch_id})
+		events.append({"type": "fire_shot", "by": p.index, "touch_id": touch_id,
+			"position": ball.pos, "velocity": v})
 
 
 func _noise_dir(d: Vector2, sigma_deg: float) -> Vector2:
@@ -1358,8 +1361,9 @@ func _update_state(p: SimPlayer, dt: float) -> void:
 			p.vel *= 0.92
 			if p.kick_t > 0.0:
 				p.kick_t -= dt
-				if p.kick_t <= 0.0:
+				if KickPresentation.windup_finished(p.kick_t):
 					if ball.owner == p.index:
+						p.state_t = C.KICK_RECOVERY_TIME
 						_release_kick(p, p.pending_v, p.pending_kind)
 					else:
 						p.kick_t = 0.0      # robbed during the wind-up

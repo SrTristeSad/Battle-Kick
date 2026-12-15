@@ -6,7 +6,7 @@ func test_power_fx_indicators_and_reuse() -> void:
 	for kind in C.POWER_NAMES.size():
 		var fx := AbilityFx.new()
 		fx.build(kind, true)
-		runner.check(not fx.visible and fx.accents.size() == 3, "small pooled street effect")
+		runner.check(not fx.visible and fx.accents.size() == 4, "small pooled street effect in full profile")
 		var count := fx.get_child_count()
 		fx.present(true, 6.0, 0.016)
 		runner.check(fx.visible and fx.elapsed > 0.0 and fx.halo.visible, "active power indicator")

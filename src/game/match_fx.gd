@@ -253,8 +253,12 @@ func present_events(events: Array, sim: MatchSim) -> void:
 			"traffic_begin", "street_restart", "fulltime":
 				clear()
 			"kick":
-				if str(event.get("kind", "")) == "shot" and float(event.get("power", 0.0)) >= 18.0:
-					burst(sim.ball.pos, TINT_KICK, 8, 2.4, 1, -sim.ball.vel)
+				if str(event.get("kind", "")) == "shot":
+					var strength := KickPresentation.feedback_strength(sim.field_type, float(event.get("power", 0.0)))
+					if strength >= 0.35:
+						var at := KickPresentation.impact_position(event, sim.ball.pos)
+						var velocity := KickPresentation.impact_velocity(event, sim.ball.vel)
+						burst(at, TINT_KICK, roundi(lerpf(5.0, 12.0, strength)), lerpf(1.6, 3.0, strength), 1, -velocity)
 			"power_activate":
 				if player != null:
 					var at := C.v3(player.pos, 0.12)
@@ -264,9 +268,11 @@ func present_events(events: Array, sim: MatchSim) -> void:
 					if player.power_kind != C.POWER_FIRE:
 						illuminate(at, tint, 0.32)
 			"fire_shot":
-				burst(sim.ball.pos, TINT_FIRE, 18, 3.4, 3, -sim.ball.vel)
-				pulse(sim.ball.pos, TINT_FIRE, 1.0, 3)
-				illuminate(sim.ball.pos, TINT_FIRE, 0.65)
+				var at := KickPresentation.impact_position(event, sim.ball.pos)
+				var velocity := KickPresentation.impact_velocity(event, sim.ball.vel)
+				burst(at, TINT_FIRE, 18, 3.4, 3, -velocity)
+				pulse(at, TINT_FIRE, 1.0, 3)
+				illuminate(at, TINT_FIRE, 0.65)
 			"combat_hit":
 				var victim := int(event.get("victim", -1))
 				if victim >= 0 and victim < sim.players.size():

@@ -89,3 +89,75 @@ func test_reception_pose_uses_actual_contact_and_preserves_running_cycle() -> vo
 	runner.check(stationary == 1.0 and running > 0.0 and running < stationary, "running receive preserves more locomotion")
 	runner.check(PlayerView.receive_pose_amount(0.0, duration, 1.0, 6.0, false) == 0.0, "contact pose releases fully")
 	runner.check(PlayerView.receive_pose_amount(duration * 0.5, duration, 1.0, 6.0, false) < running, "reception fades smoothly")
+
+
+func test_contact_clips_use_recorded_state_time_and_real_assets() -> void:
+	var lib := CharacterLib.library()
+	for clip: String in ["Slide", "Slide_Exit", "Hit_Knockback", "GetUp", "Stumble"]:
+		runner.check(lib.has_animation(clip), "contact uses existing asset: " + clip)
+		if not lib.has_animation(clip):
+			return
+	var slide_length := lib.get_animation("Slide").length
+	var start := PlayerView.contact_clip_time(C.ST_SLIDE, 0, C.SLIDE_TIME, slide_length)
+	var middle := PlayerView.contact_clip_time(C.ST_SLIDE, 0, C.SLIDE_TIME * 0.5, slide_length)
+	var end := PlayerView.contact_clip_time(C.ST_SLIDE, 0, 0.0, slide_length)
+	runner.check(PlayerView.contact_clip(C.ST_SLIDE, 0, C.SLIDE_TIME) == "Slide" and start == 0.0 and middle > start and end > middle and end < slide_length, "slide traverses one cycle without wrapping")
+	var exit_length := lib.get_animation("Slide_Exit").length
+	runner.check(PlayerView.contact_clip(C.ST_RECOVER, 0, C.SLIDE_RECOVER) == "Slide_Exit" and PlayerView.contact_clip(C.ST_RECOVER, 1, C.GK_RECOVER_TIME) == "", "outfield and keeper recovery stay separate")
+	runner.check(PlayerView.contact_clip_time(C.ST_RECOVER, 0, C.SLIDE_RECOVER, exit_length) == 0.0 and PlayerView.contact_clip_time(C.ST_RECOVER, 0, 0.0, exit_length) > exit_length * 0.99, "rise completes within actual recovery")
+	runner.check(PlayerView.contact_clip(C.ST_DOWN, 0, C.DOWN_TIME) == "Hit_Knockback" and PlayerView.contact_clip(C.ST_DOWN, 0, C.DOWN_TIME - PlayerView.FALL_TIME) == "GetUp", "fall switches to rise by recorded state time")
+	var rise_length := lib.get_animation("GetUp").length
+	runner.check(PlayerView.contact_clip_time(C.ST_DOWN, 0, C.DOWN_TIME - PlayerView.FALL_TIME, rise_length) == 0.0, "normal rise begins at boundary")
+	runner.check(PlayerView.contact_clip(C.ST_DOWN, C.DOWN_BICYCLE, C.BICYCLE_LANDING_TIME) == "GetUp" and PlayerView.contact_clip_time(C.ST_DOWN, C.DOWN_BICYCLE, C.BICYCLE_LANDING_TIME, rise_length) > rise_length * 0.5, "bicycle landing uses shorter rising section")
+	runner.check(PlayerView.contact_clip_time(C.ST_DOWN, C.DOWN_BICYCLE, 0.0, rise_length) > rise_length * 0.99, "short landing reaches upright endpoint")
+
+
+func test_contact_state_metadata_preserves_original_simulation_durations() -> void:
+	var pair := TeamFactory.quick_pair(616)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"field_type": C.FIELD_STREET, "street_combat": true})
+	var p := sim.players[1] as SimPlayer
+	p.set_state(C.ST_RUN, 0.0)
+	runner.check(p.stagger_from_hit(Vector2.RIGHT, false) and p.anim == 0 and is_equal_approx(p.state_t, C.COMBAT_STAGGER_TIME), "normal hit metadata and duration")
+	p.set_state(C.ST_RUN, 0.0)
+	runner.check(p.stagger_from_hit(Vector2.RIGHT, true) and p.anim == C.STAGGER_EMPOWERED and is_equal_approx(p.state_t, C.COMBAT_STRONG_STAGGER_TIME), "empowered hit metadata and duration")
+	var lib := CharacterLib.library()
+	var duration := lib.get_animation("Stumble").length
+	runner.check(PlayerView.contact_clip_time(C.ST_STAGGER, 0, C.COMBAT_STAGGER_TIME, duration) == 0.0 and PlayerView.contact_clip_time(C.ST_STAGGER, C.STAGGER_EMPOWERED, C.COMBAT_STRONG_STAGGER_TIME, duration) == 0.0, "both reactions begin at source frame zero")
+	p.set_state(C.ST_AERIAL, C.TICK * 0.5, MatchSim.AER_BICYCLE)
+	sim._update_state(p, C.TICK)
+	runner.check(p.state == C.ST_DOWN and p.anim == C.DOWN_BICYCLE and is_equal_approx(p.state_t, C.BICYCLE_LANDING_TIME), "bicycle records short landing, unchanged duration")
+	p.knock_down()
+	runner.check(p.anim == 0 and is_equal_approx(p.state_t, C.DOWN_TIME), "normal knockdown remains independent")
+	sim._update_state(p, C.DOWN_TIME + C.TICK)
+	runner.check(p.state == C.ST_RUN, "presentation metadata does not extend physics lock")
+
+
+func test_run_balance_responds_to_acceleration_braking_and_side_drift() -> void:
+	var accelerating := PlayerView.motion_targets(1.0, 5.0, Vector2(0.1, 0), 0.0, C.TICK)
+	var braking := PlayerView.motion_targets(5.0, 1.0, Vector2(0.02, 0), 0.0, C.TICK)
+	runner.check(accelerating.x > 0.0 and braking.x < 0.0 and absf(accelerating.x) <= PlayerView.RUN_PITCH_MAX and absf(braking.x) <= PlayerView.RUN_PITCH_MAX, "bounded opposite pitch for acceleration and braking")
+	var left := PlayerView.motion_targets(4.0, 4.0, Vector2(0, 0.06), 0.0, C.TICK)
+	var right := PlayerView.motion_targets(4.0, 4.0, Vector2(0, -0.06), 0.0, C.TICK)
+	runner.check(left.y > 0.0 and is_equal_approx(left.y, -right.y) and left.y <= PlayerView.RUN_DRIFT_MAX, "lateral body bank mirrors travel")
+	runner.check(PlayerView.motion_targets(4.0, 4.0, Vector2(0.06, 0), 0.0, C.TICK).is_zero_approx(), "straight steady stride unchanged")
+	runner.check(PlayerView.motion_targets(0.0, 5.0, Vector2(12, 0), 0.0, C.TICK).is_zero_approx(), "teleport does not create a false acceleration")
+	runner.check(PlayerView.motion_targets(0.0, 5.0, Vector2.ZERO, 0.0, 0.0).is_zero_approx(), "pause cannot divide by zero")
+
+
+func test_body_motion_is_frozen_and_reset_at_timeline_boundaries() -> void:
+	var view := PlayerView.new()
+	view.update_body_motion(Vector2.ZERO, 0.0, 1.0, C.TICK, true, true)
+	view.update_body_motion(Vector2(0.08, 0), 0.0, 4.0, C.TICK, true, false)
+	var pitch := view.run_pitch
+	runner.check(pitch > 0.0 and pitch < PlayerView.RUN_PITCH_MAX, "body transition is eased")
+	view.update_body_motion(Vector2.ZERO, PI, 0.0, 0.0, true, false)
+	runner.check(view.run_pitch == pitch and view.previous_speed == 4.0 and view.previous_facing == 0.0, "pause does not advance balance or sample")
+	view.update_body_motion(Vector2(10, 0), 0.0, 4.0, C.TICK, true, false)
+	runner.check(view.run_pitch == 0.0 and view.run_drift == 0.0 and view.run_lean == 0.0, "restart cut clears motion")
+	view.update_body_motion(Vector2(0.1, 0), 0.0, 6.0, C.TICK, true, false)
+	view.update_body_motion(Vector2.ZERO, 0.0, 0.0, C.TICK, false, true)
+	runner.check(view.run_pitch == 0.0 and not view.facing_sample_valid, "contact action does not inherit running pose")
+	view.reset_presentation()
+	runner.check(view.previous_speed == 0.0 and view.run_pitch == 0.0 and view.run_drift == 0.0, "replay cut clears presentation history")
+	view.free()

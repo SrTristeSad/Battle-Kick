@@ -139,6 +139,10 @@ const SLIDE_TIME := 0.5
 const SLIDE_RECOVER := 0.45
 const SLIDE_REACH := 0.75
 const DOWN_TIME := 1.3
+const BICYCLE_LANDING_TIME := 0.45
+# Visual subtypes recorded in the existing state/anim replay fields.
+const DOWN_BICYCLE := 1
+const STAGGER_EMPOWERED := 1
 const BUFFER_TIME := 0.42
 const AERIAL_REACH := 1.45
 const AERIAL_MIN_Y := 0.45

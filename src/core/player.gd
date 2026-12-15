@@ -170,7 +170,7 @@ func stagger_from_hit(direction: Vector2, empowered: bool) -> bool:
 	# Do not replace aerial, slide, dive or knockdown animation states.
 	if state not in [C.ST_RUN, C.ST_KICK]:
 		return false
-	set_state(C.ST_STAGGER, C.COMBAT_STRONG_STAGGER_TIME if empowered else C.COMBAT_STAGGER_TIME)
+	set_state(C.ST_STAGGER, C.COMBAT_STRONG_STAGGER_TIME if empowered else C.COMBAT_STAGGER_TIME, C.STAGGER_EMPOWERED if empowered else 0)
 	blocking = false
 	charge_t = -1.0
 	clear_buffer()

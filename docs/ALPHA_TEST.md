@@ -52,3 +52,7 @@ A janela existente de 0,42 s aceita um comando de futebol no fim da recuperaçã
 ## Finalizações e rebotes
 
 Em Fut Fight e Gozinho, compare toque rápido e chute carregado perto do gol, parado, em corrida e sob marcação. O chute colocado usa a carga já existente, não exige novo botão. Verifique chutes de primeira, poderes, penalidades, reação dos goleiros e rebotes em ambas as superfícies. O teste automatizado cobre perfis, seleção de alvo e validade da oportunidade; não mede a sensação subjetiva de precisão ou dificuldade.
+
+## Apresentação dos contatos
+
+Teste corrida e parada, mudanças rápidas de direção, carrinhos que acertam ou erram, golpes normais e fortes, queda e retorno aos comandos, bicicleta e defesa do goleiro. Pause durante o contato, reproduza um gol que inclua queda ou carrinho e verifique se a pose segue o instante da simulação. Confira as duas qualidades gráficas e os dois campos. Os testes automatizados verificam clipes existentes, progressão temporal, subtipos e limites de inclinação; a aparência, contato dos pés com o chão e transições entre clipes ainda exigem teste visual.

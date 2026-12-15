@@ -1763,7 +1763,7 @@ func _update_state(p: SimPlayer, dt: float) -> void:
 			p.vel *= 0.9
 			if p.state_t <= 0.0:
 				if p.anim == AER_BICYCLE:
-					p.set_state(C.ST_DOWN, 0.45)
+					p.set_state(C.ST_DOWN, C.BICYCLE_LANDING_TIME, C.DOWN_BICYCLE)
 				else:
 					p.set_state(C.ST_RUN, 0.0)
 		C.ST_DIVE:

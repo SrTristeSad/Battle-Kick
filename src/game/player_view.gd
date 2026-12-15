@@ -333,13 +333,22 @@ func set_feint_sample(remaining: float, kind: int, side: float, dribble: bool) -
 		feint_dribble = false
 
 
+const FALL_TIME := 0.45
+const RUN_PITCH_MAX := 0.12
+const RUN_DRIFT_MAX := 0.06
 var run_lean := 0.0
+var run_pitch := 0.0
+var run_drift := 0.0
+var previous_speed := 0.0
 var previous_facing := 0.0
 var facing_sample_valid := false
 
 
 func clear_transient_pose() -> void:
 	run_lean = 0.0
+	run_pitch = 0.0
+	run_drift = 0.0
+	previous_speed = 0.0
 	facing_sample_valid = false
 	receive_t = 0.0
 	skill_visual = 0.0
@@ -398,11 +407,102 @@ func animation_delta(dt: float, quiet_idle: bool) -> float:
 	return elapsed
 
 
+# Timed contacts use the same remaining time in live play and replays.
+# Keeper dives, kicks and aerials keep their existing specialized samples.
+static func contact_clip(state: int, anim_id: int, remaining: float) -> String:
+	match state:
+		C.ST_SLIDE:
+			return "Slide"
+		C.ST_RECOVER:
+			return "Slide_Exit" if anim_id == 0 else ""
+		C.ST_STAGGER:
+			return "Stumble"
+		C.ST_DOWN:
+			return "GetUp" if anim_id == C.DOWN_BICYCLE or remaining <= C.DOWN_TIME - FALL_TIME else "Hit_Knockback"
+	return ""
+
+
+static func contact_clip_time(state: int, anim_id: int, remaining: float, duration: float) -> float:
+	var length := maxf(0.0, duration)
+	var left := maxf(0.0, remaining)
+	var time := 0.0
+	match state:
+		C.ST_SLIDE:
+			time = (1.0 - clampf(left / C.SLIDE_TIME, 0.0, 1.0)) * length
+		C.ST_RECOVER:
+			time = (1.0 - clampf(left / C.SLIDE_RECOVER, 0.0, 1.0)) * length
+		C.ST_STAGGER:
+			var span := C.COMBAT_STRONG_STAGGER_TIME if anim_id == C.STAGGER_EMPOWERED else C.COMBAT_STAGGER_TIME
+			time = clampf(span - left, 0.0, span) * 2.4
+		C.ST_DOWN:
+			if anim_id == C.DOWN_BICYCLE:
+				var progress := 1.0 - clampf(left / C.BICYCLE_LANDING_TIME, 0.0, 1.0)
+				time = lerpf(0.55, 1.0, progress) * length
+			elif left > C.DOWN_TIME - FALL_TIME:
+				time = (1.0 - clampf((left - (C.DOWN_TIME - FALL_TIME)) / FALL_TIME, 0.0, 1.0)) * length
+			else:
+				time = (1.0 - clampf(left / (C.DOWN_TIME - FALL_TIME), 0.0, 1.0)) * length
+	# Slide is a looping source clip. Sampling exactly at its end would
+	# wrap to the opening frame on some mixers, so keep the last pose.
+	return clampf(time, 0.0, maxf(0.0, length - 0.0001))
+
+
+func _sample_contact(clip: String, state: int, anim_id: int, remaining: float) -> void:
+	if not anim.has_animation(clip):
+		return
+	var changed := cur != clip or oneshot != clip
+	if changed:
+		_shot(clip, 0.0, 99.0)
+		anim.advance(0.0)
+	anim.speed_scale = 0.0
+	var sample := contact_clip_time(state, anim_id, remaining, anim.current_animation_length)
+	if changed or not is_equal_approx(anim.current_animation_position, sample):
+		anim.seek(sample, true)
+
+
+static func motion_continuous(travel: Vector2, speed: float, dt: float) -> bool:
+	return dt > 0.0 and travel.is_finite() and travel.length() <= maxf(0.9, maxf(speed, 0.0) * dt * 2.5 + 0.20)
+
+
+# The small balance rotations follow actual presentation samples, not
+# an extra steering command. X is acceleration/braking, Y is side drift.
+static func motion_targets(previous: float, speed: float, travel: Vector2, facing: float, dt: float) -> Vector2:
+	if not motion_continuous(travel, speed, dt):
+		return Vector2.ZERO
+	var accel := (maxf(speed, 0.0) - maxf(previous, 0.0)) / dt
+	var pitch := clampf(accel * 0.008, -RUN_PITCH_MAX, RUN_PITCH_MAX)
+	var drift := 0.0
+	if travel.length_squared() > 0.000001:
+		var lateral := travel.normalized().dot(Vector2.from_angle(facing).orthogonal())
+		drift = lateral * RUN_DRIFT_MAX * smoothstep(0.5, 3.0, speed)
+	return Vector2(pitch, drift)
+
+
+func update_body_motion(travel: Vector2, facing: float, speed: float, dt: float, enabled: bool, changed: bool) -> void:
+	# On state boundaries and teleports do not differentiate across clips.
+	if not enabled or changed or not facing_sample_valid or (dt > 0.0 and not motion_continuous(travel, speed, dt)):
+		run_pitch = 0.0
+		run_drift = 0.0
+		run_lean = 0.0
+	elif dt > 0.0:
+		var balance := motion_targets(previous_speed, speed, travel, facing, dt)
+		run_pitch = move_toward(run_pitch, balance.x, dt * 1.8)
+		run_drift = move_toward(run_drift, balance.y, dt * 1.5)
+		var lean := DribbleControl.lean_target(previous_facing, facing, speed, dt)
+		run_lean = move_toward(run_lean, lean, dt * 1.8)
+	# A frozen presentation cannot accumulate acceleration or rotation.
+	if dt > 0.0 or changed or not facing_sample_valid:
+		previous_speed = speed
+		previous_facing = facing
+	facing_sample_valid = enabled
+
+
 ## Applies a pose. state/anim/state_t come from SimPlayer (or a replay snapshot).
 ## Motion-capture one-shots are started on state changes; locomotion loops fill the rest.
 func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: float, state_t: float, dt: float) -> void:
 	var next_position := Vector3(pos.x, 0, pos.y)
 	var moved := not position.is_equal_approx(next_position)
+	var travel := Vector2(next_position.x - position.x, next_position.z - position.z)
 	position = next_position
 	var f := Vector2.from_angle(facing_angle)
 	var yaw := atan2(f.x, f.y)
@@ -412,8 +512,14 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 	var y_off := 0.0
 	var changed := state != last_state or anim_id != last_anim
 	var previous_clip := cur
+	var timed_clip := contact_clip(state, anim_id, state_t)
 	if changed:
-		if state == C.ST_RUN and (last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN, C.ST_STAGGER, C.ST_KICK] or (last_state == C.ST_RECOVER and last_anim != 0)):
+		# Do not carry a guard, reception or stagger overlay across a
+		# contact pose boundary (including a direct cut into a replay).
+		if timed_clip != "" or contact_clip(last_state, last_anim, state_t) != "":
+			ov_w = 0.0
+			overlay.set_rot([], 0.0)
+		if state == C.ST_RUN and last_state in [C.ST_DIVE, C.ST_HOLD, C.ST_AERIAL, C.ST_CELEBRATE, C.ST_DOWN, C.ST_STAGGER, C.ST_KICK, C.ST_SLIDE, C.ST_RECOVER]:
 			# leaving a held pose: never stay frozen on it (e.g. a keeper mid-dive when a goal goes in)
 			oneshot = ""
 			cur = ""
@@ -421,7 +527,9 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 		_enter(state, anim_id, last_state)
 		last_state = state
 		last_anim = anim_id
-	oneshot_t += dt
+	oneshot_t += maxf(dt, 0.0)
+	if timed_clip != "":
+		_sample_contact(timed_clip, state, anim_id, state_t)
 	match state:
 		C.ST_DIVE:
 			# side dive: the arms-up frame of the catch clip, whole body tipped onto its side
@@ -468,11 +576,6 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 			# Clip time is derived from the same wind-up timer that releases the ball.
 			if KICK_CONTACT.has(oneshot):
 				anim.seek(kick_clip_time(oneshot, state_t, anim.current_animation_length), true)
-		C.ST_DOWN:
-			# No real-time SceneTreeTimer: falling and standing up cannot advance
-			# while paused or outrun slow-motion playback.
-			if oneshot == "Hit_Knockback" and oneshot_t >= 0.45:
-				_shot("GetUp", 0.25, 99.0, 2.4)
 		C.ST_RECOVER:
 			if anim_id != 0:
 				# Deterministic rise from the landing pose, including replays.
@@ -486,9 +589,6 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 					[b["lowerarm_l"], Vector3.BACK, -0.2 * grounded], [b["lowerarm_r"], Vector3.BACK, 0.2 * grounded],
 					[b["thigh_l"], Vector3.BACK, 0.12 * grounded], [b["thigh_r"], Vector3.BACK, -0.12 * grounded]]
 				want_w = 1.0
-			elif oneshot == "" or (oneshot_t > oneshot_min and speed > 2.5) or not anim.is_playing():
-				oneshot = ""
-				_locomotion(speed, dt)
 		C.ST_RUN, C.ST_HOLD:
 			if oneshot == "" or (oneshot_t > oneshot_min and speed > 2.5) or not anim.is_playing():
 				oneshot = ""
@@ -502,13 +602,15 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 				_locomotion(speed, dt)
 		C.ST_STAGGER:
 			# A short, non-falling recoil on the original motion-capture skeleton.
-			var recoil := clampf(state_t / C.COMBAT_STRONG_STAGGER_TIME, 0.0, 1.0)
+			var span := C.COMBAT_STRONG_STAGGER_TIME if anim_id == C.STAGGER_EMPOWERED else C.COMBAT_STAGGER_TIME
+			var recoil := smoothstep(0.0, 1.0, clampf(state_t / span, 0.0, 1.0))
+			ov_w = 1.0
 			rots = [[b["spine_02"], X, -0.24 * recoil], [b["spine_03"], X, -0.20 * recoil], [b["neck_01"], X, 0.18 * recoil]]
 			want_w = 1.0
 	# Every other animation advances with exactly the supplied presentation dt.
 	# Timed kicks were already sampled above; advancing again would lead the ball.
 	var sampled := true
-	if state != C.ST_KICK or not KICK_CONTACT.has(oneshot):
+	if timed_clip == "" and (state != C.ST_KICK or not KICK_CONTACT.has(oneshot)):
 		var quiet := not changed and previous_clip == "Idle" and cur == "Idle" and state == C.ST_RUN and speed <= 0.35 and oneshot == "" and receive_t <= 0.0 and skill_visual <= 0.0 and combat_swing_t <= 0.0 and not combat_blocking and ov_w <= 0.001
 		var step := animation_delta(dt, quiet)
 		sampled = step >= 0.0
@@ -636,17 +738,13 @@ func pose(pos: Vector2, facing_angle: float, state: int, anim_id: int, speed: fl
 		overlay.set_rot([], 0.0)
 	else:
 		overlay.set_rot(rots if not rots.is_empty() else overlay.rotations, ov_w)
-	# A small, bounded body bank follows the actual rendered turn, not
-	# controller input. Replays therefore use the same presentation.
-	if state == C.ST_RUN and not combat_blocking and combat_swing_t <= 0.0 and skill_visual <= 0.0:
-		if dt > 0.0:
-			var target_lean := DribbleControl.lean_target(previous_facing, facing_angle, speed, dt) if facing_sample_valid else 0.0
-			run_lean = move_toward(run_lean, target_lean, dt * 1.8)
-		tilt += run_lean
-	else:
-		run_lean = 0.0
-	previous_facing = facing_angle
-	facing_sample_valid = true
+	# Keep the rig's stride while adding bounded balance during actual
+	# accelerations, decelerations and lateral cuts.
+	var balance_enabled := state == C.ST_RUN and oneshot == "" and not combat_blocking and combat_swing_t <= 0.0 and skill_visual <= 0.0
+	update_body_motion(travel, facing_angle, speed, dt, balance_enabled, changed)
+	if balance_enabled:
+		tilt += clampf(run_lean + run_drift, -0.18, 0.18)
+	model.rotation.x = run_pitch
 	model.rotation.z = tilt
 	tilt = 0.0
 	model.position.y = y_off
@@ -730,19 +828,13 @@ func _enter(state: int, anim_id: int, prev: int) -> void:
 			else:
 				_shot("Kick_Pass", 0.0, 99.0)
 			anim.advance(0.0)
-		C.ST_SLIDE:
-			_shot("Slide", 0.08, 0.4, 1.3)
 		C.ST_RECOVER:
-			if anim_id == 0:
-				_shot("Slide_Exit", 0.1, 0.2, 1.2)
-			else:
+			if anim_id != 0:
 				oneshot = "GK_Recover"
 				oneshot_t = 0.0
 				oneshot_min = 99.0
-		C.ST_STAGGER:
-			_shot("Stumble", 0.06, 0.2, 2.4)
-		C.ST_DOWN:
-			_shot("Hit_Knockback", 0.08, 99.0, 1.2)
+		# Slide, ordinary recovery, knockdown and stagger are sampled by
+		# their recorded timer rather than started as independent one-shots.
 		C.ST_AERIAL:
 			match anim_id:
 				MatchSim.AER_HEADER:

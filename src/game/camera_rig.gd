@@ -190,6 +190,19 @@ static func keeper_points(goal: Vector2, keeper: Vector2, ball_position: Vector3
 	return points
 
 
+static func finishing_points(goal: Vector2, shooter: Vector2, bp: Vector3) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for x: float in [goal.x - 17.0, goal.x + C.GOAL_DEPTH]:
+		for z: float in [-4.0, 4.0]:
+			points.append(Vector3(x, 0.0, z))
+			points.append(Vector3(x, PLAYER_HEIGHT, z))
+	points.append(C.v3(shooter, 0.0))
+	points.append(C.v3(shooter, PLAYER_HEIGHT))
+	if bp.is_finite() and absf(bp.x - goal.x) <= 20.0:
+		points.append(bp)
+	return points
+
+
 static func fit_layout(points: PackedVector3Array, aspect: float, field: int, which: int, direction: float = 1.0, keeper: bool = false) -> Dictionary:
 	var axes := keeper_basis() if keeper else camera_basis(which, direction)
 	var inverse := axes.transposed()

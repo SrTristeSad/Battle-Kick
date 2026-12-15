@@ -30,6 +30,8 @@ var practice := false
 var roleplay := false
 var drill_slot := -1 # optional fixed athlete, including keeper, for career drills
 var keeper_shot_drill := false
+var finishing_drill := false
+var finishing_aim_z := 0.0
 var auto_switch := true
 var fouls_on := true
 var street_combat := false
@@ -122,6 +124,8 @@ func setup(t0: TeamData, t1: TeamData, opts: Dictionary = {}) -> void:
 	roleplay = bool(opts.get("roleplay", false))
 	drill_slot = clampi(int(opts.get("drill_slot", -1)), -1, 5)
 	keeper_shot_drill = false
+	finishing_drill = false
+	finishing_aim_z = 0.0
 	auto_switch = bool(opts.get("auto_switch", true))
 	street_combat = bool(opts.get("street_combat", false))
 	var raw_field := int(opts.get("field_type", C.FIELD_COURT))
@@ -625,7 +629,7 @@ func _play_tick(dt: float) -> void:
 		var sp := p as SimPlayer
 		if not sp.active:
 			continue
-		if keeper_shot_drill and sp.index != 0:
+		if (keeper_shot_drill and sp.index != 0) or (finishing_drill and sp.index != drill_slot):
 			sp.vel = Vector2.ZERO
 			continue
 		if penalty_lock and sp.index != sp_taker and not sp.is_gk():
@@ -1161,6 +1165,9 @@ func _human_control(h: Dictionary, dt: float) -> void:
 	var p := players[idx] as SimPlayer
 	var inp: InputFrame = h["input"]
 	p.control_move = Vector2.ZERO
+	if finishing_drill and p.index == drill_slot:
+		_finishing_control(p, inp, dt)
+		return
 	if manual_drill_keeper(p):
 		_manual_keeper_control(p, inp, dt)
 		return
@@ -2991,6 +2998,51 @@ func keeper_should_claim(p: SimPlayer) -> bool:
 	return true
 
 
+func prepare_finishing_trial(origin: Vector2) -> bool:
+	if not finishing_drill or drill_slot <= 0 or humans.size() != 1 or not fixed_drill_controller(humans[0]):
+		return false
+	start_kickoff(0)
+	phase = C.PH_PLAY
+	phase_t = 0.0
+	penalty_lock = false
+	for obj in players:
+		var athlete := obj as SimPlayer
+		if athlete.index != drill_slot:
+			athlete.pos = Vector2(-4.0 - float(athlete.slot) * 2.2, -10.0 if athlete.team == 0 else 10.0)
+			athlete.vel = Vector2.ZERO
+	var shooter := players[drill_slot] as SimPlayer
+	shooter.pos = origin
+	shooter.facing = Vector2.RIGHT
+	shooter.vel = Vector2.ZERO
+	shooter.steal_guard = 12.0
+	finishing_aim_z = 0.0
+	ball.reset(origin)
+	ball.owner = shooter.index
+	ball.last_touch = shooter.index
+	_keep_ball_with_owner()
+	return true
+
+
+func _finishing_control(p: SimPlayer, inp: InputFrame, dt: float) -> void:
+	# Stationary aiming exercise; retain ordinary charge, spread and physics.
+	p.vel = Vector2.ZERO
+	p.facing = Vector2.RIGHT
+	if p.state != C.ST_RUN or ball.owner != p.index:
+		p.charge_t = -1.0
+		return
+	if absf(inp.move.y) > 0.15:
+		finishing_aim_z = clampf(inp.move.y, -1.0, 1.0) * (C.GOAL_HW - 0.35)
+	elif absf(inp.move.x) > 0.25:
+		finishing_aim_z = 0.0
+	if inp.shoot_pressed and p.charge_t < 0.0:
+		p.charge_t = 0.0
+	if p.charge_t >= 0.0:
+		p.charge_t = minf(p.charge_t + dt, C.SHOT_CHARGE_TIME)
+		if not inp.shoot_held:
+			shoot(p, Vector2.RIGHT, p.charge_t / C.SHOT_CHARGE_TIME, finishing_aim_z)
+			p.charge_t = -1.0
+
+
 func prepare_keeper_trial(origin: Vector2) -> bool:
 	if not keeper_shot_drill or not manual_drill_keeper(keeper(0)):
 		return false
@@ -3178,7 +3230,7 @@ static func keeper_guard_spot(goal: Vector2, threat: Vector2, direction: float, 
 
 
 func _keeper_saves() -> void:
-	if field_type == C.FIELD_STREET:
+	if finishing_drill or field_type == C.FIELD_STREET:
 		return
 	## A keeper gets one try per touch, decided when the ball first comes within reach.
 	## The decision uses the ball's closest approach to his body over the next moment,

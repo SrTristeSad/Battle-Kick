@@ -130,7 +130,7 @@ func _start_drill(c: Career, key: String) -> void:
 			break
 	var cfg := {"teams": [c.user().clone(), c.team(opponent).clone()], "humans": [{"id": 0, "team": 0, "device": device}],
 		"length": CareerDrill.DURATION, "difficulty": [1, int(c.opts.get("difficulty", 1))], "field_type": C.FIELD_COURT,
-		"roleplay": true, "drill_slot": slot, "kickoff": 1 if key == "kep" else 0, "career_drill": {"slot": slot, "key": key, "keeper_sequence": key == "kep", "difficulty": int(c.opts.get("difficulty", 1))},
+		"roleplay": true, "drill_slot": slot, "kickoff": 1 if key == "kep" else 0, "career_drill": {"slot": slot, "key": key, "keeper_sequence": key == "kep", "finishing_sequence": key == "sht", "difficulty": int(c.opts.get("difficulty", 1))},
 		"street_combat": false, "replays": false, "camera": Game.settings.get("camera_court", 0), "seed": randi(),
 		"title": "Desafio · " + str(CareerDrill.TITLES[key]), "quit_text": "Abandonar desafio"}
 	Game.play_match(cfg, func(result):
@@ -140,6 +140,10 @@ func _start_drill(c: Career, key: String) -> void:
 			var report: Dictionary = result.get("drill", {})
 			if bool(report.get("sequence", false)):
 				message += " Defesas: %d/%d." % [int(report.get("progress", 0)), CareerDrill.SERIES_SIZE]
+		if key == "sht":
+			var precision_report: Dictionary = result.get("drill", {})
+			if bool(precision_report.get("precision", false)):
+				message += " Alvos: %d/%d." % [int(precision_report.get("progress", 0)), CareerDrill.SERIES_SIZE]
 		if awarded and not Game.save_career():
 			message += " Gravação não confirmada."
 		_open_training(slot, message))

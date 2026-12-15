@@ -218,3 +218,73 @@ func test_keeper_sequence_live_ticks_reach_final_report() -> void:
 		runner.check(drill.outcomes.size() == 5 and sim.phase == C.PH_FULLTIME, "all five actual attempts finish")
 		runner.check(int(sim.pstats[11]["released_shots"]) == 5, "five physical kicks released")
 		runner.check(drill.summary_text().contains("Tentativas:"), "individual outcome summary")
+
+
+func test_finishing_precision_real_kick_and_target_geometry() -> void:
+	var pair := TeamFactory.quick_pair(425)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 5, "length": CareerDrill.DURATION})
+	var drill := CareerDrill.new()
+	runner.check(drill.configure(sim, {"slot": 5, "key": "sht", "finishing_sequence": true, "difficulty": 1}), "precision exercise configured")
+	sim.phase = C.PH_PLAY
+	drill.prepare_tick(sim)
+	var target := CareerDrill.finishing_profile(0, 1)
+	runner.check(sim.ball.owner == 5 and sim.finishing_drill, "selected shooter owns prepared ball")
+	runner.check(CareerDrill.finishing_hit(Vector3(C.HX, 1.0, float(target["target_z"])), target), "inside target")
+	runner.check(not CareerDrill.finishing_hit(Vector3(C.HX, 1.0, 1.4), target), "goal outside target")
+	var input := InputFrame.new()
+	input.move = Vector2(0.0, -0.6)
+	input.shoot_pressed = true
+	input.shoot_held = true
+	sim.tick({0: input})
+	drill.after_tick(sim)
+	input.shoot_pressed = false
+	input.shoot_held = false
+	sim.tick({0: input})
+	drill.after_tick(sim)
+	for i in 30:
+		if drill.released or not drill.outcomes.is_empty():
+			break
+		sim.tick({0: input})
+		drill.after_tick(sim)
+	runner.check(int(sim.pstats[5]["released_shots"]) == 1, "actual normal shot released")
+	runner.check(drill.released or not drill.outcomes.is_empty(), "observed physical release")
+
+
+func test_finishing_precision_five_attempts_and_reward_validation() -> void:
+	var pair := TeamFactory.quick_pair(426)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 5, "length": CareerDrill.DURATION})
+	var drill := CareerDrill.new()
+	drill.configure(sim, {"slot": 5, "key": "sht", "finishing_sequence": true, "difficulty": 2})
+	sim.phase = C.PH_PLAY
+	for i in 5:
+		drill.prepare_tick(sim)
+		var target := CareerDrill.finishing_profile(i, 2)
+		var z := float(target["target_z"]) if i < 3 else -float(target["target_z"])
+		sim.events = [{"type": "kick", "kind": "shot", "by": 5}, {"type": "goal", "team": 0, "scorer": 5, "position": Vector3(C.HX, 1.0, z)}]
+		drill.after_tick(sim)
+		drill.after_tick(sim)
+		runner.check(drill.outcomes.size() == i + 1, "one result per attempt")
+	runner.check(drill.completed() and sim.phase == C.PH_FULLTIME and int(drill.progress) == 3, "three target hits in five attempts")
+	runner.check(CareerDrill.passed(drill.result()), "valid precision result")
+	var wrong := drill.result()
+	wrong["progress"] = 5
+	runner.check(not CareerDrill.passed(wrong), "inconsistent hit count rejected")
+
+
+func test_finishing_precision_idle_session_finishes_without_rewards() -> void:
+	var pair := TeamFactory.quick_pair(427)
+	var sim := MatchSim.new()
+	sim.setup(pair[0], pair[1], {"humans": [{"id": 0, "team": 0}], "roleplay": true, "drill_slot": 5, "length": CareerDrill.DURATION})
+	var drill := CareerDrill.new()
+	drill.configure(sim, {"slot": 5, "key": "sht", "finishing_sequence": true, "difficulty": 0})
+	for i in 3500:
+		drill.prepare_tick(sim)
+		drill.before_tick(sim)
+		sim.tick()
+		drill.after_tick(sim)
+		if sim.phase == C.PH_FULLTIME:
+			break
+	runner.check(drill.outcomes.size() == 5 and sim.phase == C.PH_FULLTIME, "idle attempts expire")
+	runner.check(not drill.completed() and not CareerDrill.passed(drill.result()), "no free progression")

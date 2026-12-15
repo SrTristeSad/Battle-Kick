@@ -123,3 +123,18 @@ func test_keeper_camera_fits_goal_and_shooter_without_reversing_controls() -> vo
 			var local := axes.transposed() * (point - center)
 			var depth := distance - local.z
 			runner.check(depth > 0.0 and absf(local.x) <= depth * tangent * aspect * CameraRig.SAFE_WIDTH + 0.001 and absf(local.y) <= depth * tangent * CameraRig.SAFE_HEIGHT + 0.001, "keeper frame contains every point")
+
+
+func test_finishing_camera_keeps_target_and_shooter_visible() -> void:
+	var goal := Vector2(C.HX, 0.0)
+	var points := CameraRig.finishing_points(goal, goal + Vector2(-16.0, 2.5), Vector3(C.HX, 1.9, -2.0))
+	for aspect: float in [4.0 / 3.0, 16.0 / 9.0, 20.0 / 9.0]:
+		var layout := CameraRig.fit_layout(points, aspect, C.FIELD_COURT, CameraRig.CAM_BROADCAST, 1.0, true)
+		var axes: Basis = layout["basis"]
+		var center: Vector3 = layout["center"]
+		var distance: float = layout["distance"]
+		var tangent := tan(deg_to_rad(float(layout["fov"])) * 0.5)
+		for point in points:
+			var local := axes.transposed() * (point - center)
+			var depth := distance - local.z
+			runner.check(depth > 0.0 and absf(local.x) <= depth * tangent * aspect * CameraRig.SAFE_WIDTH + 0.001 and absf(local.y) <= depth * tangent * CameraRig.SAFE_HEIGHT + 0.001, "precision frame contains all points")

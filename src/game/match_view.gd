@@ -114,6 +114,7 @@ func _ready() -> void:
 		"humans": humans,
 		"kickoff": cfg.get("kickoff", 0),
 		"drill_slot": cfg.get("drill_slot", -1),
+		"career_opponent": cfg.get("career_opponent", -1),
 	}
 	if cfg.has("surface_type"):
 		sim_options["surface_type"] = cfg["surface_type"]

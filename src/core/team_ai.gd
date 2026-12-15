@@ -281,7 +281,8 @@ static func attack_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 	var bf := sim.ball_flat()
 	var ball_d := bf.x * dirx / sim.half_length()
 	var lim := _depth_limits(role, true)
-	var x_rel := clampf(float(s[1]) * 0.5 + ball_d * 0.55 + 0.22, lim.x, lim.y)
+	var style := sim.club_style(p.team)
+	var x_rel := clampf(float(s[1]) * 0.5 + ball_d * 0.55 + 0.22 + ClubTactics.attack_depth(style, role, sim.counterattacking(p.team)), lim.x, lim.y)
 	# width: stretch the pitch when we have the ball
 	var w: float = float(s[2])
 	var z := w * sim.half_width() * 0.8
@@ -490,12 +491,13 @@ static func defend_spot(sim: MatchSim, p: SimPlayer, mark_runner: bool = true) -
 	var bf := sim.ball_flat()
 	var ball_d := bf.x * dirx / sim.half_length()
 	var lim := _depth_limits(role, false)
-	var x_rel := clampf(float(s[1]) * 0.45 + ball_d * 0.5 - 0.15, lim.x, lim.y)
+	var style := sim.club_style(p.team)
+	var x_rel := clampf(float(s[1]) * 0.45 + ball_d * 0.5 - 0.15 + ClubTactics.defensive_depth(style), lim.x, lim.y)
 	if role != "FWD":
 		# stay goal-side of the ball
 		x_rel = maxf(minf(x_rel, ball_d - 0.1), lim.x)
 	# the block shifts towards the ball side but keeps its width
-	var z := float(s[2]) * sim.half_width() * 0.55 + bf.y * 0.3
+	var z := float(s[2]) * sim.half_width() * 0.55 * ClubTactics.defensive_width(style) + bf.y * 0.3
 	var spot := Vector2(dirx * x_rel * sim.half_length(), z)
 	# The coordinated court planner uses this same zone as its reference.
 	if not mark_runner:
@@ -602,7 +604,8 @@ static func court_position(sim: MatchSim, at: Vector2) -> Vector2:
 
 static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPlayer], ahead: bool, reserved: Vector2, has_reserved: bool) -> Dictionary:
 	var direction := sim.attack_dir(carrier.team)
-	var depths := [4.0, 7.0] if ahead else [-3.0, -6.0]
+	var style := sim.club_style(carrier.team)
+	var depths := ClubTactics.outlet_depths(style, ahead, sim.counterattacking(carrier.team))
 	var origin := OffensiveCombination.support_origin(sim, carrier) if ahead else carrier.pos
 	var best := -INF
 	var result := {}
@@ -628,7 +631,7 @@ static func _court_outlet(sim: MatchSim, carrier: SimPlayer, mates: Array[SimPla
 				if ahead and sim.counterattacking(p.team):
 					score += DefensiveTransition.counter_bonus((spot.x - carrier.pos.x) * direction, lane_clear, clearance, C.FIELD_COURT)
 				score -= p.pos.distance_to(spot) * 0.34
-				score -= absf(spot.distance_to(carrier.pos) - 7.0) * 0.16
+				score -= absf(spot.distance_to(carrier.pos) - ClubTactics.outlet_distance(style, sim.counterattacking(carrier.team))) * 0.16
 				if p.role == "DEF":
 					score += -2.4 if ahead else 0.6
 				elif p.role == "FWD":
@@ -762,6 +765,7 @@ static func individual_pass_option(sim: MatchSim, p: SimPlayer, pressure: float)
 		# A nearby outlet under pressure beats a spectacular but blocked pass.
 		# Forward runs are still rewarded when there is a genuinely open lane.
 		var score := lane * 1.8 + space * 0.85 + clampf(gain, -7.0, 12.0) * 0.21 - distance * 0.11
+		score += ClubTactics.pass_adjustment(sim.club_style(p.team), gain, distance, lane, space, sim.counterattacking(p.team))
 		if pressure < 2.5:
 			score -= distance * 0.06
 			if gain < 0.0 and lane > 1.3:
@@ -951,7 +955,8 @@ static func _interactive_carrier(sim: MatchSim, p: SimPlayer, dt: float, lvl: Di
 		var gain := float(pass_option["gain"])
 		var forward_open := gain > (1.8 if street else 3.0) and float(pass_option["lane"]) > 1.6
 		var counter_open := sim.counterattacking(p.team) and DefensiveTransition.counter_bonus(gain, float(pass_option["lane"]), float(pass_option["space"]), sim.field_type) > 0.0
-		if pressure < 2.5 or (can_shoot and not clear_shot) or counter_open or bool(pass_option.get("combination", false)) or (forward_open and sim.rng.randf() < 0.72):
+		var recycle := ClubTactics.recycle_possession(sim.club_style(p.team), p.pos.distance_to(mate.pos), float(pass_option["lane"]), float(pass_option["space"]), pressure, mate.index == sim.pass_from)
+		if pressure < 2.5 or (can_shoot and not clear_shot) or counter_open or bool(pass_option.get("combination", false)) or (forward_open and sim.rng.randf() < 0.72) or recycle:
 			sim.pass_to(p, mate)
 			return
 	if not safe_pass and (not can_shoot or not clear_shot):
@@ -993,7 +998,7 @@ static func defensive_cover_spot(sim: MatchSim, p: SimPlayer) -> Vector2:
 	if street and DefensiveTransition.enabled(sim):
 		return DefensiveTransition.street_goal_cover(sim, p.team, predicted, origin)
 	var toward := goal - predicted
-	var distance := minf(3.1 if street else 5.0, toward.length() * 0.52)
+	var distance := minf(3.1 if street else ClubTactics.cover_distance(sim.club_style(p.team)), toward.length() * 0.52)
 	var target := predicted + toward.normalized() * distance
 	target.y = lerpf(target.y, 0.0, 0.30)
 	# Do not run in front of the actual carrier when he changes direction.
